@@ -774,6 +774,16 @@ class Coordinator:
         return result
 
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
+        restriction = quick.restricted_switch_reply(text)
+        if restriction:
+            session.reset()
+            if self.house.settings.get("brain.quick"):
+                actions = self._lights_with_exception(area, text)
+                if actions:
+                    turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin)
+                    reply = await self._block_request(block_voice.Request(actions, group=True), turn)
+                    return reply, turn.done
+            return restriction, []
         if followup and session.pending is None and session.affair is None and _fragment(text):
             return "", []
         previous_command, previous_block = session.last_command, session.last_block
@@ -876,6 +886,11 @@ class Coordinator:
         )
         if selected is None and not repeat and self.house.settings.get("brain.quick"):
             request = block_voice.resolve(self.house.catalog, area, resolved_text)
+            if request is None and " und " in resolved_text.casefold():
+                try:
+                    request = self._combined_lights(area, resolved_text)
+                except ActionError as exc:
+                    return str(exc), []
         if request is not None:
             if repeat and len(request.actions) != 1:
                 return "Welches Gerät und welche Aktion meinst du?", []
@@ -1184,6 +1199,64 @@ class Coordinator:
         if turn.pending is not None:
             session.pending = turn.pending
         return reply, turn.done
+
+    def _lights_with_exception(self, area, text):
+        """Subtract one exactly named circuit only from an independently addressable group."""
+        woke, rest = split_wake(text)
+        words = (rest if woke else text).casefold().strip(" .!?")
+        match = re.fullmatch(
+            r"(?P<group>(?:(?:bitte )?(?:schalte?|mach[e]?) (?:bitte )?)?(?:alle|sämtliche) "
+            r"(?:lichter|lampen|leuchten)(?: (?:im|in der|in dem) [\w -]+?)?) "
+            r"(?:außer|ausser|bis auf) (?:(?:dem|der|das|die|den) )?(?P<name>[\w -]+?) "
+            r"(?P<state>an|ein|aus)(?: bitte)?", words)
+        if not match:
+            return None
+        base = f"{match['group']} {match['state']}"
+        catalog = self.house.catalog
+        command = quick.parse(base)
+        if not command or command.scope not in {"all", "house"} or block_voice.resolve(catalog, area, base):
+            return None
+        if command.room and not catalog.has_room(command.room):
+            return None
+        entries, _ = quick.targets(self.house, area, command)
+        if any(e.type not in {"Switch", "Dimmer", "EIBDimmer"} for e in entries):
+            return None
+        name = match["name"]
+        excluded = [e for e in entries if name in {n.casefold() for n in (e.name, *e.aliases)}]
+        if name == "hauptlicht" and not command.room and command.scope != "house":
+            excluded = [e for e in entries if e.short_id == area.main_light]
+        if len(excluded) != 1:
+            return None
+        return [(e, command.action, None, None) for e in entries if e.uuid != excluded[0].uuid]
+
+    def _combined_lights(self, area, text):
+        """Resolve every part before sending the first command."""
+        parts = re.split(r"\s+und(?: dann)?\s+", text, flags=re.I)
+        commands = [quick.parse(part) for part in parts]
+        if len(parts) < 2 or not all(c and c.kind in {"light", "named", "kind"} and c.action in {"on", "off"}
+                                     for c in commands):
+            return None
+        local_rooms = {room.casefold() for room in area.rooms}
+        if any(c.room is None for c in commands) and any(c.room and c.room.casefold() not in local_rooms for c in commands):
+            raise ActionError("In welchem Raum soll ich den jeweiligen Lichtkreis schalten?")
+        actions = []
+        seen = {}
+        for part, cmd in zip(parts, commands):
+            # Project bindings and non-light controls retain their own handling.
+            if block_voice.resolve(self.house.catalog, area, part) is not None:
+                raise ActionError("Bitte nenne diese Geräteaufträge einzeln.")
+            entries, _ = quick.targets(self.house, area, cmd)
+            if not entries or any(e.group != "light" or e.critical for e in entries):
+                raise ActionError("Welches Licht und welchen Raum meinst du? Ich habe noch nichts geschaltet.")
+            for entry in entries:
+                if entry.uuid in seen and seen[entry.uuid] != cmd.action:
+                    raise ActionError("Soll dieses Licht an oder aus sein?")
+                if entry.uuid not in seen:
+                    seen[entry.uuid] = cmd.action
+                    actions.append((entry, cmd.action, None, None))
+        if any(e.parent in seen for e, *_ in actions):
+            raise ActionError("Meinst du die gesamte Lichtgruppe oder einen einzelnen Lichtkreis?")
+        return block_voice.Request(actions, group=True)
 
     async def _block_request(self, request: block_voice.Request, turn: Turn) -> str:
         actions = request.actions

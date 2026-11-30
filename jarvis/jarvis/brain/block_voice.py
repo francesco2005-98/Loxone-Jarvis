@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from ..loxone.catalog import ACTIONS, Entry
 
@@ -59,7 +60,8 @@ GROUP = re.compile(r"(?:(?:schalte|schalt|mach|stelle|stell|fahr|fahre|öffne|sc
                    r" (an|ein|aus|hoch|runter|auf|zu|auf automatik|anhalten)")
 
 
-def resolve(catalog, area, text):
+@lru_cache(maxsize=256)
+def _wording(text):
     spoken = " ".join(text.casefold().strip(" .!?").split())
     spoken = re.sub(r"^(?:(?:hey|hallo|ok|okay) )?(?:jarvis|javis|jarwis)\b[ ,.!]*", "", spoken)
     if re.search(r"\b(nicht|kein\w*|außer|ausser|statt|wenn|falls|niemals|später|morgen)\b", spoken):
@@ -67,6 +69,14 @@ def resolve(catalog, area, text):
     plain = re.sub(r"^(?:kannst du|könntest du|würdest du) ", "", spoken)
     plain = re.sub(r"\b(?:bitte|mal)\b", "", plain)
     plain = " ".join(plain.split())
+    return spoken, plain
+
+
+def resolve(catalog, area, text):
+    wording = _wording(text)
+    if wording is None:
+        return None
+    spoken, plain = wording
     grouped = GROUP.fullmatch(plain)
     if grouped and grouped[1] in FAMILIES:
         family, place, verb = grouped.groups()

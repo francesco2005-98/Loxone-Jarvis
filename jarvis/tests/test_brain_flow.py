@@ -629,3 +629,59 @@ def test_switch_wording_combinations():
     assert parse_command("Wir gehen.") is None
     assert parse_command("Wir gehen. Bitte nicht alle Lichter ausmachen.") is None
     assert parse_command("Alle Lichter aus").scope == "all"
+
+
+def test_flexible_switch_orders_dispatch_the_expected_command(setup):
+    from itertools import product
+
+    house, area, main, _, sent = setup
+    controller = next(e for e in house.catalog.entries() if e.type == "LightControllerV2")
+    indirect = next(e for e in house.catalog.entries() if e.name == "Indirekte Beleuchtung TV")
+    for entry in (controller, indirect):
+        house.catalog.update(entry.short_id, allowed=True)
+    house.brain._genai = lambda: pytest.fail("A local switch must not call Gemini")
+    targets = {"das Hauptlicht": main, "die indirekte Beleuchtung": indirect, "das Licht": controller}
+
+    async def check():
+        for verb, filler, target, state, layout in product(
+            ("Knips", "Mach", "Schalte", "Dreh"), ("", "bitte", "mal bitte"), targets, ("an", "aus"),
+            ("{verb} {filler} {target} im Wohnzimmer {state}", "{verb} {filler} im Wohnzimmer {target} {state}",
+             "{verb} {filler} {target} {state} im Wohnzimmer"),
+        ):
+            sentence = layout.format(verb=verb, filler=filler, target=target, state=state)
+            sent.clear()
+            await house.coordinator.handle_text(AreaSession(area.id), area, sentence, "de", None)
+            entry = targets[target]
+            action = "on" if state == "an" else "off"
+            assert sent == house.catalog.commands(entry, action, None, None, house.miniserver.state), sentence
+
+        for sentence in ("Im Wohnzimmer bitte das Hauptlicht ausschalten", "Das Hauptlicht im Wohnzimmer kann aus",
+                         "Wärst du so nett und würdest das Hauptlicht im Wohnzimmer ausschalten?"):
+            sent.clear()
+            await house.coordinator.handle_text(AreaSession(area.id), area, sentence, "de", None)
+            assert sent == [(main.uuid, "off")], sentence
+        sent.clear()
+        await house.coordinator.handle_text(AreaSession(area.id), area,
+            "Schalte das Hauptlicht aus und die indirekte Beleuchtung an", "de", None)
+        assert sent == [(main.uuid, "off"), (indirect.uuid, "on")]
+        for sentence in ("Mach das Licht im Wohnzimmer nicht aus", "Mach alle Lichter außer dem Hauptlicht aus",
+                         "Wenn wir gehen, mach das Licht aus", "Mach das Hauptlicht an und das Hauptlicht aus",
+                         "Mach das Hauptlicht an und das Licht im nirgendwo aus", "Mach morgen das Hauptlicht aus",
+                         "Mach das Hauptlicht oder die indirekte Beleuchtung an"):
+            sent.clear()
+            reply, done = await house.coordinator.handle_text(AreaSession(area.id), area, sentence, "de", None)
+            assert reply and not sent and not done, sentence
+    asyncio.run(check())
+
+
+def test_group_exception_only_switches_independent_included_lights(setup):
+    house, area, main, _, sent = setup
+    side = next(e for e in house.catalog.entries() if e.name == "Indirekte Beleuchtung TV")
+    house.catalog.update(side.short_id, allowed=True)
+    house.brain._genai = lambda: pytest.fail("A scoped exception must remain local")
+    session = AreaSession(area.id)
+    run(house.coordinator.handle_text(session, area, "Mach alle Lichter außer dem Hauptlicht aus", "de", None))
+    assert sent == [(side.uuid, "off")]
+    sent.clear()
+    run(house.coordinator.handle_text(session, area, "Mach alle Lichter außer der unbekannten Lampe aus", "de", None))
+    assert not sent

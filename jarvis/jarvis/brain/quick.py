@@ -204,18 +204,59 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# Match the entire device phrase so an adjective never becomes part of the room.
+_LIGHT_TARGET = (r"(?:(?:alle|sämtliche) )?(?:(?:das|die|den) )?"
+                 r"(?:(?:indirekte[sn]?|direkte[sn]?) (?:licht|beleuchtung)|"
+                 r"hauptlicht|hauptlampe|hauptbeleuchtung|beleuchtung|licht(?:er)?|lampe[n]?|leuchte[n]?)")
+_FRONT_ROOM = re.compile(
+    rf"^(?:(?:mach|mache|schalt|schalte|dreh|drehe) )?{_PREP} {_ROOM} "
+    rf"(?P<target>{_LIGHT_TARGET}) (?P<action>an|aus|ein)$"
+)
+_LIGHT_ACTION = re.compile(
+    r"\b(?:aus|an|ein|auf|zu|hoch|runter|öffne[n]?|schließ(?:e|en)|starte[n]?|stoppe[n]?|(?:ein|an|aus|ab)(?:knipsen|schalten|machen))\b"
+)
+_RESTRICTION = re.compile(r"\b(?:nicht|nie|niemals|kein(?:e|en|em|er|es)?|außer|ausser|bis auf|ausgenommen|"
+                          r"statt(?:dessen)?|oder|später|morgen|erst um|wenn|falls|sobald|sofern|nachdem|es sei denn)\b")
+
+
+def restricted_switch_reply(text: str) -> str | None:
+    """An immediate switch must not discard a condition, exclusion or negation."""
+    if not _RESTRICTION.search(text.casefold()):
+        return None
+    words = _WAKE.sub("", _norm(text)).strip()
+    if not _LIGHT_ACTION.search(words):
+        return None
+    # Leave information requests and explicit reminders to their normal handlers.
+    if re.match(r"^(?:warum|wieso|weshalb|wie |was |ist |sind |erklär|erinner|stelle? (?:mir )?einen timer)", words):
+        return None
+    if not (re.search(r"\b(?:mach[e]?|schalte?|knips[e]?|dreh[e]?|stell[e]?|fahr[e]?|öffne|schließe|"
+                      r"(?:an|aus|ein|ab)(?:knipsen|schalten|machen))\b", words)
+            or re.search(rf"\b{_LIGHT_TARGET}\b", words)):
+        return None
+    if re.search(r"\boder\b", words):
+        return "Welches Gerät und welchen Zielzustand meinst du?"
+    if re.search(r"\b(?:später|morgen|erst um)\b", words):
+        return "Ich habe nichts geschaltet oder geplant. Bitte nenne einen ausdrücklichen Zeitauftrag."
+    if re.search(r"\b(?:wenn|falls|sobald|sofern|nachdem|es sei denn)\b", words):
+        return "Ich habe nichts geschaltet. Für eine automatische Schaltung brauche ich eine ausdrücklich eingerichtete Regel."
+    if re.search(r"\b(?:außer|ausser|bis auf|ausgenommen|statt(?:dessen)?)\b", words):
+        return "Welche Geräte soll ich einzeln schalten? Bisher habe ich nichts geändert."
+    return "Verstanden. Ich ändere nichts."
+
+
 def _loosen(sentence: str) -> str:
     """Fold polite wrappers, synonyms and a verb at the end into the shape the patterns know."""
     sentence = re.sub(
         r"^(?:ich möchte(?: dass du| gerne| gern)? |ich hätte gern(?:e)? |ich will |bitte |"
         r"sei so gut und |kannst du (?:mir |uns |bitte |mal )*|könntest du (?:mir |uns |bitte |mal )*|"
         r"würdest du (?:mir |uns |bitte |mal )*|magst du (?:mir |bitte |mal )*|"
-        r"wärst du so (?:nett|gut|lieb) (?:und )?|sei so (?:nett|lieb) und )",
+        r"wärst du so (?:nett|gut|lieb) (?:und )?(?:würdest (?:du )?)?|sei so (?:nett|lieb) und )",
         "",
         sentence,
     )
     sentence = re.sub(r"\b(?:hier|doch|eben|schnell|kurz|bitte|mal|jetzt|gleich|einmal|ruhig|einfach)\b", " ", sentence)
-    sentence = re.sub(r"\b(an|aus|ein) (machen|schalten)\b", r"\1\2", sentence)
+    sentence = re.sub(r"^knipse? ", "mach ", sentence.strip())
+    sentence = re.sub(r"\b(an|aus|ein) (machen|schalten|knipsen)\b", r"\1\2", sentence)
     for pattern, repl in (
         (r"\bautomatisch(?:e|en|er|em)?\b", "automatik"),
         (r"\bautomatikmodus\b", "automatik"),
@@ -300,6 +341,11 @@ def _parse(text: str) -> QuickCommand | None:
     # Two actions in one sentence stay with Gemini. Timers may say "eine Stunde und 30 Minuten".
     if " und " in sentence and not re.search(r"\b(?:timer|wecker|erinner)", sentence):
         return None
+    sentence = re.sub(rf"^({_LIGHT_TARGET}(?: (?:im|in der|in dem) [\w -]+?)?) kann (an|aus)$",
+                      r"\1 \2", sentence)
+    front = _FRONT_ROOM.fullmatch(sentence)
+    if front:
+        sentence = "{target} {prep} {room} {action}".format(**front.groupdict())
     found = _parse_sentence(sentence)
     if found is None:
         trailing_room = re.fullmatch(rf"(?P<body>.+) (?P<switch>aus|an|ein) {_PREP} {_ROOM}", sentence)
