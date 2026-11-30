@@ -30,7 +30,7 @@ from .security import Auth
 from .settings import ANREDE_LABELS, Settings
 from .timers import TimerService
 from .tls import Certificates
-from .brain.phrases import PhraseBook
+from .brain.phrases import PhraseBook, fill
 from .usage import Usage
 from .voice.coordinator import Coordinator
 from .voice.mics import MicManager
@@ -82,6 +82,7 @@ class House:
         self.live_sessions: set = set()
         self.certs = Certificates(config.data_dir / "tls")
         self.phrases = PhraseBook(config.data_dir / "phrases.json")
+        self._reply_warmup: asyncio.Task | None = None
         self.rain = RainReminder(self)
         self.started_at = time.time()
         self.settings.on_change(self._settings_changed)
@@ -111,9 +112,29 @@ class House:
             try:
                 for lang in ("de", "en"):
                     await self.piper.synthesize(".", lang)
+                self._schedule_light_audio()
                 return
             except Exception:  # noqa: BLE001
                 await asyncio.sleep(6)
+
+    def _schedule_light_audio(self) -> None:
+        if self._reply_warmup and not self._reply_warmup.done():
+            self._reply_warmup.cancel()
+        self._reply_warmup = self.background(self._warm_light_audio(), "light-reply-audio")
+
+    async def _warm_light_audio(self) -> None:
+        address = ANREDE_LABELS.get(self.settings.get("house.default_anrede"))
+        rooms = sorted({e.room for e in self.catalog.entries(only_allowed=True) if e.group == "light" and e.room})
+        for template in self.phrases.variants("switch_ack", "de"):
+            await self.piper.synthesize(fill(template, anrede=address), "de")
+            await asyncio.sleep(0.05)
+        places = ["", "im ganzen Haus", *(f"im {room}" for room in rooms)]
+        for place in places:
+            for intent in ("light_off", "light_on"):
+                for template in self.phrases.variants(intent, "de"):
+                    line = fill(template, raum=place, anrede=address)
+                    await self.piper.synthesize(line, "de")
+                    await asyncio.sleep(0.05)
 
     async def stop(self) -> None:
         for task in list(self._tasks):
@@ -159,7 +180,7 @@ class House:
             self.mics.apply_sensitivity()
         if "gemini.system_prompt" in keys:
             self.background(self.refresh_phrases(), "phrases")
-        if keys & {"voice.de", "voice.en"}:
+        if keys & {"voice.de", "voice.en", "voice.speed", "house.default_anrede"}:
             self.background(self._warm_voices(attempts=1), "voice-warmup")
         if "stt.model" in keys:
             self._preload_recognition()
@@ -174,6 +195,7 @@ class House:
         except Exception as exc:  # noqa: BLE001
             log.warning("instant phrases not refreshed: %s", exc)
             return False
+        self._schedule_light_audio()
         self.events.log("ai", "Sofortantworten neu formuliert", "aus der aktuellen Persönlichkeit")
         return True
 

@@ -44,6 +44,12 @@ MIN_VARIANTS = 2
 
 DEFAULT: dict[str, dict[str, list[str]]] = {
     "de": {
+        "switch_ack": [
+            "Erledigt{, anrede}.", "Sehr wohl{, anrede}.", "Wie gewünscht{, anrede}.",
+            "Ausgeführt{, anrede}.", "Ist erledigt{, anrede}.", "Schon geschehen{, anrede}.",
+            "Ist gemacht{, anrede}.", "Ganz wie gewünscht{, anrede}.", "Auftrag ausgeführt{, anrede}.",
+            "Wie Sie wünschen{, anrede}.", "Das ist erledigt{, anrede}.", "Alles erledigt{, anrede}.",
+        ],
         "light_on": [
             "Sehr wohl{, anrede}. Licht {raum} ist an.",
             "Erledigt{, anrede}. Es werde Licht {raum}.",
@@ -461,12 +467,15 @@ class PhraseBook:
     def hash_of(persona: str) -> str:
         return hashlib.sha256(persona.strip().encode("utf-8")).hexdigest()[:16]
 
-    def pick(self, intent: str, lang: str, **values: Any) -> str:
+    def variants(self, intent: str, lang: str) -> list[str]:
         lang_key = "en" if lang == "en" else "de"
         active = self._book.get(lang_key, {}).get(intent) or []
         base = DEFAULT.get(lang_key, DEFAULT["de"]).get(intent) or DEFAULT["de"][intent]
-        variants = list(dict.fromkeys([*active, *base])) or list(base)
-        key = (lang_key, intent)
+        return list(dict.fromkeys([*active, *base]))
+
+    def pick(self, intent: str, lang: str, **values: Any) -> str:
+        variants = self.variants(intent, lang)
+        key = (lang, intent)
         recent = self._recent.setdefault(key, [])
         choices = [v for v in variants if v not in recent] or variants
         template = random.choice(choices)

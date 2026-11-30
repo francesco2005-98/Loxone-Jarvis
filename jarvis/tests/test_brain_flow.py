@@ -581,3 +581,51 @@ def test_speculative_target_does_not_switch_and_cannot_outlive_revocation(setup)
     house.catalog.update(dimmer.short_id, allowed=False)
     reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, text, "de", None))
     assert not sent and not done and "freigegeben" in reply
+
+
+def test_spoken_light_examples_route_to_the_right_circuits(setup):
+    house, area, main, _, sent = setup
+    from copy import deepcopy
+    data = deepcopy(SAMPLE_STRUCTURE)
+    data["controls"]["bedside"] = {"name": "Nachttisch", "type": "Switch", "uuidAction": "bedside",
+                                   "room": "r-schlaf", "cat": "c-licht", "states": {"active": "s-bedside"}}
+    house.catalog.sync(parse(data))
+    bedside = next(e for e in house.catalog.entries() if e.uuid == "bedside")
+    house.catalog.update(bedside.short_id, allowed=True)
+    client = FakeClient([])
+    house.brain._genai = lambda: client
+    indirect = next(e for e in house.catalog.entries() if e.name == "Indirekte Beleuchtung TV")
+    controller = next(e for e in house.catalog.entries() if e.type == "LightControllerV2")
+    for e in [controller, indirect]:
+        house.catalog.update(e.short_id, allowed=True)
+    for words, expected in [
+        ("Licht im Wohnzimmer aus.", controller),
+        ("Mach das Licht im Wohnzimmer aus.", controller),
+        ("Indirekte Beleuchtung im Wohnzimmer aus.", indirect),
+        ("Hauptlicht im Wohnzimmer aus.", main),
+        ("Schalte bitte das Hauptlicht im Wohnzimmer aus.", main),
+        ("Würdest du bitte das Licht im Wohnzimmer abschalten.", controller),
+        ("Wir gehen. Bitte mach alle Lichter aus.", controller),
+    ]:
+        sent.clear()
+        reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Jarvis, " + words, "de", None, origin="live"))
+        targets = [expected.uuid, bedside.uuid] if words.startswith("Wir gehen") else [expected.uuid]
+        assert reply and sorted(uuid for uuid, _ in sent) == sorted(targets), words
+    assert not client.models.calls
+
+
+def test_switch_wording_combinations():
+    from itertools import product
+    from jarvis.brain.quick import parse as parse_command
+    for start, device, place, end in product(
+        ["", "Kannst du ", "Könntest du bitte ", "Würdest du bitte "],
+        ["das Licht", "die indirekte Beleuchtung", "das Hauptlicht"],
+        ["im Wohnzimmer", "im Bad", "in der Küche"],
+        ["abschalten", "ausschalten", "ausmachen", "einschalten", "anmachen"],
+    ):
+        command = parse_command(f"Jarvis, {start}{device} {place} {end}?")
+        assert command and command.room == place.split()[-1].lower()
+        assert command.action == ("on" if end in ("einschalten", "anmachen") else "off")
+    assert parse_command("Wir gehen.") is None
+    assert parse_command("Wir gehen. Bitte nicht alle Lichter ausmachen.") is None
+    assert parse_command("Alle Lichter aus").scope == "all"

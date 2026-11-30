@@ -112,3 +112,30 @@ def test_phrase_endpoints(house):
     assert len(data["examples"]) == 3 and data["generated_at"] is None
     house.secrets.delete("gemini.api_key")
     assert client.post("/api/phrases/refresh", headers=H).status_code == 400
+
+
+def test_warmed_named_switch_answers_use_piper_cache(house, monkeypatch):
+    posted = []
+
+    async def render(payload):
+        posted.append(payload["text"])
+        return b"cached voice"
+
+    async def no_wait(_seconds):
+        pass
+
+    house.piper._post = render
+    monkeypatch.setattr(asyncio, "sleep", no_wait)
+
+    async def scenario():
+        from jarvis.settings import ANREDE_LABELS
+        address = ANREDE_LABELS.get(house.settings.get("house.default_anrede"))
+        await house._warm_light_audio()
+        count = len(posted)
+        lines = [house.phrases.pick("switch_ack", "de", anrede=address) for _ in range(12)]
+        assert len(set(lines)) == 12
+        for line in lines:
+            assert await house.piper.synthesize(line, "de") == b"cached voice"
+        assert len(posted) == count
+
+    run(scenario())

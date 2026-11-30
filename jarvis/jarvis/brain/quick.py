@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from ..house import House
     from ..loxone.catalog import Entry
 
-_LIGHT = r"(?:das |die |den )?(?:licht|lichter|lampe|lampen|beleuchtung)"
+_LIGHT = r"(?:das |die |den )?(?:licht|lichter|lampe|lampen|leuchte|leuchten|beleuchtung)"
 _SHADE = r"(?:die |den |das )?(?:rollo|rollos|rolllo|rolllos|rollladen|rolladen|rollläden|rolläden|jalousie|jalousien|raffstore|raffstores|beschattung)"
 # A misheard first word ("Bimm", "Fahrdi") is read as the command verb it sounds like.
 _COMMAND_VERBS = ("schalte", "mach", "fahr", "dimm", "stell")
@@ -159,6 +159,7 @@ _DEVICE_KINDS = {
 _CLIMATE_MODES = {"automatik": 0, "auto": 0, "heizen": 1, "kühlen": 2, "kuehlen": 2, "manuell": 3}
 _TAIL = {
     "anmachen": ("mach", "an"), "anschalten": ("schalte", "an"), "anstellen": ("mach", "an"),
+    "abschalten": ("schalte", "aus"), "ausknipsen": ("mach", "aus"), "anknipsen": ("mach", "an"),
     "ausmachen": ("mach", "aus"), "ausschalten": ("schalte", "aus"), "abstellen": ("mach", "aus"), "ausstellen": ("mach", "aus"),
     "einschalten": ("schalte", "ein"), "aufmachen": ("mach", "auf"), "zumachen": ("mach", "zu"),
     "umschalten": ("stell", ""),
@@ -208,7 +209,8 @@ def _loosen(sentence: str) -> str:
     sentence = re.sub(
         r"^(?:ich möchte(?: dass du| gerne| gern)? |ich hätte gern(?:e)? |ich will |bitte |"
         r"sei so gut und |kannst du (?:mir |uns |bitte |mal )*|könntest du (?:mir |uns |bitte |mal )*|"
-        r"würdest du (?:mir |uns |bitte |mal )*|magst du (?:mir |bitte |mal )*)",
+        r"würdest du (?:mir |uns |bitte |mal )*|magst du (?:mir |bitte |mal )*|"
+        r"wärst du so (?:nett|gut|lieb) (?:und )?|sei so (?:nett|lieb) und )",
         "",
         sentence,
     )
@@ -282,9 +284,16 @@ def parse(text: str) -> QuickCommand | None:
 
 @lru_cache(maxsize=512)
 def _parse(text: str) -> QuickCommand | None:
-    if re.search(r"\b(?:nicht|außer|ausser|stattdessen|statt|doch nein|ach nein|except|instead)\b", text, re.I):
+    if re.search(r"\b(?:nicht|nie|niemals|kein(?:e|en|em|er|es)?|außer|ausser|stattdessen|statt|doch nein|ach nein|except|instead)\b", text, re.I):
         return None
-    sentence = _loosen(_WAKE.sub("", _norm(text)).strip())
+    spoken = _WAKE.sub("", _norm(text)).strip()
+    departure = re.fullmatch(
+        r"(?:wir gehen(?: jetzt)?|ich gehe(?: jetzt)?|wir verlassen das haus) "
+        r"(?P<request>(?:bitte )?(?:(?:mach|schalte|schalt) )?(?:bitte )?(?:alle|sämtliche) "
+        r"(?:lichter|lampen|leuchten) (?:aus|ausmachen|ausschalten|abschalten)(?: bitte)?)", spoken)
+    if departure:
+        return QuickCommand("off", None, None, "light", scope="house")
+    sentence = _loosen(spoken)
     sentence = sentence.replace("auf die hälfte", "auf 50 prozent").replace("auf die haelfte", "auf 50 prozent")
     sentence = sentence.replace("auf halb", "auf 50 prozent")
     sentence = re.sub(r"\s+", " ", sentence).strip()
@@ -292,6 +301,11 @@ def _parse(text: str) -> QuickCommand | None:
     if " und " in sentence and not re.search(r"\b(?:timer|wecker|erinner)", sentence):
         return None
     found = _parse_sentence(sentence)
+    if found is None:
+        trailing_room = re.fullmatch(rf"(?P<body>.+) (?P<switch>aus|an|ein) {_PREP} {_ROOM}", sentence)
+        if trailing_room:
+            reordered = "{body} {prep} {room} {switch}".format(**trailing_room.groupdict())
+            found = _parse_sentence(reordered)
     if found is None:
         mood = re.match(
             rf"^(?:mach |mache |schalte |starte )?(?:es |bitte |mal )*(?P<mood>gute nacht|gemütlich|fernsehen|entspannen|lesen|kino)(?: {_PREP} {_ROOM})?$",
@@ -464,6 +478,7 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             return QuickCommand(action, room, groups.get("prep"), "kind", light_kind=wanted)
         if kind == "named":
             device = " ".join(filter(None, [groups["device"], groups.get("spot")]))
+            device = re.sub(r"^(?:das|die|den|der) ", "", device)
             if re.search(r"\b(?:heizung|temperatur)\b", device):
                 continue
             return QuickCommand(action, room, groups.get("prep"), "named", device=device)
@@ -578,13 +593,15 @@ def targets(house: "House", area: "Area", command: QuickCommand, *, choices: lis
         if e.group == group and not e.critical and action in ACTIONS.get(e.type, ())
     ]
     if command.scope == "house" and group == "light":
-        chosen = [e for e in candidates if e.type == "LightControllerV2"] or candidates
+        controllers = {e.uuid for e in candidates if e.type == "LightControllerV2"}
+        chosen = [e for e in candidates if e.parent not in controllers]
         return (chosen, None) if chosen else ([], None)
     if command.scope == "all" and group == "light":
         pool, room_label, resolved = _in_room(house, area, command, candidates)
         if command.room is None and not pool:
             pool = [e for e in candidates if e.room in area.rooms]
-        chosen = [e for e in pool if e.type == "LightControllerV2"] or pool
+        controllers = {e.uuid for e in pool if e.type == "LightControllerV2"}
+        chosen = [e for e in pool if e.parent not in controllers]
         return (chosen, room_label) if resolved and chosen else ([], None)
     if command.kind == "named":
         if group == "light" and command.action in ("on", "off"):
@@ -602,6 +619,24 @@ def targets(house: "House", area: "Area", command: QuickCommand, *, choices: lis
         pool, room_label, resolved = _in_room(house, area, command, candidates)
         if not resolved:
             return [], None
+        if command.device in {"hauptlicht", "hauptbeleuchtung", "hauptlampe"}:
+            local_areas = [area] if not command.room else [
+                a for a in house.areas.list()
+                if _room_key(a.name) == _room_key(command.room)
+                or any(_room_key(r) == _room_key(command.room) for r in a.rooms)]
+            configured = {a.main_light for a in local_areas if a.main_light}
+            mains = [e for e in pool if e.group == "light" and e.short_id in configured]
+            if len(mains) == 1:
+                return mains, room_label
+            if len(mains) > 1:
+                if choices is not None:
+                    choices.extend(mains)
+                return [], room_label
+            pool = [e for e in pool if e.group == "light" and any(
+                n.casefold() == command.device for n in (e.name, *e.aliases))]
+            if len(pool) > 1 and choices is not None:
+                choices.extend(pool)
+            return (pool if len(pool) == 1 else []), room_label
         if command.room is None and not pool:
             pool = candidates
         exact = [e for e in pool if any(name.casefold() == (command.device or "").casefold()
@@ -722,6 +757,8 @@ def reminder_text(original: str, reason: str | None) -> str:
 
 
 def _anrede_and_place(command: QuickCommand, room_label: str | None, lang: str) -> str:
+    if command.scope == "house":
+        return "throughout the house" if lang == "en" else "im ganzen Haus"
     if not room_label:
         return ""
     return f"in the {room_label}" if lang == "en" else f"{command.prep or 'im'} {room_label}"
@@ -861,6 +898,8 @@ INTENT = {
 def reply(command: QuickCommand, room_label: str | None, lang: str, anrede: str | None, ok: bool, book: "PhraseBook") -> str:
     if not ok:
         return book.pick("failed", lang, anrede=anrede)
+    if lang == "de" and command.kind in {"kind", "named"} and command.action in {"on", "off"}:
+        return book.pick("switch_ack", lang, anrede=anrede)
     intent = INTENT[(command.kind, command.action)]
     if command.kind == "mood":
         wert = command.scene or ""
