@@ -134,7 +134,7 @@ def parse(data: dict) -> Structure:
             parent=parent.uuid if parent else None,
             states=_states(raw.get("states")),
             details=raw.get("details") or {},
-            secured=bool(raw.get("isSecured")),
+            secured=bool(raw.get("isSecured") or (parent and parent.secured)),
         )
         structure.controls[uuid] = control
         if parent:

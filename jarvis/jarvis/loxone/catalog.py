@@ -27,9 +27,36 @@ OTHER_TYPES = {"Radio", "Slider", "ValueSelector", "UpDownAnalog", "UpDownDigita
 WINDOW_TYPES = {"Window"}
 # Read-only blocks: Jarvis can answer questions about them but never switches anything.
 SENSOR_TYPES = {"InfoOnlyAnalog", "InfoOnlyDigital", "InfoOnlyText", "TextState", "Meter", "PresenceDetector", "WindowMonitor"}
+# Fixed commands from Loxone Structure File v17.0, keyed by the exported control type.
+PROFILE_COMMANDS = {
+    "CarCharger": {"on": "charge/on", "off": "charge/off"},
+    "Irrigation": {"on": "start", "off": "stop"},
+    "Ventilation": {"automatic": "setTimer/0"},
+    "Sauna": {"on": "on", "off": "off"},
+    "PoolController": {"filter": "filter", "circulate": "circulate", "backwash": "backwash"},
+    "Sequential": {"stop": "triggerSequence/0"},
+    "CentralWindow": {"open": "fullopen", "close": "fullclose", "stop": "stop"},
+    "CentralLightController": {"on": "on", "off": "reset"},
+    "CentralAudioZone": {"play": "play", "pause": "pause", "louder": "volup", "quieter": "voldown"},
+    "CentralAlarm": {"arm": "on", "disarm": "off", "quit": "quit"},
+    "ClimateController": {"automatic": "autoMode/0", "heat": "autoMode/1", "cool": "autoMode/2", "off": "autoMode/-1"},
+}
+PROFILE_STATES = {
+    "CarCharger": ("charging", "power", "energySession"), "Irrigation": ("currentZone",),
+    "Ventilation": ("humidityIndoor", "temperatureIndoor", "temperatureOutdoor"),
+    "Sauna": ("active", "tempActual", "tempTarget"), "PoolController": ("error",),
+    "ClimateController": ("currentMode", "autoMode"), "Sequential": ("activeSequence",),
+}
+STATE_LABELS = {
+    "charging": ("Ladevorgang aktiv", ""), "power": ("Leistung", "kW"),
+    "energySession": ("Energie dieses Ladevorgangs", "kWh"), "currentZone": ("Bewässerungszone", ""),
+    "humidityIndoor": ("Luftfeuchte innen", "%"), "temperatureIndoor": ("Innentemperatur", "°C"),
+    "temperatureOutdoor": ("Außentemperatur", "°C"), "tempActual": ("Temperatur", "°C"),
+    "tempTarget": ("Solltemperatur", "°C"), "activeSequence": ("Aktive Sequenz", ""),
+}
 SUPPORTED = (
     LIGHT_TYPES | SWITCH_TYPES | SHADING_TYPES | CLIMATE_TYPES | GATE_TYPES | ALARM_TYPES | OTHER_TYPES
-    | WINDOW_TYPES | SENSOR_TYPES
+    | WINDOW_TYPES | SENSOR_TYPES | PROFILE_COMMANDS.keys()
 )
 
 ACTIONS: dict[str, tuple[str, ...]] = {
@@ -54,6 +81,10 @@ ACTIONS: dict[str, tuple[str, ...]] = {
     "UpDownDigital": ("up", "down"),
     "Window": ("open", "close", "stop", "position"),
     **{t: () for t in SENSOR_TYPES},
+    **{t: tuple(commands) for t, commands in PROFILE_COMMANDS.items()},
+    "Sequential": ("select", "stop"),
+    "Ventilation": ("select", "automatic"),
+    "CarCharger": ("on", "off", "limit"),
 }
 
 # Words Gemini (or a person) may use for an action, per block family. Mapped before validation.
@@ -81,8 +112,9 @@ _TYPE_ALIASES: dict[str, dict[str, str]] = {
 
 ALL_ACTIONS = sorted({a for actions in ACTIONS.values() for a in actions})
 
-GROUP_PREFIX = {"light": "L", "climate": "K", "shading": "B", "gate": "T", "alarm": "A", "window": "F", "sensor": "S", "other": "X"}
+GROUP_PREFIX = {"custom": "U", "light": "L", "climate": "K", "shading": "B", "gate": "T", "alarm": "A", "window": "F", "sensor": "S", "other": "X"}
 GROUP_LABEL = {
+    "custom": "Projektbausteine",
     "light": "Licht",
     "climate": "Klima",
     "shading": "Beschattung",
@@ -154,7 +186,7 @@ class ActionError(ValueError):
 def group_of(control: LoxControl) -> str | None:
     t = control.type
     if t not in SUPPORTED:
-        return None
+        return "custom" if t and t != "AudioZoneV2" else None
     if t in SHADING_TYPES:
         return "shading"
     if t in CLIMATE_TYPES:
@@ -183,7 +215,7 @@ def is_door_opener(control: LoxControl) -> bool:
 
 
 def default_critical(control: LoxControl, group: str) -> bool:
-    if group in ("gate", "alarm"):
+    if group in ("gate", "alarm") or control.type == "CentralAlarm":
         return True
     return bool(_CRITICAL_WORDS.search(control.name))
 
@@ -204,6 +236,7 @@ class Entry:
     aliases: list[str] = field(default_factory=list)
     light_kind: str = "auto"
     kind: str = "unknown"
+    voice_commands: dict[str, str] = field(default_factory=dict)
 
     def public(self) -> dict:
         return {
@@ -218,6 +251,9 @@ class Entry:
             "secured": self.secured,
             "aliases": self.aliases,
             "actions": list(ACTIONS.get(self.type, ())),
+            "voice_commands": dict(self.voice_commands),
+            "configurable_commands": self.group == "custom" or bool(ACTIONS.get(self.type)),
+            "native_commands": self.group == "custom" or self.type in PROFILE_COMMANDS,
             "child": self.parent is not None,
             "light_kind": self.light_kind,
             "kind": self.kind,
@@ -234,6 +270,8 @@ class Catalog:
         self.revision = 0
         self._local: dict[tuple[str, str], list[Entry]] = {}
         self._room_names: set[str] = set()
+        self.by_speech_name: dict[str, list[Entry]] = {}
+        self.by_phrase: dict[str, list[Entry]] = {}
 
     # ------------------------------------------------------------------ sync
     def sync(self, structure: Structure) -> None:
@@ -277,10 +315,13 @@ class Catalog:
                         control.category,
                         control.parent,
                         int(group == "sensor"),
-                        int(default_critical(control, group)),
+                        int(default_critical(control, group) or group == "custom" or control.type in {"Sauna", "PoolController"}),
                     ),
                 )
             else:
+                if row["type"] != control.type:
+                    self._db.execute("UPDATE controls SET allowed=0, voice_commands='{}', critical=? WHERE uuid=?",
+                                     (int(default_critical(control, group) or group == "custom" or control.type in {"Sauna", "PoolController"}), control.uuid))
                 self._db.execute(
                     "UPDATE controls SET name=?, type=?, room=?, category=?, parent=?, present=1 WHERE uuid=?",
                     (control.name, control.type, control.room, control.category, control.parent, control.uuid),
@@ -300,8 +341,14 @@ class Catalog:
         self._by_id = {entry.short_id: entry for entry in entries}
         self._allowed = tuple(entry for entry in entries if entry.allowed)
         self._local = {}
+        self.by_speech_name = {}
+        self.by_phrase = {}
         self._room_names = {name.casefold() for name in self.structure.rooms.values() if name}
         for entry in self._allowed:
+            for name in {name.casefold() for name in [entry.name, *entry.aliases]}:
+                self.by_speech_name.setdefault(name, []).append(entry)
+            for phrase in entry.voice_commands:
+                self.by_phrase.setdefault(phrase, []).append(entry)
             if entry.room:
                 self._local.setdefault((entry.room.casefold(), entry.group), []).append(entry)
 
@@ -335,6 +382,7 @@ class Catalog:
             aliases=aliases,
             light_kind=override or "auto",
             kind=kind,
+            voice_commands=loads(row.get("voice_commands"), {}),
         )
 
     def entries(self, only_allowed: bool = False) -> list[Entry]:
@@ -355,14 +403,32 @@ class Catalog:
         critical: bool | None = None,
         aliases: list[str] | None = None,
         light_kind: str | None = None,
+        voice_commands: dict[str, str] | None = None,
     ) -> Entry:
         entry = self.get(short_id)
         if entry is None:
             raise KeyError(short_id)
-        if critical is False and entry.group in ("gate", "alarm"):
+        if critical is False and (entry.group in ("gate", "alarm") or entry.type == "CentralAlarm"):
             raise ActionError("Tor und Alarm bleiben hinter der gesprochenen Bestätigung.")
         if light_kind is not None and light_kind not in LIGHT_KINDS:
             raise ActionError("Lichtart ist auto, direct oder indirect")
+        if voice_commands is not None:
+            if entry.secured or not (entry.group == "custom" or ACTIONS.get(entry.type)):
+                raise ActionError("Für diesen Baustein sind keine eigenen Befehle vorgesehen.")
+            clean_commands = {}
+            for phrase, target in voice_commands.items():
+                label = " ".join(phrase.casefold().split())
+                suffix = target.removeprefix("io:") if entry.type in PROFILE_COMMANDS else target
+                if (len(clean_commands) >= 32 or not re.fullmatch(r"[\w -]{3,80}", label)
+                        or label in clean_commands or not re.fullmatch(
+                            r"[A-Za-z0-9_+-]+(?:\.[0-9]+)?(?:/[A-Za-z0-9_=+,-]+(?:\.[0-9]+)?)*", suffix)
+                        or len(target) > 160):
+                    raise ActionError("Ungültige Sprechweise oder ungültiger gerätebezogener Befehl.")
+                if entry.group != "custom" and not (entry.type in PROFILE_COMMANDS and target.startswith("io:")):
+                    action, *params = target.split("/")
+                    if action not in ACTIONS.get(entry.type, ()) or len(params) > 2:
+                        raise ActionError("Eine der angezeigten Aktionen mit optionalem Wert angeben.")
+                clean_commands[label] = target
         if allowed is not None:
             if allowed and entry.secured:
                 raise ActionError("Dieser Baustein verlangt das Visualisierungspasswort und bleibt gesperrt.")
@@ -378,6 +444,8 @@ class Catalog:
             self._db.execute("UPDATE controls SET aliases=? WHERE uuid=?", (dumps(clean[:20]), entry.uuid))
         if light_kind is not None:
             self._db.execute("UPDATE controls SET light_kind=? WHERE uuid=?", (light_kind, entry.uuid))
+        if voice_commands is not None:
+            self._db.execute("UPDATE controls SET voice_commands=? WHERE uuid=?", (dumps(clean_commands), entry.uuid))
         self._reindex()
         return self.get(short_id)  # type: ignore[return-value]
 
@@ -433,6 +501,20 @@ class Catalog:
                    "PresenceDetector": "active", "Alarm": "armed", "LightsceneRGB": "activeScene", "Radio": "activeOutput"}
         if t in primary and get(primary[t]) is None:
             return ""
+        if t in PROFILE_COMMANDS or entry.group == "custom":
+            keys = PROFILE_STATES.get(t, ())
+            if not keys:
+                control = self.structure.controls.get(entry.uuid)
+                keys = tuple(control.states) if control else ()
+            values = []
+            for key in keys:
+                raw = get(key)
+                if isinstance(raw, (float, int)) and math.isfinite(raw):
+                    label, unit = STATE_LABELS.get(key, (key, "")) if t in PROFILE_STATES else (key, "")
+                    values.append(f"{label} {raw:g} {unit}".strip())
+                if len(values) == 5:
+                    break
+            return ", ".join(values)
         try:
             if t in ("Switch", "Pushbutton"):
                 return "an" if (get("active") or 0) > 0 else "aus"
@@ -577,6 +659,18 @@ class Catalog:
 
     # -------------------------------------------------------------- commands
     def commands(self, entry: Entry, action: str, value: Any, value2: Any, state: StateGetter) -> list[tuple[str, str]]:
+        strict_value = action == "set_exact"
+        if strict_value:
+            action = "set"
+        if action == "bound":
+            if not isinstance(value, str) or not isinstance(value2, str) or entry.voice_commands.get(value) != value2:
+                raise ActionError("Diese Sprachzuordnung hat sich geändert.")
+            if entry.group == "custom":
+                return [(entry.uuid, value2)]
+            if entry.type in PROFILE_COMMANDS and value2.startswith("io:"):
+                return [(entry.uuid, value2[3:])]
+            operation, *params = value2.split("/")
+            return self.commands(entry, operation, (params + [None])[0], (params + [None, None])[1], state)
         allowed = ACTIONS.get(entry.type, ())
         if not allowed:
             raise ActionError(f"{entry.name} ist nur zum Ablesen da: {self.describe_state(entry, state) or 'kein Wert'}")
@@ -595,6 +689,40 @@ class Catalog:
                 raise ActionError(f"{what} fehlt")
             return max(lo, min(hi, n))
 
+        if t == "CarCharger" and action == "limit":
+            limit = _number(value)
+            lo, hi = _number(state(uuid, "minLimit")), _number(state(uuid, "maxLimit"))
+            if lo is None or hi is None or limit is None or not lo <= limit <= hi:
+                raise ActionError("Ladeleistung außerhalb der gemeldeten Grenzen oder Grenzen fehlen.")
+            return [(uuid, f"limit/{limit:g}")]
+        if action == "select" and t in ("Ventilation", "Sequential"):
+            key = "sequences" if t == "Sequential" else "timerProfiles"
+            profiles = self._details(entry).get(key) or []
+            matches = [(i, p) for i, p in enumerate(profiles) if isinstance(p, dict) and value
+                       and str(p.get("name", "")).casefold() == str(value).strip().casefold()]
+            if len(matches) != 1:
+                raise ActionError("Bitte einen eindeutigen Profilnamen aus dem Miniserver verwenden.")
+            i, profile = matches[0]
+            if t == "Sequential":
+                ident = profile.get("id")
+                if type(ident) is not int or ident <= 0:
+                    raise ActionError("Ungültige Sequenz.")
+                return [(uuid, f"triggerSequence/{ident}")]
+            speed = (profile.get("speed") or {}).get("value")
+            mode, seconds = profile.get("defaultMode"), profile.get("interval")
+            if (type(speed) is not int or not 0 <= speed <= 100 or type(seconds) is not int or seconds <= 0
+                    or type(mode) is not int or mode not in (profile.get("modes") or [])):
+                raise ActionError("Dieses Lüftungsprofil ist unvollständig.")
+            return [(uuid, f"setTimer/{seconds}/{speed}/{mode}/{i}")]
+        if t == "ClimateController":
+            d = self._details(entry)
+            if int(d.get("connectedParameters") or 0) & 1:
+                raise ActionError("Die Betriebsart wird durch die Loxone-Logik vorgegeben.")
+            capability = int(d.get("capabilities") or 0)
+            if (action == "heat" and not capability & 1) or (action == "cool" and not capability & 2):
+                raise ActionError("Der Klimabaustein unterstützt diese Betriebsart nicht.")
+        if t in PROFILE_COMMANDS:
+            return [(uuid, PROFILE_COMMANDS[t][action])]
         if t == "Switch":
             return [(uuid, action)]
         if t == "Pushbutton":
@@ -669,12 +797,19 @@ class Catalog:
                     if name.lower() == value.strip().lower():
                         return [(uuid, str(key))]
                 raise ActionError("Auswahl nicht gefunden")
-            return [(uuid, f"{number(1, 16):.0f}")]
+            slot = str(value).strip()
+            if slot not in outputs:
+                raise ActionError("Dieser Ausgang ist im Projekt nicht vorhanden.")
+            return [(uuid, slot)]
         if t in ("Slider", "ValueSelector", "UpDownAnalog"):
             d = self._details(entry)
-            lo = float(d.get("min", -1e9)) if d.get("min") is not None else -1e9
-            hi = float(d.get("max", 1e9)) if d.get("max") is not None else 1e9
-            return [(uuid, f"{number(lo, hi):g}")]
+            lo = _number(state(uuid, "min") if t == "ValueSelector" else d.get("min"))
+            hi = _number(state(uuid, "max") if t == "ValueSelector" else d.get("max"))
+            n = _number(value)
+            if (lo is None or hi is None or n is None or lo > hi
+                    or (strict_value and not lo <= n <= hi)):
+                raise ActionError("Wert außerhalb des Bereichs oder Wertgrenzen fehlen.")
+            return [(uuid, f"{max(lo, min(n, hi)):g}")]
         if t == "UpDownDigital":
             return [(uuid, "PulseUp" if action == "up" else "PulseDown")]
         raise ActionError("nicht unterstützt")
@@ -735,7 +870,7 @@ def _number(value: Any) -> float | None:
         n = float(str(value).replace(",", ".").rstrip("%").strip())
     except (TypeError, ValueError):
         return None
-    return None if math.isnan(n) else n
+    return n if math.isfinite(n) else None
 
 
 _PRINTF = re.compile(r"%(\.(\d+))?[fdi]")

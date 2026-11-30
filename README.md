@@ -29,6 +29,15 @@ Optional lässt sich auf der KI-Seite „Nur bekannte Stimmen“ aktivieren. Daf
 
 „Merke dir: Feierabend bedeutet Szene Kino“ schlägt einen lokalen Namen für eine vorhandene, freigegebene Szene vor. Nach „Ja“ ist „Feierabend“ im betreffenden Bereich auch nach einem Neustart verfügbar. „Vergiss den Szenennamen Feierabend“ entfernt die Zuordnung. Freigaben werden bei der Ausführung erneut geprüft.
 
+### Lokale Sprachsteuerung für Projektbausteine
+
+Unter **Loxone → Bausteine** stehen Gerätename, Raum, Sprechweisen und die Aktionen des jeweiligen Typs. „Drücke Abwesenheit“ betätigt beispielsweise einen freigegebenen Taster. „Stelle die Wallbox auf 7,5 Kilowatt“ verwendet die vom Ladebaustein gemeldeten Grenzen. Mit „Wähle Abend bei Reihenfolge“ startet eine im Ablaufbaustein hinterlegte Sequenz. Für weitere Aktionen funktioniert auch „Baustein Reihenfolge Aktion anhalten“. „Status von Wallbox im Garten“ liest den letzten bekannten Zustand.
+
+Unter **Eigene Sprachbefehle** lässt sich ein vollständiger Auftrag zuordnen. Für einen freigegebenen Taster kann „Wir verlassen das Haus“ die Aktion `press` auslösen. Damit bleibt die Abwesenheitslogik in Loxone Config. Für Projektbausteine ohne fertiges Profil wird der dokumentierte Befehlsanteil für genau diesen Baustein eingetragen. Bei erweiterten Standardprofilen kennzeichnet `io:` einen solchen Befehlsanteil. Eine neue oder geänderte Zuordnung gilt sofort. Freigabe und ausstehende Bestätigung werden bei der Ausführung erneut geprüft.
+
+„Alle Wallboxen aus“ wirkt im aktuellen Bereich. „Alle Wallboxen im ganzen Haus aus“ wirkt auf alle freigegebenen Wallboxen. Interne Logiken brauchen einen vom Miniserver veröffentlichten Bedienpunkt, etwa einen Taster, Wahlschalter oder virtuellen Eingang.
+
+
 Unter **KI → Regenhinweis** kann ein freigegebener digitaler Kontakt mit *aktiv = Regen* eingetragen werden. Jarvis informiert die Audiozone eines Bereichs, wenn dort ein Window-Baustein ein offenes Fenster meldet. Der Hinweis ist standardmäßig aus. Pro Regenphase und Bereich wird eine erfolgreich abgespielte Ansage gespeichert. Das Fenster bleibt unter der Kontrolle des Haushalts.
 
 ### Latenz und Weckwort im Haus messen

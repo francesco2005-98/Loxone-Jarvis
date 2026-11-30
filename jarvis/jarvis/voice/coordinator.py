@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..areas import Area
 from ..brain import confirm, fallback, quick, when
-from ..brain import affair
+from ..brain import affair, block_voice
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.scenes import SceneNames
 from ..brain.tools import Pending, Turn
@@ -770,6 +770,13 @@ class Coordinator:
             conversation=self._conversation(session),
             hold_scene=session.affair.scene if session.affair and not session.affair.executed else "",
         )
+        if selected is None and not repeat and self.house.settings.get("brain.quick"):
+            request = block_voice.resolve(self.house.catalog, area, text)
+            if request is not None:
+                reply = await self._block_request(request, turn)
+                session.pending = turn.pending
+                _remember(session, text, reply)
+                return reply, turn.done
         instant = await self._quick(turn, command=command, selected=selected) if command else None
         if instant is not None:
             if turn.pending is None and command and (turn.done or command.kind in {"temp", "status"}):
@@ -1060,6 +1067,34 @@ class Coordinator:
         if turn.pending is not None:
             session.pending = turn.pending
         return reply, turn.done
+
+    async def _block_request(self, request: block_voice.Request, turn: Turn) -> str:
+        actions = request.actions
+        if not actions:
+            return "Dafür finde ich keine passende freigegebene Geräteaktion."
+        if len(actions) > 1 and not request.group:
+            places = ", ".join(dict.fromkeys(e.room or e.name for e, *_ in actions))
+            return f"Welches Gerät meinst du? Bitte nenne den Auftrag mit Raum oder Sprechweise ({places})."
+        entry, op, value, _ = actions[0]
+        if op == "read":
+            value = self.house.catalog.describe_state(entry, self.house.miniserver.state)
+            if not value:
+                return "Dafür liegt mir kein Messwert vor."
+            return self.house.miniserver.qualify_reading(f"{entry.name}: {value}.", turn.lang)
+        if any(e.critical for e, *_ in actions):
+            names = ", ".join(e.name for e, *_ in actions)
+            question = f"Soll ich „{turn.text}“ für {names} ausführen?"
+            turn.pending = Pending("control", question, actions, lang=turn.lang, person_id=turn.person_id)
+            return question
+        for entry, op, value, value2 in actions:
+            try:
+                result = await self.house.brain.runner.execute(entry, op, value, value2, turn)
+                if not result.get("ok"):
+                    return f"Für {entry.name} fehlt die Bestätigung. Erfolgreich: {len(turn.done)}."
+            except (ValueError, RuntimeError) as exc:
+                return f"{entry.name}: {exc}. Erfolgreich: {len(turn.done)}."
+        return self.house.phrases.pick("switch_ack" if turn.lang == "de" else "offer_done",
+                                      turn.lang, anrede=self._anrede(turn))
 
     async def _quick(self, turn: Turn, command_text: str | None = None, *, command: quick.QuickCommand | None = None,
                      selected=None) -> str | None:

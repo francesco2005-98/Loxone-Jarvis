@@ -268,6 +268,9 @@ class ToolRunner:
             if entry is None or not entry.allowed:
                 results.append({"device": device, "error": "nicht freigegeben oder unbekannt"})
                 continue
+            if action.casefold() == "bound":
+                results.append({"device": device, "error": "Nur über die zugeordnete Sprechweise ausführbar."})
+                continue
             if entry.critical:
                 critical.append((entry, action, item.get("value"), item.get("value2")))
                 continue
@@ -310,7 +313,7 @@ class ToolRunner:
     async def execute(self, entry: Entry, action: str, value: Any, value2: Any, turn: Turn | None) -> dict:
         house = self.house
         current = house.catalog.get(entry.short_id)
-        if current is None or not current.allowed or current.uuid != entry.uuid or current.critical != entry.critical:
+        if current is None or not current.allowed or current.uuid != entry.uuid or current.type != entry.type or current.critical != entry.critical:
             return {"error": "Gerätefreigabe hat sich geändert. Bitte neu beauftragen."}
         entry = current
         state = house.miniserver.state

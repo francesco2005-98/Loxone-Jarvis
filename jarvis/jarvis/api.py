@@ -118,6 +118,7 @@ class PairBody(BaseModel):
 
 
 class ControlBody(BaseModel):
+    voice_commands: dict[str, str] | None = None
     allowed: bool | None = None
     critical: bool | None = None
     aliases: list[str] | None = None

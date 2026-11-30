@@ -12,6 +12,7 @@ const EXTRA = [
   { id: "window", label: "Fenster" },
   { id: "sensor", label: "Sensoren" },
   { id: "other", label: "Sonstiges" },
+  { id: "custom", label: "Projektbausteine" },
 ];
 
 function rightsText(rights) {
@@ -257,6 +258,30 @@ export default function loxonePage(view, ctx) {
         input.addEventListener("keydown", (e) => {
           if (e.key === "Enter" && input.value.trim()) saveControl(c, { aliases: [...c.aliases, input.value.trim()] }).then(renderAliases);
         });
+        if (c.actions.length) aliases.append(h("small", { class: "muted" }, "Aktionen: " + c.actions.join(", ")));
+        if (c.configurable_commands && !c.secured) {
+          const editor = h("details", {}, h("summary", {}, "Eigene Sprachbefehle"));
+          for (const [phrase, command] of Object.entries(c.voice_commands)) {
+            const remove = h("button", { type: "button" }, "Entfernen");
+            remove.onclick = async () => {
+              const next = { ...c.voice_commands };
+              delete next[phrase];
+              await saveControl(c, { voice_commands: next });
+              renderAliases();
+            };
+            editor.append(h("div", {}, phrase + " → " + command + " ", remove));
+          }
+          const words = h("input", { placeholder: "Gesprochener Auftrag", maxlength: 80 });
+          const target = h("input", { placeholder: c.group === "custom" ? "Loxone-Befehl dieses Bausteins" : c.native_commands ? "Aktion oder io:Bausteinbefehl" : "Aktion, ggf. mit /Wert", maxlength: 160 });
+          const add = h("button", { type: "button" }, "Zuordnen");
+          add.onclick = async () => {
+            if (!words.value.trim() || !target.value.trim()) return;
+            await saveControl(c, { voice_commands: { ...c.voice_commands, [words.value.trim()]: target.value.trim() } });
+            renderAliases();
+          };
+          editor.append(words, target, add);
+          aliases.append(editor);
+        }
         aliases.append(input);
       };
       renderAliases();
@@ -271,7 +296,7 @@ export default function loxonePage(view, ctx) {
           h("td", {}, c.group === "light" ? lightKind(c, KIND_LABEL) : h("span", { class: "muted" }, "–")),
           h("td", { class: "small" }, c.state || "–"),
           h("td", {}, c.secured ? h("span", { class: "hint" }, "Visu-Passwort") : toggle(c.allowed, (v) => saveControl(c, { allowed: v }), { label: "Freigabe" })),
-          h("td", {}, toggle(c.critical, (v) => saveControl(c, { critical: v }), { label: "Bestätigung", disabled: c.group === "gate" || c.group === "alarm" })),
+          h("td", {}, toggle(c.critical, (v) => saveControl(c, { critical: v }), { label: "Bestätigung", disabled: c.group === "gate" || c.group === "alarm" || c.type === "CentralAlarm" })),
           h("td", {}, aliases),
         ),
       );

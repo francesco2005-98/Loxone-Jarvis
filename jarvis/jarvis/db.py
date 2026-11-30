@@ -108,6 +108,7 @@ SCHEMA = [
     );
     CREATE TABLE rain_notices(sensor TEXT, area TEXT, PRIMARY KEY(sensor,area));
     """,
+    """ALTER TABLE controls ADD COLUMN voice_commands TEXT NOT NULL DEFAULT '{}';""",
 ]
 
 
