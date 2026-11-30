@@ -1,6 +1,7 @@
 import asyncio
 
 import numpy as np
+import pytest
 
 from jarvis.audio import wav
 from jarvis.audio.audioserver import Announcement, Audioservers
@@ -490,3 +491,18 @@ def test_tv_command_after_board_wake_is_ignored_with_speaker_filter(house):
     assert coordinator.last is None
     assert coordinator.session(area.id).phase == Phase.IDLE
     assert house.events.recent()[0]["title"] == "Stimme nicht zugeordnet"
+
+
+def test_lost_reply_to_pulse_is_never_replayed(house):
+    server = house.miniserver
+    sent = []
+    async def lost(cmd):
+        sent.append(cmd)
+        raise TimeoutError
+    server.status = "verbunden"
+    server._ws = object()
+    server._request = lost
+    server.reconnect = lambda: None
+    with pytest.raises(RuntimeError, match="unbestätigt"):
+        asyncio.run(server.command("button", "pulse"))
+    assert len(sent) == 1

@@ -587,6 +587,7 @@ def build_router(house: House) -> APIRouter:
             },
             "mcp": {"url": house.settings.get("mcp.url"), "error": mcp.last_error},
             "last": house.coordinator.last,
+            "switches": list(house.coordinator.switches),
         }
 
     @router.get("/loxone/structure", dependencies=auth)

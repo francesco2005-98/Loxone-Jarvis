@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .db import Database, dumps, loads
 
@@ -35,24 +35,29 @@ def _row(row: dict) -> Area:
 class Areas:
     def __init__(self, db: Database):
         self._db = db
+        self.revision = 0
+        self._refresh()
+
+    def _refresh(self) -> None:
+        self.revision += 1
+        self._areas = {r["id"]: _row(r) for r in self._db.all("SELECT * FROM bereiche ORDER BY sort, name")}
 
     def list(self) -> list[Area]:
-        return [_row(r) for r in self._db.all("SELECT * FROM bereiche ORDER BY sort, name")]
+        return list(self._areas.values())
 
     def get(self, area_id: str | None) -> Area | None:
         if not area_id:
             return None
-        row = self._db.one("SELECT * FROM bereiche WHERE id = ?", (area_id,))
-        return _row(row) if row else None
+        return self._areas.get(area_id)
 
-    def find(self, name: str) -> Area | None:
+    def find(self, name: str, *, exact: bool = False) -> Area | None:
         wanted = _norm(name)
         areas = self.list()
         for area in areas:
             if _norm(area.name) == wanted:
                 return area
         for area in areas:
-            if wanted and (wanted in _norm(area.name) or _norm(area.name) in wanted):
+            if not exact and wanted and (wanted in _norm(area.name) or _norm(area.name) in wanted):
                 return area
         for area in areas:
             if any(_norm(room) == wanted for room in area.rooms):
@@ -67,12 +72,14 @@ class Areas:
             "INSERT INTO bereiche(id, name, zone_uuid, main_light, rooms, sort) VALUES(?,?,?,?,?,?)",
             (area_id, name, None, None, "[]", sort),
         )
+        self._refresh()
         return self.get(area_id)  # type: ignore[return-value]
 
     def update(self, area_id: str, **fields) -> Area:
         area = self.get(area_id)
         if area is None:
             raise KeyError(area_id)
+        area = replace(area, rooms=list(area.rooms))
         if "name" in fields:
             area.name = _validate_name(fields["name"])
         if "zone_uuid" in fields:
@@ -85,11 +92,13 @@ class Areas:
             "UPDATE bereiche SET name=?, zone_uuid=?, main_light=?, rooms=? WHERE id=?",
             (area.name, area.zone_uuid, area.main_light, dumps(area.rooms), area_id),
         )
+        self._refresh()
         return area
 
     def delete(self, area_id: str) -> None:
         self._db.execute("UPDATE mics SET bereich_id = NULL WHERE bereich_id = ?", (area_id,))
         self._db.execute("DELETE FROM bereiche WHERE id = ?", (area_id,))
+        self._refresh()
 
 
 def _norm(text: str) -> str:

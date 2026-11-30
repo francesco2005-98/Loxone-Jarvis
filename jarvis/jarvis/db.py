@@ -101,6 +101,13 @@ SCHEMA = [
     """
     ALTER TABLE controls ADD COLUMN light_kind TEXT NOT NULL DEFAULT 'auto';
     """,
+    """
+    CREATE TABLE scene_names(
+        area TEXT NOT NULL, name TEXT NOT NULL, uuid TEXT NOT NULL, scene TEXT NOT NULL,
+        PRIMARY KEY(area, name)
+    );
+    CREATE TABLE rain_notices(sensor TEXT, area TEXT, PRIMARY KEY(sensor,area));
+    """,
 ]
 
 

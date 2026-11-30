@@ -1,4 +1,5 @@
 import asyncio
+import time
 
 import pytest
 
@@ -326,3 +327,55 @@ def test_misheard_room_names_are_corrected(home):
     assert correct("Fahr die Rollos im Wohnzimmer runter", house) == "Fahr die Rollos im Wohnzimmer runter"
     assert correct("das Licht nicht im Keller", house) == "das Licht nicht im Keller"
     assert correct("Jarwis, spiel Spotifi", house) == "Jarvis, spiel Spotify"
+
+
+def test_local_room_context_and_reading_permissions(home):
+    from jarvis.voice.arbitration import AreaSession
+
+    house, area, entries = home
+    session = AreaSession(area.id)
+    def ask(text):
+        return run(house.coordinator.handle_text(session, area, text, "de", None))[0]
+    assert "22,3" in ask("Wie warm ist es im Bad?")
+    assert "22,3" in ask("Wie warm ist es dort?")
+    assert "21,5" in ask("Und im Wohnzimmer auch?")
+    assert "1.24" in ask("Was meldet der Hausverbrauch?")
+    house.catalog.update(entries["Hausverbrauch"].short_id, allowed=False)
+    assert "1.24" not in ask("Was meldet der Hausverbrauch?")
+    house.miniserver.disconnected_at = time.time() - 10
+    assert "ohne Verbindung" in ask("Wie warm ist es im Bad?")
+
+
+def test_rain_notice_per_area_only_after_positive_sensor(home):
+    house, area, entries = home
+    house.miniserver.status = "verbunden"
+    house.settings.update({"house.rain_contact": entries["Regen"].short_id})
+    house.areas.update(area.id, zone_uuid="audio", rooms=[entries["Dachfenster"].room])
+    spoken = []
+    async def say(text, lang, targets):
+        spoken.append(text)
+        return True
+    house.speech.say = say
+    run(house.rain.check())
+    run(house.rain.check())
+    assert len(spoken) == 1 and "Dachfenster" in spoken[0]
+    house.miniserver.values["s-rain"] = 0
+    run(house.rain.check())
+    house.miniserver.values["s-rain"] = 1
+    run(house.rain.check())
+    assert len(spoken) == 2
+
+
+def test_feedback_waits_for_reported_position(home):
+    house, _, entries = home
+    house.miniserver.status = "verbunden"
+    async def scenario():
+        rollo = entries["Rollo Süd"]
+        house.feedback.accepted(rollo, "down", None, time.monotonic())
+        assert rollo.uuid in house.feedback.pending
+        house.miniserver._apply(values={"s-jp": 0.6})
+        assert rollo.uuid in house.feedback.pending
+        house.miniserver._apply(values={"s-jp": 1.0})
+        assert rollo.uuid not in house.feedback.pending
+        assert house.events.recent()[0]["kind"] == "feedback"
+    run(scenario())

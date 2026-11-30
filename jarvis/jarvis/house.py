@@ -21,9 +21,11 @@ from .db import Database
 from .events import EventBus
 from .loxone.catalog import Catalog
 from .loxone.client import MiniserverClient
+from .loxone.feedback import DeviceFeedback
 from .loxone.structure import LoxControl
 from .mcp_client import ConfigMcp
 from .people import People
+from .rain import RainReminder
 from .security import Auth
 from .settings import ANREDE_LABELS, Settings
 from .timers import TimerService
@@ -57,6 +59,7 @@ class House:
         self.timers = TimerService(self.db, self.settings)
         self.catalog = Catalog(self.db)
         self.miniserver = MiniserverClient(self.settings, self.secrets, self.catalog, self.events)
+        self.feedback = DeviceFeedback(self.miniserver, self.events)
         self.audioserver = Audioservers(self.settings, self.miniserver, self.events)
         self.piper = Piper(config.piper_url, self.settings, cache_dir=config.data_dir / "tts-cache")
         self.stt = Recognizer(config.models_dir)
@@ -64,6 +67,10 @@ class House:
         self.mcp = ConfigMcp(self.settings)
         self.speech = Speech(self)
         self.mics = MicManager(self)
+        # Compile lazy parsing patterns during startup, before a board can send its first command.
+        from .brain.quick import parse
+        for sample in ("Licht an", "Licht aus", "Wie warm ist es?", "Stimmung Kino"):
+            parse(sample)
         self.coordinator = Coordinator(self)
         self.brain = Brain(self)
         self.config_agent = ConfigAgent(self, self.brain)
@@ -73,6 +80,7 @@ class House:
         self.live_sessions: set = set()
         self.certs = Certificates(config.data_dir / "tls")
         self.phrases = PhraseBook(config.data_dir / "phrases.json")
+        self.rain = RainReminder(self)
         self.started_at = time.time()
         self.settings.on_change(self._settings_changed)
 
@@ -111,6 +119,7 @@ class House:
         await self.mics.stop()
         await self.timers.stop()
         await self.audioserver.stop()
+        self.feedback.close()
         await self.miniserver.stop()
         await self.brain.close()
         self.db.close()

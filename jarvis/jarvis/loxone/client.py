@@ -6,6 +6,8 @@ import asyncio
 import json
 import logging
 import time
+
+from ..voice.timing import active_switch
 import unicodedata
 from collections import deque
 from typing import Any, Callable
@@ -44,9 +46,11 @@ class MiniserverClient:
         self.error: str | None = None
         self.values: dict[str, float] = {}
         self.texts: dict[str, str] = {}
+        self.received_at: dict[str, float] = {}
         self.structure = Structure()
         self.raw_structure: dict | None = None
         self.last_sync: float | None = None
+        self.disconnected_at: float | None = None
         self.token_rights = 0
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self._session: p.Session | None = None
@@ -80,6 +84,14 @@ class MiniserverClient:
     def connected(self) -> bool:
         return self.status == "verbunden"
 
+    def qualify_reading(self, reading: str, lang: str) -> str:
+        if self.connected or self.disconnected_at is None:
+            return reading
+        seconds = max(0, int(time.time() - self.disconnected_at))
+        if lang == "en":
+            return f"Last known reading. Offline for {seconds} seconds. {reading}"
+        return f"Letzter bekannter Stand. Seit {seconds} Sekunden ohne Verbindung. {reading}"
+
     def state(self, control_uuid: str, name: str) -> Any:
         control = self.structure.controls.get(control_uuid)
         if control is None:
@@ -92,9 +104,13 @@ class MiniserverClient:
         return self.values.get(state_uuid)
 
     async def command(self, uuid: str, cmd: str) -> p.Reply:
+        was_connected = self.connected and self._ws is not None
         try:
             return await self._command_now(uuid, cmd)
         except (NotConnected, TimeoutError):
+            if was_connected and cmd not in {"on", "off", "play", "pause"} and not cmd.isdecimal():
+                self.reconnect()
+                raise RuntimeError("Empfang unbestätigt. Befehl wurde nicht erneut gesendet.") from None
             self.events.log("loxone", "Befehl wird wiederholt", "die Verbindung wird neu aufgebaut")
             self.reconnect()
             for _ in range(25):
@@ -110,6 +126,10 @@ class MiniserverClient:
         reply = p.parse_reply(text)
         if reply is None:
             raise RuntimeError("unerwartete Antwort vom Miniserver")
+        trace = active_switch.get()
+        if trace is not None and reply.ok:
+            trace.last_ack = time.monotonic()
+            trace.acknowledgements += 1
         return reply
 
     # ---------------------------------------------------------------- loop
@@ -144,6 +164,10 @@ class MiniserverClient:
                 self.status = "getrennt"
                 self.error = str(exc)[:200]
             finally:
+                if self.disconnected_at is None and self.last_sync is not None:
+                    self.disconnected_at = time.time()
+                if self.status == "verbunden":
+                    self.status = "getrennt"
                 self._fail_pending(NotConnected("Verbindung getrennt"))
                 self._ws = None
             await self._wait(backoff)
@@ -183,7 +207,11 @@ class MiniserverClient:
             try:
                 await self._authenticate(user, password)
                 await self._load_structure()
+                self.values.clear()
+                self.texts.clear()
+                self.received_at.clear()
                 await self._request("jdev/sps/enablebinstatusupdate")
+                self.disconnected_at = None
                 self.status = "verbunden"
                 self.events.log(
                     "loxone",
@@ -308,6 +336,11 @@ class MiniserverClient:
         future: asyncio.Future = loop.create_future()
         async with self._send_lock:
             self._pending.append(future)
+            trace = active_switch.get() if cmd.startswith("jdev/sps/io/") else None
+            if trace is not None:
+                trace.writes += 1
+                if trace.first_send is None:
+                    trace.first_send = time.monotonic()
             await ws.send_str(cmd)
         try:
             return await asyncio.wait_for(asyncio.shield(future), timeout=timeout)
@@ -368,6 +401,7 @@ class MiniserverClient:
         if texts:
             self.texts.update(texts)
             changed.update(texts)
+        self.received_at.update(dict.fromkeys(changed, time.monotonic()))
         for listener in list(self._listeners):
             try:
                 listener(changed)

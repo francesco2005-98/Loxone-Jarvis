@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import random
 import re
-from dataclasses import dataclass
+from functools import lru_cache
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -59,6 +60,9 @@ _GATE = r"(?:das |die |den )?(?P<device>garagentor|garage|tor|tore|einfahrt)"
 _COLOR_WORD = "|".join(list(_COLORS) + list(_WHITES))
 
 PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("named_dim", re.compile(rf"^(?:dimm|dimme) {_DEVICE} auf {_VALUE}{_END}$")),
+    ("named_white", re.compile(rf"^(?:mach|mache|stell|stelle) {_DEVICE} (?:etwas |ein wenig )?(?P<tone>wärmer|kälter){_END}$")),
+    ("read_device", re.compile(rf"^(?:welchen wert (?:hat|meldet)|was (?:meldet|zeigt)) {_DEVICE}{_END}$")),
     ("light", re.compile(rf"^{_VERB}(?P<all>alle |sämtliche )(?P<lightword>{_LIGHT})(?: {_PREP} {_ROOM})? (?:bitte )?{_STATE}{_END}$")),
     ("light", re.compile(rf"^{_VERB}(?P<lightword>{_LIGHT}) (?P<everywhere>überall|im ganzen haus) (?:bitte )?{_STATE}{_END}$")),
     ("light", re.compile(rf"^{_VERB}(?P<everywhere>überall|im ganzen haus) {_LIGHT} (?:bitte )?{_STATE}{_END}$")),
@@ -272,6 +276,12 @@ def _loosen(sentence: str) -> str:
 
 
 def parse(text: str) -> QuickCommand | None:
+    command = _parse(text)
+    return replace(command) if command else None
+
+
+@lru_cache(maxsize=512)
+def _parse(text: str) -> QuickCommand | None:
     if re.search(r"\b(?:nicht|außer|ausser|stattdessen|statt|doch nein|ach nein|except|instead)\b", text, re.I):
         return None
     sentence = _loosen(_WAKE.sub("", _norm(text)).strip())
@@ -314,6 +324,18 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             if seconds is None:
                 return None
             return QuickCommand(kind, None, None, kind, value=seconds, reason=reason)
+        if kind in {"named_dim", "named_white", "read_device"}:
+            device = re.sub(r"^(?:das|die|den|der) ", "", groups["device"])
+            if device in {"licht", "beleuchtung", "lampe", "heizung", "temperatur"} or " im " in device:
+                continue
+            if kind == "read_device":
+                return QuickCommand("read", None, None, kind, device=device)
+            if kind == "named_white":
+                return QuickCommand("white", None, None, "named", device=device, value=-300 if groups["tone"] == "wärmer" else 300)
+            number = word_number(groups["value"])
+            if number is not None and 0 <= number <= 100:
+                return QuickCommand("dim", None, None, "named", device=device, value=int(number))
+            continue
         if kind == "temp":
             return QuickCommand("temp", room, groups.get("prep"), "temp", device="outside" if groups.get("outside") else None)
         if kind == "rel":
@@ -515,7 +537,7 @@ def _safety_targets(house: "House", area: "Area", command: QuickCommand, group: 
     if command.device:
         query = _tokens(command.device)
         pool = [e for e in pool if _score(query, e) >= 1.0]
-    elif command.room is not None:
+    if command.room is not None:
         pool, _, resolved = _in_room(house, area, command, pool)
         if not resolved:
             pool = []
@@ -533,23 +555,26 @@ def _in_room(house: "House", area: "Area", command: QuickCommand, candidates: li
     hits = [e for e in candidates if e.room and _room_key(e.room) == key]
     if hits:
         return hits, hits[0].room, True
-    named = house.areas.find(command.room)
+    named = house.areas.find(command.room, exact=True)
     if named is not None:
         return [e for e in candidates if e.room in named.rooms], named.name, True
     return [], None, False
 
 
-def targets(house: "House", area: "Area", command: QuickCommand) -> tuple[list["Entry"], str | None]:
+def targets(house: "House", area: "Area", command: QuickCommand, *, choices: list["Entry"] | None = None) -> tuple[list["Entry"], str | None]:
     """Devices to switch and the room name to say, or ([], None) when Gemini should decide."""
     group = _DEVICE_KINDS.get(command.kind)
     if group is None:
         return [], None
     if command.kind in ("gate", "alarm"):
         return _safety_targets(house, area, command, group)
-    action = command.action
+    action = "dim" if command.action == "rel" else command.action
+    pool = (house.catalog.allowed_in(command.room, group)
+            if command.room and command.scope != "house" and house.catalog.has_room(command.room)
+            else house.catalog.entries(only_allowed=True))
     candidates = [
         e
-        for e in house.catalog.entries(only_allowed=True)
+        for e in pool
         if e.group == group and not e.critical and action in ACTIONS.get(e.type, ())
     ]
     if command.scope == "house" and group == "light":
@@ -579,10 +604,16 @@ def targets(house: "House", area: "Area", command: QuickCommand) -> tuple[list["
             return [], None
         if command.room is None and not pool:
             pool = candidates
+        exact = [e for e in pool if any(name.casefold() == (command.device or "").casefold()
+                                        for name in [e.name, *e.aliases])]
+        if len(exact) == 1:
+            return exact, room_label
         ranked = sorted(((_score(query, e), e) for e in pool), key=lambda pair: pair[0], reverse=True)
         if not ranked or ranked[0][0] < 1.0:
             return [], None
         if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 1.0:
+            if choices is not None:
+                choices.extend(e for score, e in ranked if ranked[0][0] - score < 1.0)
             return [], None
         best = ranked[0][1]
         if not _clear_match(query, best):
@@ -619,7 +650,7 @@ def targets(house: "House", area: "Area", command: QuickCommand) -> tuple[list["
         hits = [e for e in candidates if e.room and _room_key(e.room) == key]
         room_label = hits[0].room if hits else None
         if not hits:
-            named = house.areas.find(command.room)
+            named = house.areas.find(command.room, exact=True)
             if named is not None:
                 main = house.catalog.get(named.main_light) if group == "light" and named.main_light else None
                 hits = [main] if main is not None and main in candidates else [e for e in candidates if e.room in named.rooms]
@@ -629,6 +660,8 @@ def targets(house: "House", area: "Area", command: QuickCommand) -> tuple[list["
     controllers = [e for e in hits if e.type == "LightControllerV2"]
     chosen = controllers or hits
     if command.room is None and len(chosen) > 1 and not controllers:
+        if choices is not None:
+            choices.extend(chosen)
         return [], None
     return chosen, room_label
 
@@ -701,7 +734,7 @@ _TEMP_WORDS = re.compile(r"temp", re.I)
 def temperature_reply(house: "House", area: "Area", command: QuickCommand, lang: str, anrede: str | None, book: "PhraseBook") -> str | None:
     """Room temperature from the room controller, outside temperature from a sensor. None lets Gemini answer."""
     state = house.miniserver.state
-    entries = house.catalog.entries(only_allowed=False)
+    entries = house.catalog.entries(only_allowed=True)
     value = None
     label = None
     if command.device == "outside":

@@ -229,6 +229,11 @@ class Catalog:
         self._db = db
         self.structure = Structure()
         self._secured: set[str] = set()
+        self._by_id: dict[str, Entry] = {}
+        self._allowed: tuple[Entry, ...] = ()
+        self.revision = 0
+        self._local: dict[tuple[str, str], list[Entry]] = {}
+        self._room_names: set[str] = set()
 
     # ------------------------------------------------------------------ sync
     def sync(self, structure: Structure) -> None:
@@ -286,6 +291,26 @@ class Catalog:
         for uuid in self._secured:
             self._db.execute("UPDATE controls SET allowed=0 WHERE uuid=?", (uuid,))
 
+        self._reindex()
+
+    def _reindex(self) -> None:
+        rows = self._db.all("SELECT * FROM controls WHERE present=1 ORDER BY room, name")
+        entries = [self._entry(row) for row in rows if row["uuid"] in self.structure.controls]
+        self.revision += 1
+        self._by_id = {entry.short_id: entry for entry in entries}
+        self._allowed = tuple(entry for entry in entries if entry.allowed)
+        self._local = {}
+        self._room_names = {name.casefold() for name in self.structure.rooms.values() if name}
+        for entry in self._allowed:
+            if entry.room:
+                self._local.setdefault((entry.room.casefold(), entry.group), []).append(entry)
+
+    def has_room(self, room: str) -> bool:
+        return room.casefold() in self._room_names
+
+    def allowed_in(self, room: str, group: str) -> list[Entry]:
+        return list(self._local.get((room.casefold(), group), ()))
+
     # --------------------------------------------------------------- queries
     def _entry(self, row: dict) -> Entry:
         control = self.structure.controls.get(row["uuid"])
@@ -313,17 +338,10 @@ class Catalog:
         )
 
     def entries(self, only_allowed: bool = False) -> list[Entry]:
-        sql = "SELECT * FROM controls WHERE present=1"
-        if only_allowed:
-            sql += " AND allowed=1"
-        rows = self._db.all(sql + " ORDER BY room, name")
-        return [self._entry(r) for r in rows if r["uuid"] in self.structure.controls]
+        return list(self._allowed if only_allowed else self._by_id.values())
 
     def get(self, short_id: str) -> Entry | None:
-        row = self._db.one("SELECT * FROM controls WHERE short_id = ? AND present=1", (short_id.strip().upper(),))
-        if not row or row["uuid"] not in self.structure.controls:
-            return None
-        return self._entry(row)
+        return self._by_id.get(short_id.strip().upper())
 
     def by_uuid(self, uuid: str) -> Entry | None:
         row = self._db.one("SELECT * FROM controls WHERE uuid = ?", (uuid,))
@@ -341,13 +359,15 @@ class Catalog:
         entry = self.get(short_id)
         if entry is None:
             raise KeyError(short_id)
+        if critical is False and entry.group in ("gate", "alarm"):
+            raise ActionError("Tor und Alarm bleiben hinter der gesprochenen Bestätigung.")
+        if light_kind is not None and light_kind not in LIGHT_KINDS:
+            raise ActionError("Lichtart ist auto, direct oder indirect")
         if allowed is not None:
             if allowed and entry.secured:
                 raise ActionError("Dieser Baustein verlangt das Visualisierungspasswort und bleibt gesperrt.")
             self._db.execute("UPDATE controls SET allowed=? WHERE uuid=?", (int(allowed), entry.uuid))
         if critical is not None:
-            if not critical and entry.group in ("gate", "alarm"):
-                raise ActionError("Tor und Alarm bleiben hinter der gesprochenen Bestätigung.")
             self._db.execute("UPDATE controls SET critical=? WHERE uuid=?", (int(critical), entry.uuid))
         if aliases is not None:
             clean = []
@@ -357,9 +377,8 @@ class Catalog:
                     clean.append(alias)
             self._db.execute("UPDATE controls SET aliases=? WHERE uuid=?", (dumps(clean[:20]), entry.uuid))
         if light_kind is not None:
-            if light_kind not in LIGHT_KINDS:
-                raise ActionError("Lichtart ist auto, direct oder indirect")
             self._db.execute("UPDATE controls SET light_kind=? WHERE uuid=?", (light_kind, entry.uuid))
+        self._reindex()
         return self.get(short_id)  # type: ignore[return-value]
 
     def children(self, entry: Entry, only_allowed: bool = True) -> list[Entry]:
@@ -409,6 +428,11 @@ class Catalog:
     def describe_state(self, entry: Entry, state: StateGetter) -> str:
         t = entry.type
         get = lambda name: state(entry.uuid, name)  # noqa: E731
+        primary = {"Switch": "active", "Pushbutton": "active", "TimedSwitch": "deactivationDelay",
+                   "Dimmer": "position", "EIBDimmer": "position", "InfoOnlyDigital": "active",
+                   "PresenceDetector": "active", "Alarm": "armed", "LightsceneRGB": "activeScene", "Radio": "activeOutput"}
+        if t in primary and get(primary[t]) is None:
+            return ""
         try:
             if t in ("Switch", "Pushbutton"):
                 return "an" if (get("active") or 0) > 0 else "aus"
@@ -420,6 +444,8 @@ class Catalog:
             if t == "LightControllerV2":
                 active = get("activeMoods")
                 ids = json.loads(active) if isinstance(active, str) and active else []
+                if active is None:
+                    return ""
                 if not ids or ids == [MOOD_OFF]:
                     return "aus"
                 names = {m["id"]: m.get("name", "") for m in self.moods(entry.uuid, state)}

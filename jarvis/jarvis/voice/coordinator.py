@@ -9,19 +9,21 @@ import logging
 import time
 from datetime import datetime
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from ..areas import Area
 from ..brain import confirm, fallback, quick, when
 from ..brain import affair
 from ..brain.gemini import BrainUnavailable, wants_detail
+from ..brain.scenes import SceneNames
 from ..brain.tools import Pending, Turn
 from ..people import ENROLL_SENTENCES
 from ..settings import ANREDE_LABELS
 from .arbitration import ARBITRATION_WINDOW, AreaSession, Offer, Phase, rms
 from .speaker import identify, profile_from
 from .correct import correct
+from .timing import measure_switch, output_started
 from .vad import Endpointer, VadConfig, high_pass
 from .wake import WAKE, has_words, split_wake
 
@@ -83,6 +85,9 @@ class Coordinator:
         self.runs: dict[str, Run] = {}
         self.speaking: set[str] = set()
         self.enroll: dict[str, EnrollJob] = {}
+        self._prepared = {}
+        self.scene_names = SceneNames(house)
+        self.switches = deque(maxlen=50)
         self.latencies: deque[int] = deque(maxlen=20)
         self.last: dict | None = None
         self._declines: dict[str, list[tuple[float, str, str, str]]] = {}
@@ -134,9 +139,18 @@ class Coordinator:
     def average_latency(self) -> int | None:
         return int(sum(self.latencies) / len(self.latencies)) if self.latencies else None
 
+    def switch_summary(self):
+        if not self.switches:
+            return None
+        return {"count": len(self.switches), "under_two": sum(row["dispatch_ms"] < 2 for row in self.switches),
+                "confirmed": sum(row["acknowledgements"] == row["writes"] for row in self.switches),
+                "max_ms": round(max(row["dispatch_ms"] for row in self.switches), 3)}
+
     # -------------------------------------------------------- device side
     async def on_start(self, mic: "Mic", conversation_id: str, wake_word: str | None) -> int | None:
         mics = self.house.mics
+        if wake_word:
+            self.house.events.publish({"type": "board_wake", "mic": mic.id})
         if mic.id in self.enroll and wake_word is None:
             run = Run(mic, None, "enroll", Endpointer(VadConfig(no_speech_timeout_ms=8000)), state="listening")
             self.runs[mic.id] = run
@@ -285,8 +299,22 @@ class Coordinator:
             return
         _, transcript = done.result()
         session = self.sessions.get(run.area_id) if run.area_id else None
+        if transcript.usable and run.area_id:
+            self.prepare(transcript.text, self.house.areas.get(run.area_id))
         if transcript.usable and self.complete(transcript.text, session):
             self._finish(run, "end")
+
+    def prepare(self, text: str, area: Area | None) -> None:
+        """Resolve an ordinary switch during a pause. Only a matching final transcript consumes it."""
+        if area is None:
+            return
+        command = quick.parse(text)
+        if not command or command.kind not in {"light", "dim", "named", "shade", "window"}:
+            return
+        entries, room = quick.targets(self.house, area, command)
+        if entries:
+            revision = (self.house.catalog.revision, self.house.areas.revision)
+            self._prepared[area.id] = (command, revision, entries, room)
 
     def complete(self, text: str, session: AreaSession | None = None) -> bool:
         """Only finish a read-only request early. Actions can still be corrected."""
@@ -421,7 +449,8 @@ class Coordinator:
                 pcm, transcript = await run.spec
             else:
                 pcm, transcript = await self._transcribe(audio)
-            stt_ms = int((time.monotonic() - started) * 1000)
+            transcribed = time.monotonic()
+            stt_ms = int((transcribed - started) * 1000)
             if self.runs.get(run.mic.id) is run:
                 self.runs.pop(run.mic.id, None)
             if not self._fresh(run.area_id, run.gen):
@@ -477,9 +506,13 @@ class Coordinator:
                 if self._fresh(run.area_id, run.gen):
                     await house.speech.say(hold_line(transcript.lang, anrede), transcript.lang, [area])
 
-            reply, done = await self.handle_text(
-                session, area, spoken, transcript.lang, person_id, followup=followup and not session.awaiting_command, hold=hold
-            )
+            with measure_switch(transcribed, started - run.endpointer.silence_ms / 1000) as trace:
+                reply, done = await self.handle_text(
+                    session, area, spoken, transcript.lang, person_id, followup=followup and not session.awaiting_command, hold=hold
+                )
+            switching = trace.measurements()
+            if switching:
+                self.switches.append(switching)
             if not self._fresh(run.area_id, run.gen):
                 return
             if not reply and not done:
@@ -493,14 +526,15 @@ class Coordinator:
             brain_ms = int((time.monotonic() - brain_started) * 1000)
             latency = int((time.monotonic() - started) * 1000)
             self.latencies.append(latency)
-            self.last = {
+            self.last = utterance = {
                 "ts": time.time(),
                 "area": area.name,
                 "text": spoken,
                 "reply": reply,
                 "actions": done,
                 "ms": latency,
-                "timing": {"stt": stt_ms, "brain": brain_ms},
+                "timing": {"stt": stt_ms, "brain": brain_ms, **switching},
+                "switch_summary": self.switch_summary(),
             }
             house.events.publish({"type": "utterance", "utterance": self.last})
             house.events.log("voice", f"„{spoken}“", reply[:200])
@@ -511,12 +545,20 @@ class Coordinator:
                 spoke_at = time.monotonic()
                 house.speech.last_timing = {}
                 self._note_said(area.id, reply)
-                heard = await house.speech.say(reply, transcript.lang, [area])
+                metrics = {}
+                token = output_started.set(metrics)
+                try:
+                    heard = await house.speech.say(reply, transcript.lang, [area])
+                finally:
+                    output_started.reset(token)
+                if "began" in metrics:
+                    utterance["timing"]["transcript_to_audio_ms"] = (metrics["began"] - transcribed) * 1000
                 if self._fresh(run.area_id, run.gen):
                     self.note_playback(session, reply, heard and not house.speech.interrupted_since(area.id, spoke_at))
-                self.last["timing"]["voice"] = house.speech.last_voice_ms
-                self.last["timing"].update(house.speech.last_timing)
-                house.events.publish({"type": "utterance", "utterance": self.last})
+                if self.last is utterance:
+                    utterance["timing"]["voice"] = house.speech.last_voice_ms
+                    utterance["timing"].update(house.speech.last_timing)
+                    house.events.publish({"type": "utterance", "utterance": utterance})
                 if not self._fresh(run.area_id, run.gen) or house.speech.interrupted_since(area.id, spoke_at):
                     # The new sentence after "Jarvis" owns the Bereich now.
                     return
@@ -650,6 +692,8 @@ class Coordinator:
             handled = await self._affair_turn(session, area, text, lang, person_id, origin, followup, hold)
             if handled is not None:
                 return handled
+        selected = None
+        command = None
         if session.pending is not None:
             pending: Pending = session.pending  # type: ignore[assignment]
             if pending.person_id != person_id:
@@ -659,7 +703,29 @@ class Coordinator:
             answer = confirm.classify(text)
             if pending.kind == "offer" and answer == confirm.Answer.UNCLEAR:
                 answer = _offer_answer(text)
-            if pending.kind == "offer":
+            if pending.kind == "learn_scene":
+                if answer == confirm.Answer.YES:
+                    return self.scene_names.confirm(pending.state), []
+                if answer == confirm.Answer.NO:
+                    return "Abgebrochen.", []
+                session.pending = pending
+                return pending.question, []
+            if pending.kind == "choose":
+                if answer == confirm.Answer.NO:
+                    return ("Abgebrochen." if lang == "de" else "Cancelled."), []
+                label = re.sub(r"^(?:die|der|das|the) ", "", text.casefold().strip(" .!?"))
+                matches = [entry for key in pending.state["ids"] if (entry := self.house.catalog.get(key))
+                           and entry.allowed and not entry.critical
+                           and label in {entry.name.casefold(), *(alias.casefold() for alias in entry.aliases)}]
+                if not any((item := self.house.catalog.get(key)) and item.allowed and not item.critical
+                           for key in pending.state["ids"]):
+                    return "Die Auswahl ist nicht mehr verfügbar.", []
+                if len(matches) != 1:
+                    session.pending = pending
+                    return pending.question, []
+                selected = matches[0]
+                command = pending.state["command"]
+            elif pending.kind == "offer":
                 if answer != confirm.Answer.UNCLEAR:
                     reply, done = await self._answer_offer(pending, area, lang, person_id, origin, answer)
                     _remember(session, text, reply)
@@ -671,16 +737,46 @@ class Coordinator:
             else:
                 session.pending = pending
         session.suggestion = None
-        command_text = correct(text, self.house)
-        if self._defer_bedtime(session, area, command_text, person_id):
+        lesson = self.scene_names.lesson(text, area, person_id)
+        if lesson:
+            reply, session.pending = lesson
+            return reply, []
+        learned = self.scene_names.names.get((area.id, text.strip(" .!?").casefold()))
+        command_text = text
+        if learned is not None and selected is None:
+            selected = self.scene_names.resolve(learned)
+            if selected is None:
+                return "Diese Szene ist nicht mehr verfügbar.", []
+            command = quick.QuickCommand("scene", selected.room, "im", "mood", scene=learned["scene"])
+            command_text = "Szene " + learned["scene"] + (" im " + selected.room if selected.room else "")
+        if not learned and session.room_speaker == person_id and session.last_room:
+            command_text = re.sub(r"\b(?:dort|da drüben)\b", lambda _: "im " + session.last_room, text, flags=re.I)
+        repeat = re.fullmatch(r"(?:und )?(?:im|in der|in dem) ([\wäöüß -]{1,40}?) auch[.?!]?", text.strip(), re.I)
+        if repeat and session.last_command and session.room_speaker == person_id:
+            prior = quick.parse(session.last_command)
+            if prior and prior.kind in {"light", "shade", "dim", "temp", "status"} and not prior.scope:
+                command = replace(prior, room=repeat[1], prep="im")
+        if command is None:
+            command = quick.parse(command_text)
+        if command is None or (command.room and not selected and not repeat and
+                               not self.house.catalog.has_room(command.room)):
+            command_text = correct(command_text, self.house)
+            if not repeat and selected is None:
+                command = quick.parse(command_text)
+        if command and command.kind == "mood" and self._defer_bedtime(session, area, command_text, person_id):
             return await self._speak_hint(session, area, text, lang, person_id, origin, followup, hold)
         turn = Turn(
             area=area, lang=lang, text=text, person_id=person_id, origin=origin, followup=followup, detailed=wants_detail(text), hold=hold,
             conversation=self._conversation(session),
             hold_scene=session.affair.scene if session.affair and not session.affair.executed else "",
         )
-        instant = await self._quick(turn, command_text)
+        instant = await self._quick(turn, command=command, selected=selected) if command else None
         if instant is not None:
+            if turn.pending is None and command and (turn.done or command.kind in {"temp", "status"}):
+                session.room_speaker = person_id
+                session.last_room = command.room or (area.rooms[0] if len(area.rooms) == 1 else None)
+                if not repeat:
+                    session.last_command = command_text
             if turn.pending is not None:
                 session.pending = turn.pending
             _remember(session, text, instant)
@@ -905,14 +1001,10 @@ class Coordinator:
         """Background suggestions for instant commands: only with Gemini, other devices around and a pause since the last."""
         house = self.house
         level = house.settings.get("brain.suggestions")
-        if level == "off" or not house.secrets.has("gemini.api_key"):
+        if level != "active" or not house.secrets.has("gemini.api_key"):
             return False
         if time.monotonic() - self._suggested_at.get(area.id, -1e9) < SUGGEST_COOLDOWN.get(level, 600.0):
             return False
-        if level == "reserved":
-            around = [e for e in house.catalog.entries(only_allowed=True) if e.room in area.rooms and not e.critical]
-            if len({e.group for e in around}) < 2 and len(around) < 2:
-                return False
         self._suggested_at[area.id] = time.monotonic()
         return True
 
@@ -969,28 +1061,82 @@ class Coordinator:
             session.pending = turn.pending
         return reply, turn.done
 
-    async def _quick(self, turn: Turn, command_text: str | None = None) -> str | None:
+    async def _quick(self, turn: Turn, command_text: str | None = None, *, command: quick.QuickCommand | None = None,
+                     selected=None) -> str | None:
         """Plain commands (light, dimming, blinds, time, date) are handled at once, without Gemini."""
         if not self.house.settings.get("brain.quick"):
             return None
-        command = quick.parse(command_text or turn.text)
+        command = command or quick.parse(command_text or turn.text)
         if command is None:
             return None
         anrede = self._anrede(turn)
         book = self.house.phrases
         if command.kind in ("time", "date"):
             return quick.clock_reply(command, datetime.now(self.house.settings.tz), turn.lang, anrede, book)
-        if command.kind == "temp":
-            return quick.temperature_reply(self.house, turn.area, command, turn.lang, anrede, book)
+        if command.kind == "read_device":
+            matches = [e for e in self.house.catalog.entries(only_allowed=True)
+                       if any(name.casefold() == command.device.casefold() for name in [e.name, *e.aliases])]
+            local = [entry for entry in matches if entry.room in turn.area.rooms]
+            matches = local or matches
+            if not matches and not turn.text.lower().startswith("welchen wert") and not any(
+                name.casefold() == command.device.casefold() for e in self.house.catalog.entries() for name in [e.name, *e.aliases]
+            ):
+                return None
+            if len(matches) != 1:
+                return "Nenne bitte den eindeutigen Gerätenamen." if turn.lang == "de" else "Please name one specific device."
+            entry = matches[0]
+            value = self.house.catalog.describe_state(entry, self.house.miniserver.state)
+            if not value:
+                return "Dafür liegt mir kein Messwert vor." if turn.lang == "de" else "I have no reading for that."
+            return self.house.miniserver.qualify_reading(f"{entry.name}: {value}.", turn.lang)
+        if command.kind in ("temp", "status"):
+            read = quick.temperature_reply if command.kind == "temp" else quick.status_reply
+            reply = read(self.house, turn.area, command, turn.lang, anrede, book)
+            if not reply:
+                return "Dafür liegt mir kein Messwert vor." if turn.lang == "de" else "I have no reading for that."
+            return self.house.miniserver.qualify_reading(reply, turn.lang)
         if command.kind in ("timer", "reminder", "timer_left", "timer_cancel"):
             return self._quick_timer(turn, command, anrede)
         if command.kind == "music":
             return await self._quick_music(turn, command, anrede)
-        if command.kind == "status":
-            return quick.status_reply(self.house, turn.area, command, turn.lang, anrede, book)
-        entries, room = quick.targets(self.house, turn.area, command)
+        choices = []
+        prepared = self._prepared.pop(turn.area.id, None)
+        if (selected is None and prepared and prepared[0] == command
+                and prepared[1] == (self.house.catalog.revision, self.house.areas.revision)):
+            entries, room = prepared[2:]
+        elif selected is None:
+            entries, room = quick.targets(self.house, turn.area, command, choices=choices)
+        else:
+            entries, room = [selected], selected.room
+        if not entries and command.kind == "named" and not selected:
+            corrected = correct(turn.text, self.house)
+            alternative = quick.parse(corrected)
+            if alternative and alternative.kind == "named" and alternative.action == command.action and alternative != command:
+                replacements, corrected_room = quick.targets(self.house, turn.area, alternative)
+                if replacements and not choices:
+                    entries, room, command = replacements, corrected_room, alternative
         if not entries:
-            return None
+            if choices:
+                names = ", ".join(e.name for e in choices)
+                question = f"Welches Gerät meinst du: {names}?" if turn.lang == "de" else f"Which device: {names}?"
+                turn.pending = Pending("choose", question, state={"ids": [e.short_id for e in choices], "command": command},
+                                       person_id=turn.person_id, lang=turn.lang)
+                return question
+            if command.kind == "mood":
+                return None  # Free-form scenes can still be planned by Gemini.
+            place = f" ({command.room})" if command.room else ""
+            return (f"Ich finde dafür kein freigegebenes Gerät{place}." if turn.lang == "de"
+                    else f"I cannot find an enabled device for that{place}.")
+        if command.kind == "named" and command.action == "white":
+            color = self.house.miniserver.state(entries[0].uuid, "color")
+            current = re.fullmatch(r"temp\(\s*([\d.]+)\s*,\s*([\d.]+)\s*\)", str(color))
+            if not current or not self.house.miniserver.connected:
+                return ("Mir fehlt die aktuelle Farbtemperatur." if turn.lang == "de" else "I don't have the current colour temperature.")
+            command.value = round(max(2700, min(6500, float(current[2]) + command.value)))
+            command.value2 = round(max(1, min(100, float(current[1]))))
+            command = replace(command, kind="white", scene=f"{command.value} Kelvin")
+        elif command.kind == "named" and command.action == "dim":
+            command = replace(command, kind="dim")
         if command.kind in ("gate", "alarm"):
             verb = {"open": "öffnen", "close": "schließen", "stop": "anhalten", "arm": "scharf schalten", "disarm": "ausschalten"}.get(command.action, command.action)
             names = " und ".join(entry.name for entry in entries)
@@ -1023,10 +1169,7 @@ class Coordinator:
             and command.kind in {"light", "dim", "kind", "named", "color", "white"}
             and all(entry.group == "light" and entry.room in turn.area.rooms for entry in entries)
         )
-        confirmation = "" if quiet else quick.reply(command, room, turn.lang, anrede, True, book)
-        # The voice is synthesized while the Miniserver switches.
-        if confirmation:
-            self.house.piper.prerender(confirmation, turn.lang)
+
         ok = True
         for index, entry in enumerate(entries):
             try:
@@ -1038,7 +1181,9 @@ class Coordinator:
             except Exception:  # noqa: BLE001
                 log.exception("quick command failed")
                 ok = False
-        return confirmation if ok else quick.reply(command, room, turn.lang, anrede, False, book)
+        if quiet and ok:
+            return ""
+        return quick.reply(command, room, turn.lang, anrede, ok, book)
 
     async def _quick_music(self, turn: Turn, command: quick.QuickCommand, anrede: str | None) -> str | None:
         """Pause, volume, favourites and Spotify search, on the zone of this room."""

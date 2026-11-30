@@ -26,6 +26,7 @@ export default function micsPage(view, ctx) {
   root.append(pageHead("Mikrofone, Wakeword und Bereiche zentral verwalten."));
 
   let mics = [];
+  const wakeTests = new Map();
   let areas = [];
   let zones = { zones: [], rooms: [], lights: [] };
   let firmware = null;
@@ -230,6 +231,12 @@ export default function micsPage(view, ctx) {
     }
   }
 
+  function modeResult(trial, seconds) {
+    if (trial.mode === "name") return trial.wakes + " Auslösungen bei 10 geplanten Ansprachen";
+    return trial.wakes + " Auslösungen in " + Math.round(seconds) + " s (" +
+      (trial.wakes * 3600 / seconds).toLocaleString("de-DE", {maximumFractionDigits: 1}) + " pro Stunde, hochgerechnet)";
+  }
+
   function renderMics() {
     clear(micGrid);
     mics.forEach((mic, index) => {
@@ -249,6 +256,26 @@ export default function micsPage(view, ctx) {
           toast(e.message, "bad");
         }
       }));
+      const trial = wakeTests.get(mic.id);
+      const result = h("div", { class: "hint" }, trial?.summary || "");
+      const testing = trial && !trial.summary;
+      const buttons = h("div", { class: "row wrap" });
+      for (const [mode, label] of testing ? [["stop", "Messung beenden"]] : [["tv", "Fernsehton messen"], ["name", "10 Ansprachen messen"]]) {
+        const button = h("button", { class: "btn small", type: "button" }, label);
+        button.disabled = !mic.online;
+        button.addEventListener("click", () => {
+          if (mode === "stop") {
+            const seconds = Math.max(1, (performance.now() - trial.start) / 1000);
+            trial.summary = modeResult(trial, seconds);
+          } else {
+            wakeTests.set(mic.id, { mode, start: performance.now(), wakes: 0 });
+          }
+          renderMics();
+        });
+        buttons.append(button);
+      }
+      if (testing) result.textContent = (trial.mode === "tv" ? "Fernseher laufen lassen, Jarvis nicht ansprechen." :
+        "Zehnmal aus normaler Entfernung Jarvis sagen. Zwischen Versuchen auf Bereitschaft warten.") + " Auslösungen: " + trial.wakes;
       const remove = h("button", { class: "btn small danger", type: "button" }, "Entfernen");
       remove.addEventListener("click", async () => {
         if (!(await confirmDialog("Mikrofon entfernen", "Das Board vergisst WLAN und Schlüssel und muss neu gekoppelt werden.", "Entfernen"))) return;
@@ -263,6 +290,7 @@ export default function micsPage(view, ctx) {
           name,
           h("div", { class: "muted small", style: { "margin-top": "6px" } }, `XIAO ESP32-S3 Sense · ${mic.device}`),
           bars,
+          buttons, result,
           h("div", { class: "stack" }, area),
           h(
             "div",
@@ -545,8 +573,14 @@ export default function micsPage(view, ctx) {
     relayout: () => (dirty = true),
     destroy: () => cancelAnimationFrame(raf),
     onLive(msg) {
+      if (msg.type === "board_wake") {
+        const trial = wakeTests.get(msg.mic);
+        if (trial && !trial.summary) { trial.wakes++; renderMics(); }
+      }
       if (msg.type === "level") onLevel(msg);
       if (msg.type === "mic") {
+        const trial = wakeTests.get(msg.mic.id);
+        if (!msg.mic.online && trial && !trial.summary) trial.summary = "Messung durch Verbindungsverlust beendet.";
         const i = mics.findIndex((m) => m.id === msg.mic.id);
         if (i >= 0) mics[i] = msg.mic;
         else mics.push(msg.mic);

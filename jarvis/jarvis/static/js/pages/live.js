@@ -256,7 +256,7 @@ export default function live(view, ctx) {
     } else if (msg.type === "stop") {
       stopPlayback();
     } else if (msg.type === "reply") {
-      if (msg.audio) enqueue(msg.audio, true);
+      if (msg.audio) enqueue(msg.audio, true, msg.turn);
     } else if (msg.type === "announce") {
       if (msg.audio) enqueue(msg.audio, false);
     }
@@ -279,14 +279,14 @@ export default function live(view, ctx) {
     if (done) done();
   }
 
-  function enqueue(b64, ack) {
+  function enqueue(b64, ack, turn) {
     const gen = playGen;
-    playing = playing.catch(() => {}).then(() => play(b64, gen)).catch(() => false).then((heard) => {
+    playing = playing.catch(() => {}).then(() => play(b64, gen, turn)).catch(() => false).then((heard) => {
       if (ack && gen === playGen && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "played", heard: heard === true }));
     });
   }
 
-  async function play(b64, gen) {
+  async function play(b64, gen, turn) {
     if (!audio || stopped || gen !== playGen) return;
     // The microphone stays open, so "Jarvis" during the answer cuts it off.
     // A short mute after the answer keeps the speaker's tail out of the next sentence.
@@ -313,6 +313,7 @@ export default function live(view, ctx) {
       await new Promise((resolve) => {
         src.onended = resolve;
         src.start();
+        if (turn && ws?.readyState === 1) ws.send(JSON.stringify({type: "playback_started", turn}));
         meter();
       });
       cancelAnimationFrame(raf);

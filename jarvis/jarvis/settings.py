@@ -154,6 +154,7 @@ FIELDS: dict[str, Field] = {
     "brain.suggestions": Field("reserved", _choice("off", "reserved", "active")),
     "brain.decline_hours": Field(3, _int(0, 24)),
     "live.early_wake": Field(True, _bool),
+    "house.rain_contact": Field("", _str(16)),
     "house.timezone": Field("Europe/Berlin", _timezone),
     "house.notes": Field("", _str(4000)),
     "house.location": Field("", _str(200)),

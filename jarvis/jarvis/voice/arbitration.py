@@ -78,6 +78,9 @@ class AreaSession:
     awaiting_command: bool = False
     woke_at: float = 0.0
     context_until: float = 0.0
+    last_room: str | None = None
+    last_command: str = ""
+    room_speaker: str | None = None
 
     def woke(self) -> None:
         """Someone said "Jarvis": the conversation starts (again) now."""
@@ -200,13 +203,18 @@ class AreaSession:
     def wait_for_name(self, limit: float) -> None:
         """Keep recent dialogue for a named follow-up. Discard every pending action."""
         history, spoken, playback, sources = self.history, self.last_spoken, self.last_playback, self.last_sources
+        room, command, speaker = self.last_room, self.last_command, self.room_speaker
         until = self.woke_at + limit
         self.reset()
         if self.clock() < until:
             self.history, self.last_spoken, self.last_playback, self.last_sources = history, spoken, playback, sources
+            self.last_room, self.last_command, self.room_speaker = room, command, speaker
             self.context_until = until
 
     def reset(self) -> None:
+        self.last_room = None
+        self.last_command = ""
+        self.room_speaker = None
         self.context_until = 0.0
         self.awaiting_command = False
         self.phase = Phase.IDLE

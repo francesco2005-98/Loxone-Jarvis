@@ -65,8 +65,9 @@ export default function loxonePage(view, ctx) {
   // --------------------------------------------------------- utterance
   const utter = h("div", { class: "utterance" }, "Noch kein Satz verstanden.");
   const utterResult = h("span", {}, "");
+  const series = h("div", { class: "hint" }, "");
   const utterMeta = h("div", { class: "hint" }, "");
-  root.append(h("div", { class: "grid", style: { "margin-top": "clamp(14px, 1.2vw, 24px)" } }, h("section", { class: "card" }, h("div", { class: "card-title" }, h("span", {}, "Voice → Intent → Action"), utterResult), utter, utterMeta)));
+  root.append(h("div", { class: "grid", style: { "margin-top": "clamp(14px, 1.2vw, 24px)" } }, h("section", { class: "card" }, h("div", { class: "card-title" }, h("span", {}, "Voice → Intent → Action"), utterResult), utter, utterMeta, series)));
 
   // ------------------------------------------------------------ devices
   const devicesBox = h("div", {});
@@ -191,12 +192,22 @@ export default function loxonePage(view, ctx) {
 
   function renderLast(last) {
     if (!last) return;
+    if (last.switch_summary) {
+      const s = last.switch_summary;
+      series.textContent = "Letzte " + s.count + " Aufträge mit Sendeversuch: " + s.under_two + " unter 2 ms, " +
+        s.confirmed + " vollständig quittiert. Maximum bis Senden " + s.max_ms.toLocaleString("de-DE") + " ms.";
+    }
     utter.textContent = `„${last.text}“`;
     utterResult.replaceChildren(pill(last.actions && last.actions.length ? "Ausgeführt" : "Beantwortet", "live"));
     const t = last.timing || {};
     const sec = (ms) => `${(ms / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} s`;
     const voice = typeof t.tts === "number" ? [["Stimme", t.tts], ["Audioserver", t.server]] : [["Stimme", t.voice]];
     const parts = [["Erkennung", t.stt], ["Verstehen und Ausführen", t.brain], ...voice].filter(([, ms]) => typeof ms === "number").map(([label, ms]) => `${label} ${sec(ms)}`);
+    const ms = (v) => v.toLocaleString("de-DE", { maximumFractionDigits: 2 }) + " ms";
+    if (typeof t.dispatch_ms === "number") parts.push("Transkript bis Senden " + ms(t.dispatch_ms));
+    if (typeof t.ack_ms === "number") parts.push("Miniserver " + ms(t.ack_ms));
+    if (typeof t.speech_to_send_ms === "number") parts.push("Ab erkanntem Wortende ca. " + ms(t.speech_to_send_ms));
+    if (typeof t.transcript_to_audio_ms === "number") parts.push("Transkript bis Wiedergabestart " + ms(t.transcript_to_audio_ms));
     utterMeta.textContent = `${last.area} · ${last.actions && last.actions.length ? last.actions.join(", ") : last.reply} · ${parts.length ? parts.join(" · ") : `${last.ms} ms`}`;
   }
 

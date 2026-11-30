@@ -271,3 +271,20 @@ def test_novel_acknowledgement_uses_model_and_runs_only_the_pending_scene(house)
     house.brain.scene_reaction = classify
     run(house.coordinator.handle_text(session, area, "Das ist Absicht.", "de", person))
     assert sent == [(light.uuid, "changeTo/7")]
+
+
+def test_scene_name_is_learned_only_after_yes_and_rechecks_permission(house):
+    from jarvis.brain.scenes import SceneNames
+
+    area, person, sent, light = prepare(house, door_open=False)
+    session = AreaSession(area.id)
+    def ask(text):
+        return run(house.coordinator.handle_text(session, area, text, "de", person))
+    reply, done = ask("Merke dir: Feierabend bedeutet Szene Gute Nacht")
+    assert not done and "Feierabend".lower() in reply.lower() and not sent
+    ask("Ja")
+    house.coordinator.scene_names = SceneNames(house)
+    assert not sent
+    assert ask("Feierabend")[1] and len(sent) == 1
+    house.catalog.update(light.short_id, allowed=False)
+    assert not ask("Feierabend")[1] and len(sent) == 1

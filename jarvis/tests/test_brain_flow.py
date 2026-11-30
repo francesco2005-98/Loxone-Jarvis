@@ -176,6 +176,7 @@ def test_no_cancels_pending(setup):
 
 def test_unknown_device_is_refused(setup):
     house, area, dimmer, gate, sent = setup
+    house.settings.update({"brain.quick": False})  # Exercise the Gemini tool path.
     replies = []
 
     def check(contents):
@@ -305,6 +306,8 @@ def test_gate_asks_locally_and_waits_for_yes(setup):
 def test_a_state_question_is_read_locally(setup):
     house, area, *_ = setup
     house.brain._genai = lambda: (_ for _ in ()).throw(AssertionError("Gemini must not be asked"))
+    house.miniserver.structure = house.catalog.structure
+    house.miniserver.values["s-0003"] = 0  # Only a reported zero means "off".
     replies = []
     for _ in range(12):
         reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Ist das Licht an?", "de", None))
@@ -327,17 +330,18 @@ def test_plain_light_command_switches_without_gemini(setup):
     assert sent[-1] == (dimmer.uuid, "off")
 
 
-def test_unknown_room_goes_to_gemini(setup):
+def test_unknown_room_stays_local(setup):
     house, area, dimmer, gate, sent = setup
     client = FakeClient([text("Ein Dachboden ist nicht eingerichtet.")])
     house.brain._genai = lambda: client
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Mach das Licht im Dachboden an", "de", None))
-    assert reply == "Ein Dachboden ist nicht eingerichtet."
+    assert "dachboden" in reply.casefold() and not client.models.calls
     assert sent == []
 
 
 def test_successful_action_needs_one_gemini_round(setup):
     house, area, dimmer, gate, sent = setup
+    house.settings.update({"brain.quick": False})  # Exercise the Gemini tool path.
     client = FakeClient([call("control", actions=[{"device": dimmer.short_id, "action": "dim", "value": "30"}], reply="Gedimmt auf 30 Prozent.")])
     house.brain._genai = lambda: client
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Dimm das Deckenlicht auf 30 Prozent", "de", None))
@@ -348,6 +352,7 @@ def test_successful_action_needs_one_gemini_round(setup):
 
 def test_failed_action_still_gets_a_second_round(setup):
     house, area, dimmer, gate, sent = setup
+    house.settings.update({"brain.quick": False})  # Exercise the Gemini tool path.
     client = FakeClient(
         [
             call("control", actions=[{"device": "L99", "action": "on"}], reply="Erledigt."),
@@ -534,3 +539,45 @@ def test_direct_question_retries_unwanted_silence_without_tools(setup):
     assert reply == "Zu Ihren Diensten." and not done and not sent
     assert len(client.models.calls) == 2
     assert not client.models.calls[-1]["config"].tools
+
+
+def test_revoked_pending_action_cannot_send(setup):
+    house, area, _, gate, sent = setup
+    session = AreaSession(area.id)
+    def ask(text):
+        return run(house.coordinator.handle_text(session, area, text, "de", None))
+    assert not ask("Mach das Garagentor auf")[1] and session.pending
+    house.catalog.update(gate.short_id, allowed=False)
+    assert not ask("Ja")[1] and not sent
+
+
+def test_local_clarification_uses_only_the_selected_light(setup):
+    house, area, _, _, sent = setup
+    from copy import deepcopy
+    data = deepcopy(SAMPLE_STRUCTURE)
+    room = data["controls"]["lc-wohn"]
+    for index, name in enumerate(("Stehlampe", "Leselampe")):
+        room["subControls"][f"test{index}"] = {
+            "type": "Dimmer", "name": name, "uuidAction": f"test{index}", "states": {"position": f"s-test{index}"}
+        }
+    house.catalog.sync(parse(data))
+    for entry in house.catalog.entries():
+        house.catalog.update(entry.short_id, allowed=entry.name in {"Stehlampe", "Leselampe"})
+    area = house.areas.update(area.id, main_light=None)
+    session = AreaSession(area.id)
+    def ask(text):
+        return run(house.coordinator.handle_text(session, area, text, "de", None))
+    reply, _ = ask("Licht an")
+    assert "Stehlampe" in reply and "Leselampe" in reply and not sent
+    assert not ask("Ja")[1] and not sent
+    assert ask("Die Leselampe")[1] and sent == [("test1", "on")]
+
+
+def test_speculative_target_does_not_switch_and_cannot_outlive_revocation(setup):
+    house, area, dimmer, _, sent = setup
+    text = "Licht im Wohnzimmer an"
+    house.coordinator.prepare(text, area)
+    assert not sent
+    house.catalog.update(dimmer.short_id, allowed=False)
+    reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, text, "de", None))
+    assert not sent and not done and "freigegeben" in reply

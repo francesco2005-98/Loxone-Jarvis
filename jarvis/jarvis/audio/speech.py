@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+
+from ..voice.timing import output_started
 import logging
 import time
 from typing import TYPE_CHECKING
@@ -148,6 +150,9 @@ class Speech:
         try:
             if await _until(announcement.began, cut, BEGIN_TIMEOUT):
                 began = time.monotonic()
+                metrics = output_started.get()
+                if metrics is not None:
+                    metrics["began"] = began
                 self.last_start_latency = began - started
                 self.last_voice_ms = int((began - render_started) * 1000)
                 self.last_timing = {

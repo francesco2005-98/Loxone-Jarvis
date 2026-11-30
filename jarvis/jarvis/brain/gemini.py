@@ -271,6 +271,7 @@ class Brain:
                 )
             )
             if state:
+                state = house.miniserver.qualify_reading(state, turn.lang)
                 states.append(f"{entry.short_id}: {state}")
         anrede, name, notes = house.people.address(turn.person_id)
         speaker = SpeakerInfo(anrede, name, notes) if anrede else None
