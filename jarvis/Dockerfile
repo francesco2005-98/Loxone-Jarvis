@@ -29,6 +29,7 @@ RUN mkdir -p /models/whisper /models/speaker /models/kroko \
  && chmod -R a+rX /models
 
 COPY jarvis ./jarvis
+COPY jarvis/voice/models /models/wake
 
 RUN useradd --uid 10001 --system --no-create-home --shell /usr/sbin/nologin jarvis \
  && mkdir -p /data && chown jarvis /data

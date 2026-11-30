@@ -108,7 +108,9 @@ class Segmenter:
                 key = self.key
                 if segment:
                     self.speech_ends.append((key, time.monotonic() - ep.silence_ms / 1000))
+                remaining = self._buffer
                 self.reset()
+                self._buffer = remaining
                 if segment:
                     done.append((segment, key))
         return done
@@ -147,6 +149,7 @@ class LiveSession:
         self._spec: tuple[tuple[int, int], asyncio.Future] | None = None
         self._early_segment = 0
         self._early_step = 0
+        self._acoustic_segment = None
         self._job: asyncio.Task | None = None
         self._gen = 0
 
@@ -195,6 +198,8 @@ class LiveSession:
         """Start recognition on a short pause; the result is used if the pause ends the sentence."""
         seg = self.segmenter
         if not seg.speaking or not self.house.settings.get("voice.speculative"):
+            return
+        if self.phase == "idle" and self.house.wake_detector.available and self._acoustic_segment != seg.count:
             return
         if self._spec is not None and self._spec[0] != seg.key:
             if not self._spec[1].done():
@@ -249,6 +254,12 @@ class LiveSession:
         house = self.house
         language = house.settings.get("stt.language")
         try:
+            if house.wake_detector.available:
+                offset = await asyncio.to_thread(house.wake_detector.locate, pcm)
+                if offset is not None and segment == self.segmenter.count and self.phase == "idle":
+                    self._acoustic_segment = segment
+                    await self.send({"type": "state", "phase": "listening"})
+                return
             transcript = await asyncio.to_thread(
                 house.stt.transcribe,
                 high_pass(pcm, int(house.settings.get("mic.noise_filter"))),
@@ -331,10 +342,24 @@ class LiveSession:
             await self.send({"type": "error", "text": "Das hat nicht geklappt."})
             await self._end()
 
+    async def _addressed(self, pcm: bytes, speculative=None):
+        detector = self.house.wake_detector
+        offset = None
+        if detector.available:
+            offset = await asyncio.to_thread(detector.locate, pcm)
+            if offset is None:
+                return None, False, ""
+        transcript = await speculative if speculative is not None else await self._transcribe(pcm)
+        woke, rest = split_wake(transcript.text)
+        if offset is not None and not woke:
+            suffix = await self._transcribe(pcm[offset:])
+            return suffix, True, suffix.text if suffix.usable else ""
+        return transcript, woke and transcript.usable, rest
+
     async def _preempt(self, segment: bytes, key: tuple[int, int]) -> None:
         """A sentence spoken while Jarvis is busy. Only "Jarvis" replaces what he is doing."""
         try:
-            transcript = await self._transcribe(segment)
+            transcript, woke, rest = await self._addressed(segment)
         except Exception:  # noqa: BLE001
             log.debug("interrupt transcription failed", exc_info=True)
             return
@@ -343,9 +368,6 @@ class LiveSession:
             # He finished while we were listening: the sentence is an ordinary next command.
             self._dispatch(segment, key)
             return
-        if not transcript.usable:
-            return
-        woke, rest = split_wake(transcript.text)
         if not woke:
             return
         self._gen += 1
@@ -379,14 +401,23 @@ class LiveSession:
             await self._end()
         started = time.monotonic()
         spec, self._spec = self._spec, None
-        if spec is not None and key is not None and spec[0] == key:
-            transcript = await spec[1]
+        if self.phase == "idle" and self.house.wake_detector.available:
+            speculative = spec[1] if spec is not None and key is not None and spec[0] == key else None
+            transcript, woke, rest = await self._addressed(pcm, speculative)
+            if not woke:
+                await self._state("idle")
+                return
         else:
-            transcript = await self._transcribe(pcm)
+            if spec is not None and key is not None and spec[0] == key:
+                transcript = await spec[1]
+            else:
+                transcript = await self._transcribe(pcm)
+            woke, rest = split_wake(transcript.text)
+            woke = woke and transcript.usable
         self._speech_end = dict(self.segmenter.speech_ends).get(key)
         self._transcribed = time.monotonic()
         self._stt_ms = int((self._transcribed - started) * 1000)
-        if not transcript.usable:
+        if not transcript.usable and not woke:
             if self.phase == "idle":
                 await self._state("idle")
             if self.phase == "listening":
@@ -394,7 +425,6 @@ class LiveSession:
                 if self._current(gen):
                     await self._state("listening", time.monotonic() + LISTEN_SECONDS)
             return
-        woke, rest = split_wake(transcript.text)
         followup = self.phase == "followup" and not woke
         if woke:
             self.session.woke()

@@ -36,6 +36,7 @@ from .voice.coordinator import Coordinator
 from .voice.mics import MicManager
 from .voice.speaker import SpeakerRecognizer
 from .voice.live import early_model
+from .voice.acoustic import AcousticWake
 from .voice.stt import Recognizer
 
 log = logging.getLogger(__name__)
@@ -62,6 +63,7 @@ class House:
         self.feedback = DeviceFeedback(self.miniserver, self.events)
         self.audioserver = Audioservers(self.settings, self.miniserver, self.events)
         self.piper = Piper(config.piper_url, self.settings, cache_dir=config.data_dir / "tts-cache")
+        self.wake_detector = AcousticWake(config.models_dir / "wake" / "jarvis.json")
         self.stt = Recognizer(config.models_dir)
         self.speaker = SpeakerRecognizer(config.models_dir / "speaker" / "wespeaker_en_voxceleb_resnet34_LM.onnx")
         self.mcp = ConfigMcp(self.settings)

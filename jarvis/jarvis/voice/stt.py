@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 LANGS = ("de", "en")
 KROKO = "kroko"
 # The streaming model only emits the last words once it has heard silence after them.
-KROKO_TAIL_S = 0.8
+KROKO_TAIL_S = 1.6
 _KROKO_FILES = ("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
 # A modest nudge. The score is added per token, so a long name must not drown out the sentence.
 _HOTWORD_SCORE = 0.6

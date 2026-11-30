@@ -429,3 +429,30 @@ def test_known_speaker_filter_requires_a_match_before_dispatch(house):
     house.coordinator._identify = lambda pcm: "person"
     run(session._segment(_tone(1.5, 6000)))
     assert fake.handled == [("Licht an", "live")]
+
+
+def test_acoustic_wake_checks_audio_before_transcription(house):
+    fake = _Fake(house, ["Ja, wies, wie warm ist es im Bad?", "Wie warm ist es im Bad?"])
+    session, _ = _session(house)
+    house.wake_detector.available = True
+    house.wake_detector.locate = lambda pcm: None
+    run(session._segment(_tone(1, 2000)))
+    assert not fake.handled and len(fake.texts) == 2
+
+    house.wake_detector.locate = lambda pcm: 6400
+    run(session._segment(_tone(2, 2000)))
+    assert [text for text, _ in fake.handled] == ["Wie warm ist es im Bad?"]
+
+
+def test_browser_and_firmware_share_wake_model():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    for name in ("jarvis.json", "jarvis.tflite"):
+        assert (root / "firmware/models" / name).read_bytes() == (
+            root / "jarvis/jarvis/voice/models" / name).read_bytes()
+
+
+def test_segmenter_keeps_audio_after_first_sentence_in_batch():
+    seg = Segmenter(2)
+    sentence = _tone(1, 8000) + _tone(1, 0)
+    assert len(seg.feed(sentence + sentence)) == 2

@@ -11,3 +11,4 @@ faster-whisper==1.2.1
 sherpa-onnx==2.0.1
 numpy>=2.0,<3
 tzdata==2026.6
+pymicro-wakeword==2.5.0
