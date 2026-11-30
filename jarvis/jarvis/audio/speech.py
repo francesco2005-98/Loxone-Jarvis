@@ -139,12 +139,14 @@ class Speech:
             for area in speaking:
                 if self._cuts.get(area.id) is cut:
                     del self._cuts[area.id]
-            if not cut.is_set():
-                await asyncio.sleep(UNMUTE_DELAY)
-            for area in speaking:
-                coordinator.set_speaking(area.id, False)
-            for lock in locks:
-                lock.release()
+            try:
+                if not cut.is_set():
+                    await asyncio.sleep(UNMUTE_DELAY)
+            finally:
+                for area in speaking:
+                    coordinator.set_speaking(area.id, False)
+                for lock in locks:
+                    lock.release()
 
     async def _wait_playback(self, announcement, cut: asyncio.Event, pcm: wav.Pcm, started: float, render_started: float) -> bool:
         """True when the Audioserver started the file, or the speaker interrupted it."""
@@ -166,6 +168,10 @@ class Speech:
                 heard = True
             else:
                 heard = False
+        except asyncio.CancelledError:
+            if not announcement.finished.is_set():
+                self.house.background(self.house.audioserver.cut(announcement), "cut cancelled announcement")
+            raise
         except asyncio.TimeoutError:
             heard = announcement.began.is_set()
             if heard:

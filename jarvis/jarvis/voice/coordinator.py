@@ -24,6 +24,7 @@ from ..settings import ANREDE_LABELS
 from .arbitration import ARBITRATION_WINDOW, AreaSession, Offer, Phase, rms
 from .speaker import identify, profile_from
 from .correct import correct
+from .sentence_output import SentenceOutput, current_output
 from .timing import VoiceTrace, mark, voice_trace, active_switch, measure_switch, output_started
 from .vad import Endpointer, VadConfig, high_pass
 from .wake import WAKE, has_words, split_wake
@@ -102,6 +103,7 @@ class Coordinator:
         self._suggested_at: dict[str, float] = {}
         self._level_at: dict[str, float] = {}
         self._gen: dict[str, int] = {}
+        self._streams: dict[str, SentenceOutput] = {}
         self._quiet_until: dict[str, float] = {}
         self._said: dict[str, tuple[float, str]] = {}
 
@@ -254,6 +256,8 @@ class Coordinator:
         self.speaking.discard(area_id)
         self.house.mics.speaking(area_id, False)
         self.house.speech.interrupt(area_id)
+        if output := self._streams.pop(area_id, None):
+            output.interrupt()
         self.session(area_id).interrupt()
         for mic_id, run in list(self.runs.items()):
             if run.area_id != area_id or mic_id == keep or run.state == "done":
@@ -476,6 +480,7 @@ class Coordinator:
         session.start_thinking()
         self._phase(run.area_id)
         started = time.monotonic()
+        output = None
         try:
             found: dict[str, str | None] = {}
 
@@ -551,11 +556,32 @@ class Coordinator:
                 if self._fresh(run.area_id, run.gen):
                     await house.speech.say(hold_line(transcript.lang, anrede), transcript.lang, [area])
 
-            with measure_switch(transcribed, started - run.endpointer.silence_ms / 1000) as trace:
-                trace.station = run.mic.id
-                reply, done = await self.handle_text(
-                    session, area, spoken, transcript.lang, person_id, followup=followup and not session.awaiting_command, hold=hold
-                )
+            metrics = {}
+            spoke_at = time.monotonic()
+
+            async def play_sentence(sentence):
+                session.start_speaking()
+                self._note_said(area.id, sentence)
+                sample = {}
+                token = output_started.set(sample)
+                try:
+                    heard = await house.speech.say(sentence, transcript.lang, [area])
+                finally:
+                    output_started.reset(token)
+                if "began" in sample:
+                    metrics.setdefault("began", sample["began"])
+                return heard
+
+            async with SentenceOutput(play_sentence, lambda: self._fresh(area.id, run.gen),
+                                 lambda sentence: house.piper.prerender(sentence, transcript.lang)) as output:
+                self._streams[area.id] = output
+                with measure_switch(transcribed, started - run.endpointer.silence_ms / 1000) as trace:
+                    trace.station = run.mic.id
+                    reply, done = await self.handle_text(
+                        session, area, spoken, transcript.lang, person_id, followup=followup and not session.awaiting_command, hold=hold
+                    )
+                resolved = time.monotonic()
+                brain_ms = int((resolved - brain_started) * 1000)
             switching = trace.measurements()
             if switching:
                 self.switches.append(switching)
@@ -569,8 +595,7 @@ class Coordinator:
                     return
                 reply = _missed(transcript.lang)
             session.awaiting_command = False
-            brain_ms = int((time.monotonic() - brain_started) * 1000)
-            latency = int((time.monotonic() - started) * 1000)
+            latency = int((resolved - started) * 1000)
             self.latencies.append(latency)
             self.last = utterance = {
                 "ts": time.time(),
@@ -589,16 +614,12 @@ class Coordinator:
                 if not self._fresh(run.area_id, run.gen):
                     return
                 session.start_speaking()
-                spoke_at = time.monotonic()
-                house.speech.last_timing = {}
-                self._note_said(area.id, reply)
-                metrics = {}
-                token = output_started.set(metrics)
-                try:
-                    heard = await house.speech.say(reply, transcript.lang, [area])
-                    mark("playback_result", "reported" if heard else "unconfirmed")
-                finally:
-                    output_started.reset(token)
+                if output.covers(reply):
+                    heard = output.heard
+                else:
+                    house.speech.last_timing = {}
+                    heard = await play_sentence(reply)
+                mark("playback_result", "reported" if heard else "unconfirmed")
                 if "began" in metrics:
                     utterance["timing"]["transcript_to_audio_ms"] = (metrics["began"] - transcribed) * 1000
                 if self._fresh(run.area_id, run.gen):
@@ -648,6 +669,8 @@ class Coordinator:
                 session.reset()
                 self._phase(run.area_id)
         finally:
+            if output is not None and self._streams.get(run.area_id) is output:
+                self._streams.pop(run.area_id)
             if self.runs.get(run.mic.id) is run:
                 self.runs.pop(run.mic.id, None)
 
@@ -922,7 +945,13 @@ class Coordinator:
                 session.last_sources = turn.search_sources
         except BrainUnavailable as exc:
             self.house.events.log("ai", "Gemini nicht erreichbar", str(exc)[:200])
-            if turn.done:
+            output = current_output.get()
+            if output:
+                output.check()
+            if output and output.sentences:
+                reply = output.interrupted_reply(lang)
+                _remember(session, text, reply)
+            elif turn.done:
                 reply = turn.completed_reply()
             else:
                 reply = await self._fallback(turn, exc)
@@ -1032,7 +1061,14 @@ class Coordinator:
                 session.last_sources = turn.search_sources
         except BrainUnavailable as exc:
             self.house.events.log("ai", "Gemini nicht erreichbar", str(exc)[:200])
-            reply = turn.completed_reply() if turn.done else await self._fallback(turn)
+            output = current_output.get()
+            if output:
+                output.check()
+            if output and output.sentences:
+                reply = output.interrupted_reply(lang)
+                _remember(session, text, reply)
+            else:
+                reply = turn.completed_reply() if turn.done else await self._fallback(turn)
         return reply, turn.done
 
     async def _finish_affair(self, session: AreaSession, turn: Turn, text: str) -> tuple[str, list[str]]:

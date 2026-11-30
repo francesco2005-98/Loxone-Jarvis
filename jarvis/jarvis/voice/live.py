@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 from ..areas import Area
 from ..audio import wav
 from .arbitration import AreaSession
+from .sentence_output import SentenceOutput
 from .timing import mark, voice_trace, measure_switch
 from .stt import KROKO
 from .vad import FRAME_BYTES, Endpointer, VadConfig, high_pass
@@ -533,12 +534,39 @@ class LiveSession:
         async def hold() -> None:
             await self._play_line(hold_line(lang, anrede), lang, gen)
 
-        with measure_switch(transcribed, speech_end) as trace:
-            trace.station = self.station
-            mark("transcript")
-            reply, done = await coordinator.handle_text(
-                self.session, self.area, text, lang, person_id, origin="live", followup=followup, hold=hold
-            )
+        first_report = {"timing": {}}
+
+        async def play_sentence(sentence, actions=None, report=None):
+            report = first_report if report is None else report
+            render_started = time.monotonic()
+            audio, duration = await self._render(sentence, lang) if sentence else (None, 0.0)
+            report["timing"].setdefault("voice", int((time.monotonic() - render_started) * 1000))
+            mark("tts", "ready" if audio else "silent")
+            if not self._current(gen):
+                return False
+            self._played.clear()
+            await self._state("speaking")
+            turn_id = str(time.monotonic_ns())
+            self._expected_turn = turn_id
+            if "transcript_to_audio_ms" not in report["timing"]:
+                self._audio_report = (turn_id, transcribed or started, report, voice_trace.get())
+            try:
+                await self.send({"type": "reply", "text": sentence, "actions": actions or [], "audio": audio, "turn": turn_id})
+                return await self._wait_played(audio, duration)
+            finally:
+                if self._expected_turn == turn_id:
+                    self._expected_turn = None
+                    self._audio_report = None
+
+        async with SentenceOutput(play_sentence, lambda: self._current(gen),
+                             lambda sentence: house.piper.prerender(sentence, lang)) as output:
+            with measure_switch(transcribed, speech_end) as trace:
+                trace.station = self.station
+                mark("transcript")
+                reply, done = await coordinator.handle_text(
+                    self.session, self.area, text, lang, person_id, origin="live", followup=followup, hold=hold
+                )
+            brain_ms = int((time.monotonic() - started) * 1000)
         switching = trace.measurements()
         if switching:
             coordinator.switches.append(switching)
@@ -554,7 +582,6 @@ class LiveSession:
                 await self._state("listening", time.monotonic() + LISTEN_SECONDS)
             return
         await self.send({"type": "heard", "text": text})
-        brain_ms = int((time.monotonic() - started) * 1000)
         latency = brain_ms + self._stt_ms
         coordinator.latencies.append(latency)
         coordinator.last = utterance = {
@@ -568,21 +595,13 @@ class LiveSession:
             "timing": {"stt": self._stt_ms, "brain": brain_ms, **switching},
             "switch_summary": coordinator.switch_summary(),
         }
+        utterance["timing"].update(first_report["timing"])
         house.events.publish({"type": "utterance", "utterance": coordinator.last})
         house.events.log("voice", f"Live: „{text}“", reply[:200])
-        voice_started = time.monotonic()
-        audio, duration = await self._render(reply, lang) if reply else (None, 0.0)
-        mark("tts", "ready" if audio else "silent")
-        utterance["timing"]["voice"] = int((time.monotonic() - voice_started) * 1000)
-        self._played.clear()
-        await self._state("speaking")
-        turn_id = str(time.monotonic_ns())
-        self._expected_turn = turn_id
-        self._audio_report = (turn_id, transcribed or started, utterance, voice_trace.get())
-        await self.send({"type": "reply", "text": reply, "actions": done, "audio": audio, "turn": turn_id})
-        heard = await self._wait_played(audio, duration)
-        if self._expected_turn == turn_id:
-            self._expected_turn = None
+        if output.covers(reply):
+            heard = output.heard
+        else:
+            heard = await play_sentence(reply, done, utterance)
         mark("playback_result", "reported" if heard else "unconfirmed")
         if not self._current(gen):
             return

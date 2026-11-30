@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import aclosing
 import logging
 import re
 import time
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from ..voice.sentence_output import current_output, split_sentences
 from ..location import sun_times
 from ..settings import ANREDE_LABELS
 from ..loxone.catalog import ACTIONS
@@ -28,6 +30,12 @@ HOLD_AFTER = 1.0
 FOLLOWUP_TAG = "[Nachfrage]"
 DETAIL_TAG = "[Ausführlich]"
 SILENT = "[still]"
+VOICE_PREFIX = "[Antwort]"
+VOICE_RULE = (
+    "\nFür die Sprachausgabe: Beginne eine reine Antwort ohne Werkzeug mit [Antwort]. "
+    "Danach folgen ausschließlich die gesprochenen Sätze. Brauchst du ein Werkzeug, "
+    "rufe es ohne Einleitung auf. Bei einer nicht an dich gerichteten Nachfrage gilt weiterhin [still]."
+)
 _DETAIL = re.compile(
     r"\b(ausführlich\w*|genauer|detailliert\w*|im detail|erklär\w*|erzähl\w* (?:mir |uns )?(?:mehr|alles|etwas über|was über)"
     r"|mehr (?:dazu|darüber|davon)|tell me more|explain|in detail)\b",
@@ -160,13 +168,16 @@ class Brain:
             max_output_tokens=2048 if long else 220,
         )
 
-    async def generate(self, contents: list, config) -> Any:
+    async def generate(self, contents: list, config, *, output=None, grounded=False) -> Any:
         from google.genai import errors
 
         client = self._genai()
         started = time.monotonic()
         try:
-            response = await client.aio.models.generate_content(model=self.model, contents=contents, config=config)
+            if output is None:
+                response = await client.aio.models.generate_content(model=self.model, contents=contents, config=config)
+            else:
+                response = await output.receive(self._receive_stream(client, contents, config, output, grounded))
         except errors.APIError as exc:
             self.last_error = f"{exc.code}: {exc.message}"[:200]
             raise BrainUnavailable(self.last_error, exc.code) from exc
@@ -192,6 +203,51 @@ class Brain:
             searches=searches,
         )
         return response
+
+    async def _receive_stream(self, client, contents, config, output, grounded):
+        from google.genai import types
+
+        parts = []
+        pending = ""
+        speak = grounded
+        has_call = muted = False
+        usage = grounding = finish = None
+        stream = await client.aio.models.generate_content_stream(model=self.model, contents=contents, config=config)
+        async with aclosing(stream):
+            async for chunk in stream:
+                output.check()
+                usage = chunk.usage_metadata or usage
+                for candidate in (chunk.candidates or [])[:1]:
+                    grounding = candidate.grounding_metadata or grounding
+                    finish = candidate.finish_reason or finish
+                    incoming = (candidate.content.parts or []) if candidate.content else []
+                    parts.extend(incoming)  # Keep thought signatures for the next tool round.
+                    has_call = has_call or any(part.function_call for part in incoming)
+                    if has_call:
+                        continue
+                    pending += "".join(p.text for p in incoming if p.text and not p.thought)
+                    if not speak and pending.lstrip().startswith(VOICE_PREFIX):
+                        pending = pending.lstrip()[len(VOICE_PREFIX):].lstrip()
+                        speak = True
+                    if not output.sentences and pending.lstrip().casefold().startswith(SILENT):
+                        muted = True
+                    if speak and not muted:
+                        ready, pending = split_sentences(pending)
+                        for sentence in ready:
+                            output.put(sentence)
+        output.check()
+        if finish not in (types.FinishReason.STOP, types.FinishReason.MAX_TOKENS):
+            raise BrainUnavailable(f"Gemini: {finish}")
+        calls = [p.function_call for p in parts if p.function_call]
+        if any(call.partial_args or call.will_continue for call in calls):
+            raise BrainUnavailable("Unvollständiger Werkzeugaufruf")
+        if calls and finish == types.FinishReason.MAX_TOKENS:
+            raise BrainUnavailable("Abgeschnittener Werkzeugaufruf")
+        if speak and not has_call and not muted:
+            output.put(pending.strip())
+        return types.GenerateContentResponse(usage_metadata=usage, candidates=[types.Candidate(
+            grounding_metadata=grounding, content=types.Content(role="model", parts=parts)
+        )])
 
     # -------------------------------------------------------------- models
     async def models(self) -> list[str]:
@@ -316,21 +372,41 @@ class Brain:
         config_available = self.house.mcp.configured
         system = self.system_for(turn, config_available)
         declarations = self.runner.declarations(config_available)
-        config = self._config(system, declarations, long=turn.detailed)
+        output = current_output.get()
+        config = self._config(system + (VOICE_RULE if output else ""), declarations, long=turn.detailed)
         contents = list(history[-HISTORY_ITEMS:])
         tags = [tag for tag, on in ((FOLLOWUP_TAG, turn.followup), (DETAIL_TAG, turn.detailed)) if on]
         said = " ".join([*tags, turn.text])
         contents.append(types.Content(role="user", parts=[types.Part.from_text(text=said)]))
         text = ""
-        for _ in range(MAX_STEPS):
-            response = await self.generate(contents, config)
+        for step in range(MAX_STEPS):
+            if output:
+                output.check()
+            if output and step == 0:
+                response = await self.generate(contents, config, output=output)
+            else:
+                response = await self.generate(contents, config)
+            if output:
+                output.check()
             candidate = (response.candidates or [None])[0]
             if candidate is None or candidate.content is None:
                 break
             contents.append(candidate.content)
             calls = response.function_calls or []
             if not calls:
-                text = (response.text or "").strip()
+                text = (response.text or "").strip().removeprefix(VOICE_PREFIX).strip()
+                break
+            if output and output.sentences:
+                # A round that committed to speech may not subsequently operate the house.
+                text = output.interrupted_reply(turn.lang)
+                break
+            if (output and step == 0 and len(calls) == 1 and calls[0].name == "web_search"):
+                query = str((calls[0].args or {}).get("query", ""))
+                timer = asyncio.get_running_loop().call_later(HOLD_AFTER, output.offer_hold, turn.hold)
+                try:
+                    text = await self._search(query, turn, output)
+                finally:
+                    timer.cancel()
                 break
             parts = []
             done_already = True
@@ -480,7 +556,7 @@ class Brain:
                     log.debug("hold line failed", exc_info=True)
             return await task
 
-    async def _search(self, query: str, turn: Turn) -> str:
+    async def _search(self, query: str, turn: Turn, output=None) -> str:
         from google.genai import types
 
         lang = "Deutsch" if turn.lang == "de" else "English"
@@ -501,10 +577,10 @@ class Brain:
         where = self.location_line()
         if where:
             system += f" Das Haus steht hier: {where}. Fragen ohne Ort (Wetter, Öffnungszeiten, Verkehr) beziehen sich darauf."
-        response = await self.generate(
-            [types.Content(role="user", parts=[types.Part.from_text(text=query)])],
-            self._config(system, search=True, long=turn.detailed),
-        )
+        contents = [types.Content(role="user", parts=[types.Part.from_text(text=query)])]
+        config = self._config(system, search=True, long=turn.detailed)
+        response = (await self.generate(contents, config, output=output, grounded=True) if output
+                    else await self.generate(contents, config))
         turn.search_sources = _source_titles(response)
         return (response.text or "").strip() or ("Dazu finde ich nichts." if turn.lang == "de" else "I found nothing on that.")
 
