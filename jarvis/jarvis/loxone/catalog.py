@@ -238,6 +238,8 @@ class Entry:
     kind: str = "unknown"
     voice_commands: dict[str, str] = field(default_factory=dict)
 
+    voice_feedback: dict = field(default_factory=dict)
+
     def public(self) -> dict:
         return {
             "id": self.short_id,
@@ -252,6 +254,7 @@ class Entry:
             "aliases": self.aliases,
             "actions": list(ACTIONS.get(self.type, ())),
             "voice_commands": dict(self.voice_commands),
+            "voice_feedback": self.voice_feedback,
             "configurable_commands": self.group == "custom" or bool(ACTIONS.get(self.type)),
             "native_commands": self.group == "custom" or self.type in PROFILE_COMMANDS,
             "child": self.parent is not None,
@@ -320,7 +323,7 @@ class Catalog:
                 )
             else:
                 if row["type"] != control.type:
-                    self._db.execute("UPDATE controls SET allowed=0, voice_commands='{}', critical=? WHERE uuid=?",
+                    self._db.execute("UPDATE controls SET allowed=0, voice_commands='{}', voice_feedback='{}', critical=? WHERE uuid=?",
                                      (int(default_critical(control, group) or group == "custom" or control.type in {"Sauna", "PoolController"}), control.uuid))
                 self._db.execute(
                     "UPDATE controls SET name=?, type=?, room=?, category=?, parent=?, present=1 WHERE uuid=?",
@@ -383,6 +386,7 @@ class Catalog:
             light_kind=override or "auto",
             kind=kind,
             voice_commands=loads(row.get("voice_commands"), {}),
+            voice_feedback=loads(row.get("voice_feedback"), {}),
         )
 
     def entries(self, only_allowed: bool = False) -> list[Entry]:
@@ -404,6 +408,7 @@ class Catalog:
         aliases: list[str] | None = None,
         light_kind: str | None = None,
         voice_commands: dict[str, str] | None = None,
+        voice_feedback: dict | None = None,
     ) -> Entry:
         entry = self.get(short_id)
         if entry is None:
@@ -429,6 +434,22 @@ class Catalog:
                     if action not in ACTIONS.get(entry.type, ()) or len(params) > 2:
                         raise ActionError("Eine der angezeigten Aktionen mit optionalem Wert angeben.")
                 clean_commands[label] = target
+        if voice_feedback is not None:
+            device = self.structure.controls.get(entry.uuid)
+            bindings = clean_commands if voice_commands is not None else entry.voice_commands
+            for phrase, mapping in voice_feedback.items():
+                if (phrase not in bindings or not isinstance(mapping, dict) or not device
+                        or not isinstance(mapping.get("state"), str) or mapping["state"] not in device.states
+                        or not isinstance(mapping.get("target"), (float, int))
+                        or not math.isfinite(mapping["target"])):
+                    raise ActionError("Sprechweise, gemeldeten Zustand und numerischen Zielwert angeben.")
+            voice_feedback = {key: {"state": m["state"], "target": m["target"], "command": bindings[key]}
+                              for key, m in voice_feedback.items()}
+        elif voice_commands is not None:
+            voice_feedback = {key: m for key, m in entry.voice_feedback.items()
+                              if clean_commands.get(key) == m["command"]}
+        if voice_feedback is not None:
+            self._db.execute("UPDATE controls SET voice_feedback=? WHERE uuid=?", (dumps(voice_feedback), entry.uuid))
         if allowed is not None:
             if allowed and entry.secured:
                 raise ActionError("Dieser Baustein verlangt das Visualisierungspasswort und bleibt gesperrt.")
@@ -525,8 +546,8 @@ class Catalog:
                 return "aus" if not pos else f"{pos:.0f} %"
             if t == "LightControllerV2":
                 active = get("activeMoods")
-                ids = json.loads(active) if isinstance(active, str) and active else []
-                if active is None:
+                ids = json.loads(active) if isinstance(active, str) and active else active
+                if not isinstance(ids, list):
                     return ""
                 if not ids or ids == [MOOD_OFF]:
                     return "aus"

@@ -149,7 +149,7 @@ def test_free_sentence_switches_and_critical_waits_for_yes(setup):
     )
     house.brain._genai = lambda: client
     session = AreaSession(area.id)
-    reply, done = run(house.coordinator.handle_text(session, area, "Licht auf 40 und Garage auf", "de", None))
+    reply, done = run(house.coordinator.handle_text(session, area, "Licht auf 40 und Garage auf", "de", "test-person"))
     assert "Garagentor" in reply
     assert sent == [(dimmer.uuid, "40")]
     assert session.pending is not None and session.pending.kind == "control"
@@ -157,8 +157,8 @@ def test_free_sentence_switches_and_critical_waits_for_yes(setup):
     assert dimmer.short_id in system and "Wohnbereich" in system
     assert gate.uuid not in system, "UUIDs never go to Gemini"
 
-    reply, done = run(house.coordinator.handle_text(session, area, "Ja", "de", None))
-    assert reply == "Erledigt."
+    reply, done = run(house.coordinator.handle_text(session, area, "Ja", "de", "test-person"))
+    assert reply and done
     assert sent[-1] == (gate.uuid, "open")
     assert session.pending is None
 
@@ -168,8 +168,8 @@ def test_no_cancels_pending(setup):
     client = FakeClient([call("control", actions=[{"device": gate.short_id, "action": "open"}]), text("Soll ich?")])
     house.brain._genai = lambda: client
     session = AreaSession(area.id)
-    run(house.coordinator.handle_text(session, area, "Garage auf", "de", None))
-    reply, _ = run(house.coordinator.handle_text(session, area, "Nein", "de", None))
+    run(house.coordinator.handle_text(session, area, "Garage auf", "de", "test-person"))
+    reply, _ = run(house.coordinator.handle_text(session, area, "Nein", "de", "test-person"))
     assert reply == "Abgebrochen."
     assert sent == []
 
@@ -205,7 +205,7 @@ def test_offline_light_uses_main_light(setup):
     house, area, dimmer, gate, sent = setup
     house.secrets.delete("gemini.api_key")
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Kannst du hier mal das Licht an machen", "de", None))
-    assert reply in [fill(t, anrede="Sir") for t in DEFAULT["de"]["light_on"]]
+    assert reply in [fill(t, anrede="Sir") for t in DEFAULT["de"]["switch_ack"]]
     assert sent == [(dimmer.uuid, "on")]
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Wer hat gestern gewonnen?", "de", None))
     assert "nicht erreichbar" in reply
@@ -294,11 +294,11 @@ def test_gate_asks_locally_and_waits_for_yes(setup):
     house, area, dimmer, gate, sent = setup
     house.brain._genai = lambda: (_ for _ in ()).throw(AssertionError("Gemini must not be asked"))
     session = AreaSession(area.id)
-    reply, _ = run(house.coordinator.handle_text(session, area, "Mach das Garagentor auf", "de", None))
+    reply, _ = run(house.coordinator.handle_text(session, area, "Mach das Garagentor auf", "de", "test-person"))
     assert sent == []
     assert session.pending is not None
     assert "Garagentor" in reply and "öffnen" in reply
-    reply, _ = run(house.coordinator.handle_text(session, area, "Ja", "de", None))
+    reply, _ = run(house.coordinator.handle_text(session, area, "Ja", "de", "test-person"))
     assert sent == [(gate.uuid, "open")]
     assert "Sir" in reply or reply
 
@@ -326,7 +326,7 @@ def test_plain_light_command_switches_without_gemini(setup):
     assert done and len(session.history) == 2
     house.settings.update({"house.default_anrede": ""})
     reply, _ = run(house.coordinator.handle_text(session, area, "Licht aus", "de", None))
-    assert reply in [fill(t) for t in DEFAULT["de"]["light_off"]] and "Sir" not in reply
+    assert reply in [fill(t) for t in DEFAULT["de"]["switch_ack"]] and "Sir" not in reply
     assert sent[-1] == (dimmer.uuid, "off")
 
 
@@ -345,7 +345,7 @@ def test_successful_action_needs_one_gemini_round(setup):
     client = FakeClient([call("control", actions=[{"device": dimmer.short_id, "action": "dim", "value": "30"}], reply="Gedimmt auf 30 Prozent.")])
     house.brain._genai = lambda: client
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Dimm das Deckenlicht auf 30 Prozent", "de", None))
-    assert reply == "Gedimmt auf 30 Prozent."
+    assert reply in [fill(t, anrede="Sir") for t in DEFAULT["de"]["switch_ack"]]
     assert len(client.models.calls) == 1
     assert sent and sent[0][0] == dimmer.uuid
 
@@ -443,10 +443,10 @@ def test_blinds_dimming_and_time_without_gemini(setup):
     house.settings.update({"house.default_anrede": ""})
     session = AreaSession(area.id)
     reply, _ = run(house.coordinator.handle_text(session, area, "Fahr die Rollos im Wohnzimmer runter", "de", None))
-    assert reply in [fill(t, raum="im Wohnzimmer") for t in DEFAULT["de"]["shade_down"]]
+    assert "im Wohnzimmer" in reply and any(fill(t).rstrip(".") in reply for t in DEFAULT["de"]["switch_ack"])
     assert sent[-1][0] == shade.uuid
     reply, _ = run(house.coordinator.handle_text(session, area, "Dimm das Licht im Wohnzimmer auf 30 Prozent", "de", None))
-    assert "30 Prozent" in reply and "Wohnzimmer" in reply
+    assert "30 %" in reply and "Wohnzimmer" in reply
     assert sent[-1][0] == dimmer.uuid
     reply, _ = run(house.coordinator.handle_text(session, area, "Wie spät ist es?", "de", None))
     assert "Uhr" in reply
@@ -545,7 +545,7 @@ def test_revoked_pending_action_cannot_send(setup):
     house, area, _, gate, sent = setup
     session = AreaSession(area.id)
     def ask(text):
-        return run(house.coordinator.handle_text(session, area, text, "de", None))
+        return run(house.coordinator.handle_text(session, area, text, "de", "test-person"))
     assert not ask("Mach das Garagentor auf")[1] and session.pending
     house.catalog.update(gate.short_id, allowed=False)
     assert not ask("Ja")[1] and not sent

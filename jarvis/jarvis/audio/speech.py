@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from ..voice.timing import output_started
+from ..voice.timing import mark, output_started
 import logging
 import time
 from typing import TYPE_CHECKING
@@ -89,6 +89,7 @@ class Speech:
             render_started = time.monotonic()
             try:
                 pcm = await self.render(text, lang)
+                mark("tts", "ready")
             finally:
                 for task in warming:
                     try:
@@ -150,6 +151,7 @@ class Speech:
         try:
             if await _until(announcement.began, cut, BEGIN_TIMEOUT):
                 began = time.monotonic()
+                mark("playback_started")
                 metrics = output_started.get()
                 if metrics is not None:
                     metrics["began"] = began

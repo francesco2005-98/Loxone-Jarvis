@@ -117,7 +117,13 @@ class PairBody(BaseModel):
     name: str = Field(max_length=64)
 
 
+class SampleBody(BaseModel):
+    area: str
+    source: str
+
+
 class ControlBody(BaseModel):
+    voice_feedback: dict[str, dict] | None = None
     voice_commands: dict[str, str] | None = None
     allowed: bool | None = None
     critical: bool | None = None
@@ -609,6 +615,41 @@ def build_router(house: House) -> APIRouter:
         house.audioserver.reconnect()
         return {"ok": True}
 
+    @router.get("/voice/sample", dependencies=auth)
+    async def sample_status() -> dict:
+        return house.sample.status()
+
+    @router.post("/voice/sample", dependencies=auth)
+    async def arm_sample(body: SampleBody) -> dict:
+        if body.source not in {"esp", "browser"} or not house.areas.get(body.area):
+            raise HTTPException(400, "Bereich und gültige Quelle auswählen")
+        house.sample.arm(body.area, body.source)
+        return house.sample.status()
+
+    @router.delete("/voice/sample", dependencies=auth)
+    async def clear_sample() -> dict:
+        house.sample.clear()
+        return house.sample.status()
+
+    @router.get("/voice/sample.wav", dependencies=auth)
+    async def read_sample() -> Response:
+        if not house.sample.status()["available"]:
+            raise HTTPException(404, "Keine Diagnoseaufnahme vorhanden")
+        return Response(house.sample.audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+    @router.get("/voice/traces", dependencies=auth)
+    async def voice_traces(before: float | None = None, limit: int = 512) -> dict:
+        limit = max(1, min(2000, limit))
+        upper = time.time() + 1 if before is None else before
+        days = house.settings.get("log.retention_days")
+        lower = time.time() - days * 86400
+        rows = await asyncio.to_thread(house.db.all,
+            "SELECT id,data FROM voice_traces WHERE ts >= ? AND ts < ? ORDER BY ts DESC LIMIT ?", (lower, upper, limit))
+        items = {row["id"]: json.loads(row["data"]) for row in rows}
+        items.update({t.id: t.public() for t in house.coordinator.traces if lower <= t.timestamp < upper})
+        page = sorted(items.values(), key=lambda t: t["time"], reverse=True)[:limit]
+        return {"retention_days": days, "traces": page, "before": page[-1]["time"] if len(page) == limit else None}
+
     @router.get("/loxone/controls", dependencies=auth)
     async def controls() -> dict:
         state = house.miniserver.state
@@ -616,6 +657,13 @@ def build_router(house: House) -> APIRouter:
         for entry in house.catalog.entries():
             data = entry.public()
             data["state"] = house.catalog.describe_state(entry, state)
+            device = house.catalog.structure.controls.get(entry.uuid)
+            data["operation_details"] = house.catalog.extras(entry, state)
+            data["available_states"] = sorted(device.states) if device else []
+            data["parameters"] = {k: v for k, v in (device.details if device else {}).items()
+                                  if k in {"min", "max", "step", "format", "unit", "minPower", "maxPower"}}
+            if entry.type == "CarCharger":
+                data["charge_limit_kw"] = {key: state(entry.uuid, key) for key in ("minLimit", "maxLimit")}
             items.append(data)
         return {"controls": items}
 
@@ -704,6 +752,8 @@ def build_router(house: House) -> APIRouter:
             pass
         finally:
             worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
+            await session.cancel_turns()
             house.live_sessions.discard(session)
 
     @router.websocket("/live")

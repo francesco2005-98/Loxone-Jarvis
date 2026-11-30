@@ -10,7 +10,10 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
+
+if TYPE_CHECKING:
+    from ..brain.block_voice import RoomAction
 
 import numpy as np
 
@@ -75,11 +78,13 @@ class AreaSession:
     last_spoken: str = ""
     last_playback: str = ""
     last_sources: list = field(default_factory=list)
+    activation_id: str | None = None
     awaiting_command: bool = False
     woke_at: float = 0.0
     context_until: float = 0.0
     last_room: str | None = None
     last_command: str = ""
+    last_block: RoomAction | None = None
     room_speaker: str | None = None
 
     def woke(self) -> None:
@@ -203,17 +208,24 @@ class AreaSession:
     def wait_for_name(self, limit: float) -> None:
         """Keep recent dialogue for a named follow-up. Discard every pending action."""
         history, spoken, playback, sources = self.history, self.last_spoken, self.last_playback, self.last_sources
+        block = self.last_block
         room, command, speaker = self.last_room, self.last_command, self.room_speaker
         until = self.woke_at + limit
         self.reset()
         if self.clock() < until:
             self.history, self.last_spoken, self.last_playback, self.last_sources = history, spoken, playback, sources
+            self.last_block = block
             self.last_room, self.last_command, self.room_speaker = room, command, speaker
             self.context_until = until
 
     def reset(self) -> None:
+        if self.suggestion is not None and hasattr(self.suggestion, "cancel"):
+            self.suggestion.cancel()
+        self.suggestion = None
+        self.activation_id = None
         self.last_room = None
         self.last_command = ""
+        self.last_block = None
         self.room_speaker = None
         self.context_until = 0.0
         self.awaiting_command = False

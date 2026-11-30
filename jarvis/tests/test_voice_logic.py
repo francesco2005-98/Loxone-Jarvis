@@ -205,3 +205,23 @@ def test_wait_for_name_preserves_recent_context_but_never_pending_actions():
     now[0] += 61
     session.offer("mic", True)
     assert session.history == []
+
+
+def test_steady_noise_allows_speech_and_a_timely_end():
+    rng = np.random.default_rng(42)
+    for snr in (20, 30, 40):
+        speech = np.frombuffer(tone(.9, 9000), dtype="<i2").astype(float)
+        # Background is present from the very first frame.
+        audio = np.pad(speech, (9600, 19200))
+        audio += rng.normal(0, np.sqrt(np.mean(speech**2)) / 10**(snr/20), audio.size)
+        ep = Endpointer(VadConfig.for_noise_filter(2, end_silence_ms=700))
+        frames = audio.astype("<i2").reshape(-1, 480)
+        finished_ms = None
+        for i, frame in enumerate(frames):
+            result = ep.feed(frame.tobytes())
+            if i < 20:
+                assert not ep.speech_started
+            if result == "end":
+                finished_ms = (i + 1) * 30
+                break
+        assert finished_ms is not None and 2190 <= finished_ms <= 2280

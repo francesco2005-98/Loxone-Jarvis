@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
+from ..voice.timing import mark, active_switch
 from ..areas import Area
 from ..loxone.catalog import ACTIONS, ALL_ACTIONS, ActionError, Entry
 from ..loxone.client import NotConnected
@@ -29,6 +30,10 @@ class Pending:
     state: dict = field(default_factory=dict)
     lang: str = "de"
     person_id: str | None = None
+    created: float = field(default_factory=time.monotonic)
+    area_id: str = ""
+    station: str = ""
+    commands: list | None = None
 
 
 @dataclass
@@ -44,6 +49,8 @@ class Turn:
     detailed: bool = False
     pending: Pending | None = None
     offer: Pending | None = None
+    awaiting_state: bool = False
+    failed_devices: list[str] = field(default_factory=list)
     final_text: str | None = None
     done: list[str] = field(default_factory=list)
     # Spoken once when a web search is still running after a second, so the silence is not a failure.
@@ -57,8 +64,11 @@ class Turn:
     search_sources: list[str] | None = None
 
     def completed_reply(self) -> str:
-        prefix = "Ausgeführt: " if self.lang == "de" else "Completed: "
-        return prefix + ", ".join(self.done) + "."
+        prefix = "Vom Miniserver angenommen: " if self.lang == "de" else "Accepted by the Miniserver: "
+        spoken = prefix + ", ".join(self.done) + "."
+        if self.failed_devices:
+            spoken += (" Ohne Bestätigung: " if self.lang == "de" else " Unconfirmed: ") + ", ".join(self.failed_devices) + "."
+        return spoken
 
 
 def _schema(properties: dict, required: list[str] | None = None) -> dict:
@@ -274,7 +284,15 @@ class ToolRunner:
             if entry.critical:
                 critical.append((entry, action, item.get("value"), item.get("value2")))
                 continue
-            results.append(await self.execute(entry, action, item.get("value"), item.get("value2"), turn))
+            try:
+                result = await self.execute(entry, action, item.get("value"), item.get("value2"), turn)
+            except (ValueError, RuntimeError) as exc:
+                result = {"device": device, "error": str(exc)}
+            results.append(result)
+        for result in results:
+            if "error" in result:
+                failed = catalog.get(result["device"])
+                turn.failed_devices.append(failed.name if failed and failed.allowed else result["device"])
         if critical:
             question = ", ".join(f"{e.name}: {a}" for e, a, _, _ in critical)
             turn.pending = Pending("control", question, critical, lang=turn.lang, person_id=turn.person_id)
@@ -326,19 +344,24 @@ class ToolRunner:
             and turn.hold_scene.casefold() in str(value or "").casefold()
         ):
             return {"device": entry.short_id, "error": "Der Auftrag wartet noch auf die Reaktion zum Hinweis."}
+        mark("target", entry.short_id)
         commands = house.catalog.commands(entry, action, value, value2, state)
         started = time.monotonic()
         for uuid, cmd in commands:
             reply = await self._send(uuid, cmd)
             if not reply.ok:
                 return {"device": entry.short_id, "error": f"Miniserver meldet Code {reply.code}"}
-        house.feedback.accepted(entry, action, value, started)
+        trace = active_switch.get()
+        sent_at = trace.last_write if trace and trace.last_write and trace.last_write >= started else started
+        reported = house.feedback.accepted(entry, action, value, sent_at, commands[-1][1])
+        if turn is not None and not reported:
+            turn.awaiting_state = True
         label = f"{entry.name}: {action}" + (f" {value}" if value not in (None, "") else "")
         if turn is not None:
             turn.done.append(label)
         elapsed_ms = round((time.monotonic() - started) * 1000)
         house.events.log("action", label, f"{entry.room or entry.name} · Miniserver {elapsed_ms} ms")
-        return {"device": entry.short_id, "ok": True}
+        return {"device": entry.short_id, "ok": True, "feedback": "reported" if reported else "ack_only"}
 
     async def _send(self, uuid: str, cmd: str):
         """One retry when the Miniserver connection was just lost and comes straight back."""

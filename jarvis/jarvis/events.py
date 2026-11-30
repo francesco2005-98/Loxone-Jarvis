@@ -41,4 +41,6 @@ class EventBus:
         return self._db.all("SELECT ts, kind, title, detail FROM events ORDER BY ts DESC LIMIT ?", (limit,))
 
     def prune(self, retention_days: int) -> None:
-        self._db.execute("DELETE FROM events WHERE ts < ?", (time.time() - retention_days * 86400,))
+        cutoff = time.time() - retention_days * 86400
+        self._db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
+        self._db.execute("DELETE FROM voice_traces WHERE ts < ?", (cutoff,))

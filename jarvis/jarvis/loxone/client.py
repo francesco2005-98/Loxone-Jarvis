@@ -7,7 +7,7 @@ import json
 import logging
 import time
 
-from ..voice.timing import active_switch
+from ..voice.timing import active_switch, mark
 import unicodedata
 from collections import deque
 from typing import Any, Callable
@@ -127,6 +127,7 @@ class MiniserverClient:
         if reply is None:
             raise RuntimeError("unerwartete Antwort vom Miniserver")
         trace = active_switch.get()
+        mark("ack" if reply.ok else "nack", uuid)
         if trace is not None and reply.ok:
             trace.last_ack = time.monotonic()
             trace.acknowledgements += 1
@@ -338,6 +339,8 @@ class MiniserverClient:
             self._pending.append(future)
             trace = active_switch.get() if cmd.startswith("jdev/sps/io/") else None
             if trace is not None:
+                trace.last_write = time.monotonic()
+                mark("ws_write")
                 trace.writes += 1
                 if trace.first_send is None:
                     trace.first_send = time.monotonic()
@@ -345,6 +348,8 @@ class MiniserverClient:
         try:
             return await asyncio.wait_for(asyncio.shield(future), timeout=timeout)
         except asyncio.TimeoutError:
+            if trace is not None:
+                mark("timeout", "ack")
             # Keep FIFO order intact: the reply may still come and must be consumed.
             future.add_done_callback(lambda f: f.exception() if not f.cancelled() else None)
             raise TimeoutError(f"Keine Antwort auf {cmd.split('/')[0:3]}") from None

@@ -49,6 +49,18 @@ class VadConfig:
         )
 
 
+_WINDOW = np.hanning(FRAME_BYTES // 2)
+
+def _stationary_noise(samples):
+    power = np.abs(np.fft.rfft(samples * _WINDOW)[1:]) ** 2
+    total = max(power.sum(), 1.0)
+    def flat(band):
+        return np.exp(np.mean(np.log(np.maximum(band, 1.0)))) / max(np.mean(band), 1.0)
+    # Mains hum below the voice band, or diffuse noise within the fan band.
+    return (power[:4].sum() / total > 0.985 or flat(power) > 0.42
+            or (power[:29].sum() / total > 0.80 and flat(power[:15]) > 0.32))
+
+
 class Endpointer:
     """Feed raw PCM; returns 'continue', 'end' (speech done) or 'timeout' (nothing said)."""
 
@@ -57,6 +69,8 @@ class Endpointer:
         self._buffer = b""
         self._noise: float | None = None
         self._speech_run = 0
+        self._previous_level: float | None = None
+        self._broadband_frames = 0
         self._loud_run = 0
         self._silence_ms = 0
         self._elapsed_ms = 0
@@ -98,6 +112,19 @@ class Endpointer:
         self._elapsed_ms += FRAME_MS
         level = frame_dbfs(frame)
         threshold = self._threshold()
+        # At startup a steady fan/noise floor can already exceed the default
+        # threshold. Learn stable broadband frames even before the first pause.
+        stable = self._previous_level is not None and abs(level - self._previous_level) < (2 if self.speech_started else 4)
+        self._previous_level = level
+        broadband = False
+        if stable and level > threshold - HOLD_DB:
+            samples = np.frombuffer(frame, dtype="<i2")
+            broadband = _stationary_noise(samples)
+        self._broadband_frames = self._broadband_frames + 1 if broadband else 0
+        # A brief unvoiced consonant during a word must not raise the noise floor.
+        if self._broadband_frames >= (6 if self.speech_started else 1):
+            self._noise = level if self._noise is None else max(level - 1, 0.9 * self._noise + 0.1 * level)
+            threshold = self._threshold()
         if not self.speech_started:
             if level > threshold:
                 self._speech_run += 1
@@ -111,7 +138,10 @@ class Endpointer:
             if not self.speech_started and self._elapsed_ms >= cfg.no_speech_timeout_ms:
                 return "timeout"
         else:
-            is_speech = level > threshold - HOLD_DB
+            hold_threshold = threshold - HOLD_DB
+            if self._noise is not None:
+                hold_threshold = max(hold_threshold, self._noise + 3)
+            is_speech = level > hold_threshold
             # One loud frame in a pause is room noise. It must not restart the wait,
             # or a crackle keeps the board streaming for the whole utterance limit.
             if is_speech:

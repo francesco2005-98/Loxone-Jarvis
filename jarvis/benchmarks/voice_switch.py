@@ -14,7 +14,7 @@ from jarvis.config import Config
 from jarvis.house import House
 from jarvis.loxone.structure import parse
 from jarvis.voice.arbitration import AreaSession
-from jarvis.voice.timing import measure_switch
+from jarvis.voice.timing import measure_switch, voice_trace
 
 
 async def measure(idle_seconds):
@@ -64,8 +64,14 @@ async def measure(idle_seconds):
             on = index % 2 == 0
             text = "Mach das Licht im Wohnzimmer " + ("an" if on else "aus")
             session.woke()
-            with measure_switch() as trace:
-                reply, done = await house.coordinator.handle_text(session, area, text, "de", None)
+            journal = house.coordinator.new_trace("esp", area.id, "test")
+            token = voice_trace.set(journal)
+            try:
+                with measure_switch() as trace:
+                    reply, done = await house.coordinator.handle_text(session, area, text, "de", None)
+                assert [s["stage"] for s in journal.stages] == ["target", "ws_write", "ack"]
+            finally:
+                voice_trace.reset(token)
             assert len(writes) == index + 1 and writes[-1] == "jdev/sps/io/light/" + ("on" if on else "off")
             assert reply and done and trace.writes == trace.acknowledgements == 1
             samples.append(trace.measurements()["dispatch_ms"])

@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from pathlib import Path
 
@@ -23,7 +24,10 @@ def house(env):
     instance = House(Config.from_env())
     # No piper container in tests; a background synthesis would outlive the test loop.
     instance.piper.prerender = lambda text, lang: None
+    audioserver = instance.audioserver
     yield instance
+    asyncio.run(instance.brain.close())
+    asyncio.run(audioserver.stop())
     instance.db.close()
 
 

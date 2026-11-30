@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Coroutine
 
@@ -31,8 +32,10 @@ from .settings import ANREDE_LABELS, Settings
 from .timers import TimerService
 from .tls import Certificates
 from .brain.phrases import PhraseBook, fill
+from .brain.quick import format_receipt
 from .usage import Usage
 from .voice.coordinator import Coordinator
+from .voice.sample import DiagnosticSample
 from .voice.mics import MicManager
 from .voice.speaker import SpeakerRecognizer
 from .voice.live import early_model
@@ -73,6 +76,7 @@ class House:
         from .brain.quick import parse
         for sample in ("Licht an", "Licht aus", "Wie warm ist es?", "Stimmung Kino"):
             parse(sample)
+        self.sample = DiagnosticSample()
         self.coordinator = Coordinator(self)
         self.brain = Brain(self)
         self.config_agent = ConfigAgent(self, self.brain)
@@ -95,6 +99,8 @@ class House:
         self.audioserver.start()
         self.timers.start(self._timer_due)
         await self.mics.start()
+        self._trace_stop = asyncio.Event()
+        self._trace_worker = asyncio.create_task(self._save_traces())
         self.background(self._housekeeping(), "housekeeping")
         self._preload_recognition()
         self.background(self._warm_voices(), "voice-warmup")
@@ -125,10 +131,12 @@ class House:
     async def _warm_light_audio(self) -> None:
         address = ANREDE_LABELS.get(self.settings.get("house.default_anrede"))
         rooms = sorted({e.room for e in self.catalog.entries(only_allowed=True) if e.group == "light" and e.room})
-        for template in self.phrases.variants("switch_ack", "de"):
-            await self.piper.synthesize(fill(template, anrede=address), "de")
-            await asyncio.sleep(0.05)
         places = ["", "im ganzen Haus", *(f"im {room}" for room in rooms)]
+        for place in places:
+            for template in self.phrases.variants("switch_ack", "de"):
+                line = format_receipt(fill(template, anrede=address), [place] if place else [])
+                await self.piper.synthesize(line, "de")
+                await asyncio.sleep(0.05)
         for place in places:
             for intent in ("light_off", "light_on"):
                 for template in self.phrases.variants(intent, "de"):
@@ -143,9 +151,36 @@ class House:
         await self.timers.stop()
         await self.audioserver.stop()
         self.feedback.close()
+        self.sample.clear()
         await self.miniserver.stop()
         await self.brain.close()
+        if getattr(self, "_trace_worker", None):
+            self._trace_stop.set()
+            await self._trace_worker
         self.db.close()
+
+    async def _save_traces(self):
+        while True:
+            pending = [(t, t.revision, t.public()) for t in self.coordinator.traces if t.saved < t.revision]
+            if pending:
+                rows = [(t.id, t.timestamp, json.dumps(data)) for t, _, data in pending]
+                try:
+                    await asyncio.to_thread(self.db.executemany, "INSERT OR REPLACE INTO voice_traces VALUES(?,?,?)", rows)
+                except Exception:
+                    log.exception("Sprachdiagnose konnte nicht gespeichert werden")
+                    if self._trace_stop.is_set():
+                        return
+                else:
+                    for trace, revision, _ in pending:
+                        trace.saved = revision
+            if self._trace_stop.is_set():
+                if any(t.saved < t.revision for t in self.coordinator.traces):
+                    continue
+                return
+            try:
+                await asyncio.wait_for(self._trace_stop.wait(), 1)
+            except asyncio.TimeoutError:
+                pass
 
     def background(self, coro: Coroutine, name: str) -> asyncio.Task | None:
         try:
@@ -163,6 +198,14 @@ class House:
 
         task.add_done_callback(done)
         return task
+
+    def notices_allowed(self, area):
+        hour = datetime.now(self.settings.tz).hour
+        start, end = (self.settings.get(key) for key in ("house.quiet_from", "house.quiet_until"))
+        if start != end and (hour - start) % 24 < (end - start) % 24:
+            return False
+        names = {s.strip().casefold() for s in self.settings.get("house.notice_areas").split(",") if s.strip()}
+        return not names or area.name.casefold() in names
 
     async def _housekeeping(self) -> None:
         while True:

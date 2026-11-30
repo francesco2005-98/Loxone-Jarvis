@@ -45,10 +45,12 @@ MIN_VARIANTS = 2
 DEFAULT: dict[str, dict[str, list[str]]] = {
     "de": {
         "switch_ack": [
-            "Erledigt{, anrede}.", "Sehr wohl{, anrede}.", "Wie gewünscht{, anrede}.",
-            "Ausgeführt{, anrede}.", "Ist erledigt{, anrede}.", "Schon geschehen{, anrede}.",
-            "Ist gemacht{, anrede}.", "Ganz wie gewünscht{, anrede}.", "Auftrag ausgeführt{, anrede}.",
-            "Wie Sie wünschen{, anrede}.", "Das ist erledigt{, anrede}.", "Alles erledigt{, anrede}.",
+            "Auftrag angenommen{, anrede}.", "Der Auftrag ist übermittelt{, anrede}.",
+            "Der Miniserver hat bestätigt{, anrede}.", "Übermittelt{, anrede}.",
+            "Empfang bestätigt{, anrede}.", "Ihr Auftrag ist angekommen{, anrede}.",
+            "Die Steuerung hat den Auftrag angenommen{, anrede}.", "Der Befehl ist übermittelt{, anrede}.",
+            "Sehr wohl{, anrede}. Auftrag übermittelt.", "Der Auftrag liegt der Steuerung vor{, anrede}.",
+            "Wie gewünscht{, anrede}. Auftrag angenommen.", "Der Miniserver hat den Auftrag{, anrede}.",
         ],
         "light_on": [
             "Sehr wohl{, anrede}. Licht {raum} ist an.",
@@ -320,6 +322,7 @@ DEFAULT: dict[str, dict[str, list[str]]] = {
         ],
     },
     "en": {
+        "switch_ack": ["Request accepted{, anrede}.", "Command received{, anrede}.", "Order relayed{, anrede}."],
         "light_on": [
             "Very good{, anrede}. Lights {raum} are on.",
             "Lights {raum} on{, anrede}.",
@@ -469,6 +472,8 @@ class PhraseBook:
 
     def variants(self, intent: str, lang: str) -> list[str]:
         lang_key = "en" if lang == "en" else "de"
+        if intent == "switch_ack":
+            return DEFAULT[lang_key][intent]  # Receipt wording also applies to previously generated books.
         active = self._book.get(lang_key, {}).get(intent) or []
         base = DEFAULT.get(lang_key, DEFAULT["de"]).get(intent) or DEFAULT["de"][intent]
         return list(dict.fromkeys([*active, *base]))

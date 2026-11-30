@@ -1,9 +1,11 @@
 """Monotonic timing of one voice turn, including the actual WebSocket write."""
 
+from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
-from time import monotonic
+from dataclasses import dataclass, field
+from time import monotonic, time
+from uuid import uuid4
 
 
 @dataclass
@@ -12,6 +14,8 @@ class SwitchTiming:
     speech_end: float | None = None
     first_send: float | None = None
     last_ack: float | None = None
+    last_write: float | None = None
+    station: str = ""
     writes: int = 0
     acknowledgements: int = 0
 
@@ -41,3 +45,35 @@ def measure_switch(transcript: float | None = None, speech_end: float | None = N
         yield trace
     finally:
         active_switch.reset(token)
+
+
+@dataclass
+class VoiceTrace:
+    source: str
+    room: str | None
+    station: str
+    id: str = field(default_factory=lambda: uuid4().hex)
+    started: float = field(default_factory=monotonic)
+    timestamp: float = field(default_factory=time)
+    stages: deque = field(default_factory=lambda: deque(maxlen=256))
+
+    activation_id: str | None = None
+    revision: int = 0
+    saved: int = 0
+
+    def mark(self, stage, detail="", *, moment=None):
+        self.revision += 1
+        self.stages.append({"stage": stage, "ms": round(((monotonic() if moment is None else moment) - self.started) * 1000, 3), "detail": detail})
+
+    def public(self):
+        return {"id": self.id, "activation_id": self.activation_id or self.id, "source": self.source, "area": self.room, "station": self.station,
+                "time": self.timestamp, "stages": list(self.stages)}
+
+
+voice_trace: ContextVar[VoiceTrace | None] = ContextVar("voice_trace", default=None)
+
+
+def mark(stage, detail=""):
+    trace = voice_trace.get()
+    if trace is not None:
+        trace.mark(stage, detail)

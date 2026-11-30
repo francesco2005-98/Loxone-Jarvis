@@ -36,6 +36,20 @@ class Request:
     group: bool = False
 
 
+@dataclass(frozen=True)
+class RoomAction:
+    name: str
+    device_type: str
+    operation: str
+    value: object
+    value2: object
+
+    def in_room(self, catalog, room: str) -> Request:
+        return Request([(e, self.operation, self.value, self.value2)
+                        for e in catalog.by_speech_name.get(self.name.casefold(), [])
+                        if e.type == self.device_type and (e.room or "").casefold() == room.casefold()])
+
+
 FAMILIES = {
     "rollos": {"Jalousie"}, "jalousien": {"Jalousie"}, "fenster": {"Window"},
     "wallboxen": {"CarCharger"}, "bewässerungen": {"Irrigation"}, "lüftungen": {"Ventilation"},

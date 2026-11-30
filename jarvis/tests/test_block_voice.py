@@ -37,8 +37,8 @@ def project(house):
 
     house.miniserver.command = send
 
-    def say(text):
-        return asyncio.run(house.coordinator.handle_text(session, area, text, "de", None, origin="live"))[0]
+    def say(text, person="test-person"):
+        return asyncio.run(house.coordinator.handle_text(session, area, text, "de", person, origin="live"))[0]
 
     return house, area, say, sent
 
@@ -181,3 +181,105 @@ def test_scoped_custom_phrase_and_inherited_visualization_password(project):
     house.catalog.sync(nested)
     with pytest.raises(ActionError):
         house.catalog.update(house.catalog.by_uuid("child").short_id, allowed=True)
+
+
+def test_room_repeat_uses_the_most_recent_device(project):
+    house, _, say, sent = project
+    from dataclasses import replace
+    structure = house.catalog.structure
+    for uuid in ("one", "two"):
+        light = replace(structure.controls[uuid], uuid="light-" + uuid, type="Dimmer", name="Deckenlicht")
+        structure.controls[light.uuid] = light
+    house.catalog.sync(structure)
+    for entry in house.catalog.entries():
+        house.catalog.update(entry.short_id, allowed=True)
+    say("Licht im Garten aus")
+    say("Schalte die Wallbox in der Garage aus")
+    say("Jarvis, und im Garten auch?")
+    assert sent == [("light-two", "off"), ("one", "charge/off"), ("two", "charge/off")]
+    say("Und im Keller auch?")
+    assert len(sent) == 3
+    assert "Gerät" in say("Und im Garten auch?")
+    assert len(sent) == 3
+
+
+def test_room_repeat_after_revocation_or_unrelated_turn(project):
+    house, _, say, sent = project
+    say("Wallbox in der Garage aus")
+    house.catalog.update(house.catalog.by_uuid("two").short_id, allowed=False)
+    assert "Gerät" in say("Und im Garten auch?")
+    assert sent == [("one", "charge/off")]
+    house.catalog.update(house.catalog.by_uuid("two").short_id, allowed=True)
+    say("Wallbox in der Garage aus")
+    say("Wie spät ist es?")
+    assert "Gerät" in say("Und im Garten auch?")
+    assert len(sent) == 2
+
+
+def test_room_repeat_with_two_matching_wallboxes_requests_clarification(project):
+    from dataclasses import replace
+    house, _, say, sent = project
+    structure = house.catalog.structure
+    structure.controls["extra"] = replace(structure.controls["two"], uuid="extra")
+    house.catalog.sync(structure)
+    house.catalog.update(house.catalog.by_uuid("extra").short_id, allowed=True)
+    say("Wallbox in der Garage aus")
+    assert "Gerät" in say("Und im Garten auch?")
+    assert sent == [("one", "charge/off")]
+
+
+def test_confirmation_is_consumed_by_the_next_turn(project):
+    house, area, say, sent = project
+    for interruption in ("Wie spät ist es?", "Stopp"):
+        say("Schalte die Sauna ein")
+        say(interruption)
+        say("Ja")
+    say("Schalte die Sauna ein", None)
+    say("Ja", None)
+    say("Schalte die Sauna ein")
+    say("Ja", "other-person")
+    say("Ja")
+    assert sent == []
+    say("Schalte die Sauna ein")
+    say("Ja")
+    say("Ja")
+    assert sent == [("sauna", "on")]
+
+
+def test_station_room_and_expiry_invalidate_confirmation(project):
+    from jarvis.voice.timing import measure_switch
+    house, area, _, sent = project
+    session = house.coordinator.session(area.id)
+    other = house.areas.create("Nebenraum")
+
+    def speak(text, where, station):
+        with measure_switch() as trace:
+            trace.station = station
+            return asyncio.run(house.coordinator.handle_text(session, where, text, "de", "person"))
+
+    for case in ("station", "room", "expiry"):
+        speak("Schalte die Sauna ein", area, "m1")
+        assert session.pending
+        if case == "expiry":
+            session.pending.created -= 31
+        speak("Ja", other if case == "room" else area, "m2" if case == "station" else "m1")
+        speak("Ja", area, "m1")
+        assert sent == []
+
+
+def test_partial_group_names_unconfirmed_room(project):
+    house, _, say, _ = project
+
+    async def send(uuid, cmd):
+        return Reply("ack", "1", 200 if uuid == "one" else 400)
+
+    house.miniserver.command = send
+    reply = say("Schalte alle Wallboxen im ganzen Haus aus")
+    assert "angenommen für Wallbox (Garage)" in reply and "Keine Bestätigung für Wallbox (Garten)" in reply
+
+
+def test_unspecified_device_needs_a_question(project):
+    house, _, say, sent = project
+    house.brain._genai = lambda: pytest.fail("Ambiguous target must be clarified locally")
+    assert "Welches Gerät" in say("Mach das da aus")
+    assert not sent

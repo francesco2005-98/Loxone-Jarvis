@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 from ..areas import Area
 from ..audio import wav
 from .arbitration import AreaSession
-from .timing import measure_switch
+from .timing import mark, voice_trace, measure_switch
 from .stt import KROKO
 from .vad import FRAME_BYTES, Endpointer, VadConfig, high_pass
 from ..brain.tools import Turn
@@ -133,6 +133,7 @@ class LiveSession:
         self.house = house
         self._send = send
         self._send_lock = asyncio.Lock()
+        self.station = f"browser-{time.monotonic_ns()}"
         self.session = AreaSession("live")
         self.area = self._resolve_area(None)
         self.phase = "idle"
@@ -140,6 +141,7 @@ class LiveSession:
         self.segmenter = Segmenter(int(house.settings.get("mic.noise_filter")), int(house.settings.get("voice.end_silence_ms")))
         self.queue: asyncio.Queue[bytes] = asyncio.Queue()
         self._played = asyncio.Event()
+        self._expected_turn = None
         self._playback_ok = False
         self._audio_report = None
         self._speech_end = None
@@ -150,10 +152,30 @@ class LiveSession:
         self._early_segment = 0
         self._early_step = 0
         self._acoustic_segment = None
+        self._tasks = set()
         self._job: asyncio.Task | None = None
         self._gen = 0
 
     # ----------------------------------------------------------- browser
+    def _spawn(self, coroutine):
+        task = asyncio.create_task(coroutine)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def cancel_turns(self):
+        self._gen += 1
+        pending = tuple(self._tasks)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        self._expected_turn = self._audio_report = self._spec = None
+        self.segmenter.reset()
+        self.session.reset()
+        while not self.queue.empty():
+            self.queue.get_nowait()
+
     def _resolve_area(self, area_id: str | None) -> Area:
         """Room context for sentences without a room. The answer never goes to its zone."""
         area = self.house.areas.get(area_id) if area_id else None
@@ -166,15 +188,24 @@ class LiveSession:
     async def command(self, message: dict) -> None:
         kind = message.get("type")
         if kind in ("hello", "area"):
-            self.area = self._resolve_area(str(message.get("area") or "") or None)
+            area = self._resolve_area(str(message.get("area") or "") or None)
+            if area.id != self.area.id:
+                await self.cancel_turns()
+                await self.send({"type": "stop"})
+                self._played.set()
+                await self._state("idle")
+            self.area = area
             await self.send({"type": "ready", "area": self.area.public(), "phase": self.phase})
         elif kind == "playback_started" and self._audio_report:
-            turn_id, start, utterance = self._audio_report
-            if message.get("turn") == turn_id and self.house.coordinator.last is utterance:
+            turn_id, start, utterance, trace = self._audio_report
+            if message.get("turn") == turn_id:
+                if trace:
+                    trace.mark("playback_started")
                 utterance["timing"]["transcript_to_audio_ms"] = (time.monotonic() - start) * 1000
-                self.house.events.publish({"type": "utterance", "utterance": utterance})
+                if self.house.coordinator.last is utterance:
+                    self.house.events.publish({"type": "utterance", "utterance": utterance})
                 self._audio_report = None
-        elif kind == "played":
+        elif kind == "played" and message.get("turn") == self._expected_turn:
             self._playback_ok = message.get("heard", True) is True
             self._played.set()
 
@@ -192,6 +223,7 @@ class LiveSession:
     def _enqueue(self, item: tuple[bytes, tuple[int, int]]) -> None:
         while self.queue.qsize() >= MAX_BACKLOG:
             self.queue.get_nowait()
+            self.house.coordinator.new_trace("browser", self.area.id, self.station).mark("rejected", "backlog")
         self.queue.put_nowait(item)
 
     def _speculate(self) -> None:
@@ -207,7 +239,7 @@ class LiveSession:
             self._spec = None
         if self._spec is None and seg.silence_ms >= SPECULATE_MS:
             key = seg.key
-            future = asyncio.ensure_future(self._transcribe(seg.audio()))
+            future = self._spawn(self._transcribe(seg.audio()))
             self._spec = (key, future)
             future.add_done_callback(lambda done, key=key: self._maybe_cut(key, done))
 
@@ -248,7 +280,7 @@ class LiveSession:
             self._early_step = 0
         if self._early_step < len(EARLY_CHECKS_MS) and seg.speech_ms >= EARLY_CHECKS_MS[self._early_step]:
             self._early_step += 1
-            self._early = asyncio.create_task(self._early_wake(seg.audio(), seg.count))
+            self._early = self._spawn(self._early_wake(seg.audio(), seg.count))
 
     async def _early_wake(self, pcm: bytes, segment: int) -> None:
         house = self.house
@@ -303,6 +335,9 @@ class LiveSession:
         await self.send({"type": "announce", "text": text, "audio": audio})
 
     async def _state(self, phase: str, until: float = 0.0) -> None:
+        trace = voice_trace.get()
+        if phase == "listening" and trace is not None:
+            self.session.activation_id = trace.activation_id or trace.id
         self.phase = phase
         self.until = until
         await self.send({"type": "state", "phase": phase})
@@ -324,15 +359,35 @@ class LiveSession:
 
     def _dispatch(self, segment: bytes, key: tuple[int, int]) -> None:
         if self._job and not self._job.done() and self.phase in ("thinking", "speaking"):
-            asyncio.create_task(self._preempt(segment, key))
+            self._spawn(self._preempt(segment, key))
             return
         self._gen += 1
         gen = self._gen
-        self._job = asyncio.create_task(self._guarded(segment, key, gen))
+        self._job = self._spawn(self._guarded(segment, key, gen))
 
     async def _guarded(self, segment: bytes, key: tuple[int, int], gen: int) -> None:
         try:
-            await self._segment(segment, key, gen)
+            trace = self.house.coordinator.new_trace("browser", self.area.id, self.station)
+            if self.phase == "listening":
+                trace.activation_id = self.session.activation_id
+            duration = len(segment) / 32000
+            trace.started -= duration
+            trace.timestamp -= duration
+            end = dict(self.segmenter.speech_ends).get(key)
+            if end is not None:
+                trace.mark("speech_end", moment=end)
+            token = voice_trace.set(trace)
+            try:
+                trace.mark("segment")
+                await self._segment(segment, key, gen)
+            except asyncio.CancelledError:
+                trace.mark("cancelled")
+                raise
+            except Exception:
+                trace.mark("error", "processing")
+                raise
+            finally:
+                voice_trace.reset(token)
         except asyncio.CancelledError:
             return
         except Exception:  # noqa: BLE001
@@ -359,7 +414,11 @@ class LiveSession:
     async def _preempt(self, segment: bytes, key: tuple[int, int]) -> None:
         """A sentence spoken while Jarvis is busy. Only "Jarvis" replaces what he is doing."""
         try:
+            trace = self.house.coordinator.new_trace("browser", self.area.id, self.station)
+            voice_trace.set(trace)  # Independent interruption task.
+            trace.mark("interrupt_candidate")
             transcript, woke, rest = await self._addressed(segment)
+            mark("wake" if woke else "rejected")
         except Exception:  # noqa: BLE001
             log.debug("interrupt transcription failed", exc_info=True)
             return
@@ -374,6 +433,8 @@ class LiveSession:
         gen = self._gen
         if self._job and not self._job.done():
             self._job.cancel()
+        self._expected_turn = None
+        self._audio_report = None
         self.session.interrupt()
         await self.send({"type": "stop"})
         self.house.events.log("voice", "Live unterbrochen", rest[:80])
@@ -382,7 +443,7 @@ class LiveSession:
             return
         self._speech_end = dict(self.segmenter.speech_ends).get(key)
         self._transcribed = transcribed
-        self._job = asyncio.create_task(self._guarded_text(rest, transcript.lang, segment, gen))
+        self._job = self._spawn(self._guarded_text(rest, transcript.lang, segment, gen))
 
     async def _guarded_text(self, text: str, lang: str, pcm: bytes, gen: int) -> None:
         try:
@@ -405,6 +466,7 @@ class LiveSession:
             speculative = spec[1] if spec is not None and key is not None and spec[0] == key else None
             transcript, woke, rest = await self._addressed(pcm, speculative)
             if not woke:
+                mark("rejected", "no_wake")
                 await self._state("idle")
                 return
         else:
@@ -414,8 +476,11 @@ class LiveSession:
                 transcript = await self._transcribe(pcm)
             woke, rest = split_wake(transcript.text)
             woke = woke and transcript.usable
+        if not self._current(gen):
+            return
         self._speech_end = dict(self.segmenter.speech_ends).get(key)
         self._transcribed = time.monotonic()
+        mark("wake" if woke else "transcript", "usable" if transcript.usable else "empty")
         self._stt_ms = int((self._transcribed - started) * 1000)
         if not transcript.usable and not woke:
             if self.phase == "idle":
@@ -430,6 +495,7 @@ class LiveSession:
             self.session.woke()
         if self.phase == "idle":
             if not woke:
+                mark("rejected", "no_wake")
                 await self._state("idle")
                 return
             if not has_words(rest):
@@ -461,12 +527,15 @@ class LiveSession:
         if house.settings.get("voice.known_speakers_only") and person_id is None:
             await self._end()
             return
+        house.sample.capture(self.area.id, "browser", pcm, voice_trace.get())
         anrede = coordinator._anrede(Turn(area=self.area, lang=lang, text=text, person_id=person_id))
 
         async def hold() -> None:
             await self._play_line(hold_line(lang, anrede), lang, gen)
 
         with measure_switch(transcribed, speech_end) as trace:
+            trace.station = self.station
+            mark("transcript")
             reply, done = await coordinator.handle_text(
                 self.session, self.area, text, lang, person_id, origin="live", followup=followup, hold=hold
             )
@@ -490,6 +559,7 @@ class LiveSession:
         coordinator.latencies.append(latency)
         coordinator.last = utterance = {
             "ts": time.time(),
+            "trace_id": voice_trace.get().id if voice_trace.get() else None,
             "area": f"Live · {self.area.name}",
             "text": text,
             "reply": reply,
@@ -502,13 +572,18 @@ class LiveSession:
         house.events.log("voice", f"Live: „{text}“", reply[:200])
         voice_started = time.monotonic()
         audio, duration = await self._render(reply, lang) if reply else (None, 0.0)
+        mark("tts", "ready" if audio else "silent")
         utterance["timing"]["voice"] = int((time.monotonic() - voice_started) * 1000)
         self._played.clear()
         await self._state("speaking")
         turn_id = str(time.monotonic_ns())
-        self._audio_report = (turn_id, transcribed or started, utterance)
+        self._expected_turn = turn_id
+        self._audio_report = (turn_id, transcribed or started, utterance, voice_trace.get())
         await self.send({"type": "reply", "text": reply, "actions": done, "audio": audio, "turn": turn_id})
         heard = await self._wait_played(audio, duration)
+        if self._expected_turn == turn_id:
+            self._expected_turn = None
+        mark("playback_result", "reported" if heard else "unconfirmed")
         if not self._current(gen):
             return
         coordinator.note_playback(self.session, reply, heard)
@@ -551,6 +626,7 @@ class LiveSession:
 
     async def _end(self) -> None:
         """Back to waiting for "Jarvis", with a fresh conversation next time."""
+        self._expected_turn = None
         self.session.reset()
         self.segmenter.reset()
         await self._state("idle")

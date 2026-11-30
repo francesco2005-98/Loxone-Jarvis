@@ -77,6 +77,9 @@ export default function ai(view, ctx) {
   };
   const endSilence = slider(300, 1500, 50, (v) => `${v} ms`);
   const knownSpeakers = toggle(false, () => {});
+  const noticeAreas = h("input", { class: "input", maxlength: 512, placeholder: "Alle Bereiche" });
+  const quietFrom = h("input", { type: "number", min: 0, max: 23 });
+  const quietUntil = h("input", { type: "number", min: 0, max: 23 });
   const rainSensor = h("input", { class: "input", maxlength: 16, placeholder: "Sensor-Kennung" });
   const freeFollowup = toggle(false, () => {});
   const followup = slider(0, 20, 1, (v) => (v === 0 ? "aus" : `${v} s`));
@@ -117,6 +120,9 @@ export default function ai(view, ctx) {
       ...row("Satzende nach", endSilence.row, "So lange Stille gilt als Satzende, Vorgabe 700 ms. Kürzer antwortet schneller, schneidet aber Sätze mit kurzen Denkpausen ab."),
       ...row("Vorab-Erkennung", speculative, "Bereitet das Transkript in Sprechpausen vor. Bei Schaltbefehlen wartet Jarvis auf das Satzende, damit du dich korrigieren kannst."),
       ...row("Nur bekannte Stimmen", knownSpeakers, "Befehle nur bei erkanntem Stimmprofil verarbeiten. Zuerst unter Übersicht ein Profil aufnehmen. Sehr kurze Antworten können unerkannt bleiben."),
+      ...row("Hinweisbereiche", noticeAreas, "Für Regenhinweise und aktive Vorschläge. Bereichsnamen mit Komma trennen. Leer gilt für alle Bereiche."),
+      ...row("Ruhezeit ab", quietFrom, "Ortszeit, volle Stunde. Gleiche Anfangs- und Endstunde deaktiviert die Ruhezeit."),
+      ...row("Ruhezeit bis", quietUntil, "Erste Stunde, in der Hinweise wieder erlaubt sind."),
       ...row("Regenhinweis", rainSensor, "Kennung eines freigegebenen digitalen Regenkontakts (aktiv = Regen). Bei offenem Fenster einmal im betroffenen Bereich ansagen. Leer lassen zum Abschalten."),
       ...row("Freies Weiterreden", freeFollowup, "Ohne Weckwort nach jeder Antwort weiterreden. Aus: nur nach einer Frage oder einem offenen Hinweis."),
       ...row("Nachfrage-Fenster", followup.row, "So lange hört Jarvis nach einer Antwort ohne erneutes „Jarvis“ zu."),
@@ -164,6 +170,9 @@ export default function ai(view, ctx) {
             values: {
               "voice.end_silence_ms": Number(endSilence.input.value),
               "voice.known_speakers_only": knownSpeakers.querySelector("input").checked,
+              "house.notice_areas": noticeAreas.value.trim(),
+              "house.quiet_from": Number(quietFrom.value),
+              "house.quiet_until": Number(quietUntil.value),
               "house.rain_contact": rainSensor.value.trim(),
               "voice.free_followup": freeFollowup.querySelector("input").checked,
               "voice.followup_s": Number(followup.input.value),
@@ -280,6 +289,9 @@ export default function ai(view, ctx) {
       endSilence.input.value = v["voice.end_silence_ms"];
       endSilence.update();
       knownSpeakers.querySelector("input").checked = v["voice.known_speakers_only"];
+      noticeAreas.value = v["house.notice_areas"];
+      quietFrom.value = v["house.quiet_from"];
+      quietUntil.value = v["house.quiet_until"];
       rainSensor.value = v["house.rain_contact"];
       freeFollowup.querySelector("input").checked = v["voice.free_followup"];
       followup.input.value = v["voice.followup_s"];

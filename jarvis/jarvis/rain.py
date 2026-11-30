@@ -43,6 +43,8 @@ class RainReminder:
             return
         self.dry = None
         for area in house.areas.list():
+            if not house.notices_allowed(area):
+                continue
             if not area.zone_uuid or house.db.one("SELECT 1 FROM rain_notices WHERE sensor=? AND area=?", (entry.uuid, area.id)):
                 continue
             windows = [e for e in house.catalog.entries(only_allowed=True) if e.room in area.rooms and e.type == "Window"]

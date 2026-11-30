@@ -30,6 +30,33 @@ export default function loxonePage(view, ctx) {
   root.append(pageHead("Dein Miniserver. Deine Räume. Eine nahtlose Verbindung."));
 
   let controls = [];
+  const areaForSample = h("select", { "aria-label": "Diagnosebereich" });
+  const sourceForSample = h("select", { "aria-label": "Mikrofonquelle" },
+    h("option", {value: "esp"}, "ESP-Mikrofon"), h("option", {value: "browser"}, "Browser"));
+  const sampleState = h("span");
+  const sampleAction = (label, method) => h("button", {type: "button", on: {click: async () => {
+    try {
+      const state = await ctx.api("/voice/sample", {method,
+        ...(method === "POST" ? {body: {area: areaForSample.value, source: sourceForSample.value}} : {})});
+      sampleState.textContent = state.expires
+        ? (state.available ? "Aufnahme verfügbar bis " : "Wartet auf eine Äußerung bis ") + new Date(state.expires * 1000).toLocaleTimeString()
+        : "Keine Aufnahme aktiviert.";
+    } catch (e) { toast(e.message, "bad"); }
+  }}}, label);
+  const diagnosis = h("details", {}, h("summary", {}, "Sprachdiagnose"),
+    h("p", {}, "Eine angesprochene Äußerung im gewählten Bereich aufnehmen. Aktivierung gilt 60 Sekunden. Maximal 15 Sekunden Audio, zehn Minuten im Arbeitsspeicher. Zugriff nur nach Anmeldung."),
+    areaForSample, sourceForSample, sampleAction("Einmal aufnehmen", "POST"), sampleAction("Status", "GET"),
+    sampleAction("Löschen", "DELETE"), sampleState, h("p", {}, h("a", {href: "/api/voice/sample.wav"}, "Aufnahme öffnen")),
+    h("p", {}, h("a", {href: "/api/voice/traces", download: "sprachdiagnose.json"}, "Letzte 512 Sprachvorgänge exportieren")),
+    h("p", {}, h("a", {href: "/api/loxone/controls", download: "haus-inventar.json"}, "Bausteine und erlaubte Aktionen exportieren")));
+  diagnosis.addEventListener("toggle", async () => {
+    if (diagnosis.open && !areaForSample.options.length) {
+      try {
+        const {areas} = await ctx.api("/areas");
+        for (const a of areas) areaForSample.append(h("option", {value: a.id}, a.name));
+      } catch (e) { toast(e.message, "bad"); }
+    }
+  });
   let selected = null;
   let data = null;
 
@@ -162,7 +189,7 @@ export default function loxonePage(view, ctx) {
       row("Verbindung", `Lokal / ${d.tls ? "WSS" : "WebSocket"}`),
       row("Datenpunkte", `${d.datapoints} synchronisiert`),
       row("Letzter Sync", timeAgo(d.last_sync)),
-      row("Berechtigungen", rightsText(d.rights)),
+      row("Berechtigungen", rightsText(d.rights)), diagnosis,
     );
     if (d.rights & 1) info.append(h("div", { class: "notice" }, "Dieser Benutzer hat Admin-Recht. Für Jarvis einen eigenen Benutzer ohne Admin anlegen."));
     if (d.error) info.append(h("div", { class: "error-text" }, d.error));
@@ -269,7 +296,23 @@ export default function loxonePage(view, ctx) {
               await saveControl(c, { voice_commands: next });
               renderAliases();
             };
-            editor.append(h("div", {}, phrase + " → " + command + " ", remove));
+            const states = h("select", {}, h("option", { value: "" }, "Ohne Zustandsrückmeldung"),
+              ...(c.available_states || []).map(s => h("option", { value: s }, s)));
+            const expected = h("input", { type: "number", step: "any", placeholder: "Zielwert" });
+            const mapping = c.voice_feedback[phrase];
+            states.value = mapping?.state || "";
+            expected.value = mapping?.target ?? "";
+            const apply = h("button", { type: "button" }, "Rückmeldung speichern");
+            apply.onclick = async () => {
+              const next = { ...c.voice_feedback };
+              if (!states.value) delete next[phrase];
+              else if (expected.value !== "" && Number.isFinite(expected.valueAsNumber))
+                next[phrase] = {state: states.value, target: expected.valueAsNumber};
+              else return toast("Numerischen Zielwert angeben", "bad");
+              await saveControl(c, {voice_feedback: next});
+              renderAliases();
+            };
+            editor.append(h("div", {}, phrase + " → " + command + " ", remove, states, expected, apply));
           }
           const words = h("input", { placeholder: "Gesprochener Auftrag", maxlength: 80 });
           const target = h("input", { placeholder: c.group === "custom" ? "Loxone-Befehl dieses Bausteins" : c.native_commands ? "Aktion oder io:Bausteinbefehl" : "Aktion, ggf. mit /Wert", maxlength: 160 });

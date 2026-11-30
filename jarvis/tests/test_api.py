@@ -124,3 +124,18 @@ def test_index_has_strict_csp(client):
     assert res.status_code == 200
     assert "script-src 'self'" in res.headers["content-security-policy"]
     assert "frame-ancestors 'none'" in res.headers["content-security-policy"]
+
+
+def test_diagnostics_scope_and_export(client, house):
+    for path in ("voice/sample", "voice/sample.wav", "voice/traces"):
+        assert client.get("/api/" + path).status_code == 401
+    login(client)
+    area = house.areas.create("Test")
+    trace = house.coordinator.new_trace("esp", area.id, "mic")
+    trace.mark("wake")
+    assert client.get("/api/voice/traces").json()["traces"][0]["id"] == trace.id
+    url = "/api/voice/sample"
+    assert client.post(url, json={"area": "missing", "source": "esp"}, headers=H).status_code == 400
+    assert client.post(url, json={"area": area.id, "source": "esp"}, headers=H).status_code == 200
+    assert client.get(url + ".wav").status_code == 404
+    assert not client.delete(url, headers=H).json()["available"]

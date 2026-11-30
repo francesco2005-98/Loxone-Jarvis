@@ -297,16 +297,16 @@ def test_rgb_scene_state_is_shown(home):
     assert house.catalog.describe_state(entry, house.miniserver.state) == "Szene Abend"
 
 
-def test_a_critical_question_survives_an_unclear_answer(home):
+def test_an_intervening_question_consumes_a_critical_confirmation(home):
     house, area, e = home
     from jarvis.brain.tools import Pending
     from jarvis.voice.arbitration import AreaSession
 
     session = AreaSession(area.id)
     gate = e["Hoftor"]
-    session.pending = Pending("control", "Tor öffnen?", [(gate, "open", None, None)])
-    reply, _ = run(house.coordinator.handle_text(session, area, "Wie meinst du das?", "de", None))
-    assert session.pending is not None and session.pending.kind == "control", "the question stays open"
+    session.pending = Pending("control", "Tor öffnen?", [(gate, "open", None, None)], person_id="test-person")
+    reply, _ = run(house.coordinator.handle_text(session, area, "Wie spät ist es?", "de", "test-person"))
+    assert session.pending is None
     run(house.coordinator.handle_text(session, area, "Ja", "de", None))
     assert session.pending is None, "the yes was taken and the question is closed"
 

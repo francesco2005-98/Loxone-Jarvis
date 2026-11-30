@@ -895,6 +895,23 @@ INTENT = {
 }
 
 
+def receipt(command, room, lang, anrede, book):
+    line = book.pick("switch_ack", lang, anrede=anrede)
+    details = []
+    if command.room or command.scope == "house":
+        details.append(_anrede_and_place(command, room, lang))
+    if command.value is not None:
+        unit = {"dim": "%", "position": "%", "temperature": "°C", "white": "K"}.get(command.action, "")
+        details.append(f"{command.value:g} {unit}".strip() if isinstance(command.value, (float, int)) else str(command.value))
+    if command.scene:
+        details.append(command.scene)
+    return format_receipt(line, details)
+
+
+def format_receipt(line, details):
+    return line if not details else line.rstrip(".") + " (" + ", ".join(details) + ")."
+
+
 def reply(command: QuickCommand, room_label: str | None, lang: str, anrede: str | None, ok: bool, book: "PhraseBook") -> str:
     if not ok:
         return book.pick("failed", lang, anrede=anrede)

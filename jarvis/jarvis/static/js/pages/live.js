@@ -282,7 +282,7 @@ export default function live(view, ctx) {
   function enqueue(b64, ack, turn) {
     const gen = playGen;
     playing = playing.catch(() => {}).then(() => play(b64, gen, turn)).catch(() => false).then((heard) => {
-      if (ack && gen === playGen && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "played", heard: heard === true }));
+      if (ack && gen === playGen && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "played", turn, heard: heard === true }));
     });
   }
 

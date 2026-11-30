@@ -347,7 +347,8 @@ class Brain:
                 contents.append(types.Content(role="model", parts=[types.Part.from_text(text=text)]))
                 break
             if done_already and spoken and turn.pending is None:
-                text = spoken
+                text = (self.house.phrases.pick("switch_ack", turn.lang, anrede=self.house.coordinator._anrede(turn))
+                        if turn.awaiting_state and all(c.name == "control" for c in calls) else spoken)
                 contents.append(types.Content(role="model", parts=[types.Part.from_text(text=text)]))
                 break
             if turn.final_text and len(calls) == 1 and calls[0].name == "web_search":
@@ -370,6 +371,10 @@ class Brain:
                 text = turn.completed_reply()
             else:
                 text = "Mir fehlt eine verwertbare Antwort." if turn.lang == "de" else "I couldn't get a usable answer."
+        if turn.failed_devices and turn.done:
+            text = turn.completed_reply()
+            if turn.pending:
+                text += " " + turn.pending.question
         if turn.offer is not None and turn.pending is None:
             question = turn.offer.question
             if _norm(question) not in _norm(text):

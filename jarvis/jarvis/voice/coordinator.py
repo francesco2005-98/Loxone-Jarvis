@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from ..areas import Area
+from ..loxone.catalog import ActionError
 from ..brain import confirm, fallback, quick, when
 from ..brain import affair, block_voice
 from ..brain.gemini import BrainUnavailable, wants_detail
@@ -23,7 +24,7 @@ from ..settings import ANREDE_LABELS
 from .arbitration import ARBITRATION_WINDOW, AreaSession, Offer, Phase, rms
 from .speaker import identify, profile_from
 from .correct import correct
-from .timing import measure_switch, output_started
+from .timing import VoiceTrace, mark, voice_trace, active_switch, measure_switch, output_started
 from .vad import Endpointer, VadConfig, high_pass
 from .wake import WAKE, has_words, split_wake
 
@@ -47,6 +48,11 @@ MIN_COMMAND_MS = 380
 SAID_MEMORY_S = 20.0
 _EARLY_READINGS = {"time", "date", "timer_left", "status", "temp"}
 # A whole sentence that only asks Jarvis to be quiet, usually right after interrupting him.
+_UNSPECIFIED_DEVICE = re.compile(
+    r"(?:jarvis[, ]+)?(?:mach|mache|schalte|schalt|stell|stelle) (?:bitte )?(?:das|es|das da|die|den)"
+    r" (?:bitte )?(?:an|aus|ein|auf|zu|höher|niedriger)[.!?]?", re.I,
+)
+
 _HUSH = re.compile(
     r"^(?:(?:ok(?:ay)?|ja|nein|danke|bitte)[ ,]+)*"
     r"(?:stopp?|halt|ruhe|still|sei (?:still|ruhig)|genug|schon gut|(?:das )?reicht|abbrechen|vergiss es|hör auf|danke|"
@@ -65,6 +71,7 @@ class Run:
     state: str = "collecting"
     started: float = field(default_factory=time.monotonic)
     spec: asyncio.Future | None = None
+    trace: VoiceTrace | None = None
     spec_anchor: int = -1
     gen: int = 0
 
@@ -85,6 +92,7 @@ class Coordinator:
         self.runs: dict[str, Run] = {}
         self.speaking: set[str] = set()
         self.enroll: dict[str, EnrollJob] = {}
+        self.traces = deque(maxlen=512)
         self._prepared = {}
         self.scene_names = SceneNames(house)
         self.switches = deque(maxlen=50)
@@ -98,6 +106,11 @@ class Coordinator:
         self._said: dict[str, tuple[float, str]] = {}
 
     # ------------------------------------------------------------ helpers
+    def new_trace(self, source, area_id, station):
+        trace = VoiceTrace(source, area_id, station)
+        self.traces.append(trace)
+        return trace
+
     def session(self, area_id: str) -> AreaSession:
         session = self.sessions.get(area_id)
         if session is None:
@@ -149,6 +162,7 @@ class Coordinator:
     # -------------------------------------------------------- device side
     async def on_start(self, mic: "Mic", conversation_id: str, wake_word: str | None) -> int | None:
         mics = self.house.mics
+        wake_word = (wake_word or "").strip().casefold() or None
         if wake_word:
             self.house.events.publish({"type": "board_wake", "mic": mic.id})
         if mic.id in self.enroll and wake_word is None:
@@ -157,21 +171,30 @@ class Coordinator:
             mics.send(mic, "RUN_START")
             mics.send(mic, "STT_START")
             return 0
+        trace = self.new_trace("esp", mic.area_id, mic.id)
+        trace.mark("wake" if wake_word else "listen")
+        if wake_word is not None and wake_word != "jarvis":
+            trace.mark("rejected", "unknown_wake")
+            return None
         if not mic.area_id or self.house.areas.get(mic.area_id) is None:
+            trace.mark("rejected", "no_area")
             self.house.events.log("mic", f"{mic.label} hat keinen Bereich", "Auf der Mikrofonseite zuordnen")
             return None
         if wake_word and mic.area_id not in self.speaking and time.monotonic() < self._quiet_until.get(mic.area_id, 0.0):
+            trace.mark("rejected", "echo")
             self.house.events.log("mic", f"{mic.label} hat den Nachhall gehört", "kein neuer Befehl")
             return None
         session = self.session(mic.area_id)
         busy = mic.area_id in self.speaking or session.phase in (Phase.THINKING, Phase.SPEAKING)
         if busy:
             if wake_word is None:
+                trace.mark("rejected", "busy")
                 return None
             self.supersede(mic.area_id, keep=mic.id)
         self._unstick(session)
         offer = session.offer(mic.id, wake_word is not None)
         if offer == Offer.REJECT:
+            trace.mark("rejected", "arbitration")
             return None
         if offer != Offer.FOLLOWUP:
             # A new wake is the slow path: the Audioserver link may have gone idle.
@@ -181,12 +204,13 @@ class Coordinator:
             self._replace_run(mic.id)
         noise = int(self.house.settings.get("mic.noise_filter"))
         if offer == Offer.FOLLOWUP:
-            run = Run(mic, mic.area_id, "followup", Endpointer(self._vad(noise, True)), state="listening", gen=self._generation(mic.area_id))
+            trace.activation_id = session.activation_id
+            run = Run(mic, mic.area_id, "followup", Endpointer(self._vad(noise, True)), state="listening", gen=self._generation(mic.area_id), trace=trace)
             self.runs[mic.id] = run
             mics.send(mic, "RUN_START")
             mics.send(mic, "STT_START")
         else:
-            self.runs[mic.id] = Run(mic, mic.area_id, "command", Endpointer(self._vad(noise)), gen=self._generation(mic.area_id))
+            self.runs[mic.id] = Run(mic, mic.area_id, "command", Endpointer(self._vad(noise)), gen=self._generation(mic.area_id), trace=trace)
             mics.send(mic, "RUN_START")
             if len(mics.in_area(mic.area_id)) <= 1:
                 # Nothing to compare. Waiting out the arbitration window only delays the sentence.
@@ -217,6 +241,8 @@ class Coordinator:
         old = self.runs.get(mic_id)
         if old is None or old.state == "done":
             return
+        if old.trace:
+            old.trace.mark("cancelled", "replaced")
         old.state = "done"
         if old.spec is not None:
             old.spec.cancel()
@@ -344,6 +370,11 @@ class Coordinator:
             if run.area_id:
                 self.session(run.area_id).drop(mic.id)
                 self._phase(run.area_id)
+        elif run.state == "listening" and abort:
+            self._replace_run(mic.id)
+            if run.area_id:
+                self.session(run.area_id).reset()
+                self._phase(run.area_id)
         elif run.state == "listening":
             self._finish(run, "end" if run.endpointer.speech_started else "timeout")
 
@@ -355,6 +386,8 @@ class Coordinator:
         for loser in losers:
             run = self.runs.pop(loser, None)
             if run:
+                if run.trace:
+                    run.trace.mark("rejected", "other_microphone")
                 self.house.mics.send(run.mic, "RUN_END")
         run = self.runs.get(winner) if winner else None
         if run is None:
@@ -387,6 +420,10 @@ class Coordinator:
         if run.kind == "enroll":
             self.house.background(self._enroll_step(run, audio, result), "enroll")
             return
+        if run.trace:
+            if run.endpointer.speech_started:
+                run.trace.mark("speech_end", moment=time.monotonic() - run.endpointer.silence_ms / 1000)
+            run.trace.mark(result)
         if result == "timeout":
             self.runs.pop(run.mic.id, None)
             if run.area_id:
@@ -423,6 +460,13 @@ class Coordinator:
         return identify(embedding, profiles).person_id
 
     async def _process(self, run: Run, audio: bytes) -> None:
+        token = voice_trace.set(run.trace)
+        try:
+            await self._process_audio(run, audio)
+        finally:
+            voice_trace.reset(token)
+
+    async def _process_audio(self, run, audio):
         house = self.house
         mics = house.mics
         session = self.session(run.area_id)
@@ -449,6 +493,7 @@ class Coordinator:
                 pcm, transcript = await run.spec
             else:
                 pcm, transcript = await self._transcribe(audio)
+            mark("transcript", "usable" if transcript.usable else "empty")
             transcribed = time.monotonic()
             stt_ms = int((transcribed - started) * 1000)
             if self.runs.get(run.mic.id) is run:
@@ -487,14 +532,14 @@ class Coordinator:
             # Recognition runs alongside transcription. A pending decision belongs
             # to its speaker, so use the actual recognition result for that turn.
             known_only = house.settings.get("voice.known_speakers_only")
-            if known_only or session.pending is not None or session.affair is not None:
-                await asyncio.gather(who, return_exceptions=True)
+            await asyncio.gather(who, return_exceptions=True)
             person_id = found.get("id")
             if not self._fresh(run.area_id, run.gen):
                 return
             if known_only and person_id is None:
                 await self._drop(area, run, "Stimme nicht zugeordnet")
                 return
+            house.sample.capture(area.id, "esp", audio, run.trace)
             brain_started = time.monotonic()
             # A follow-up that starts with "Jarvis" is a new command, not room talk.
             followup = run.kind == "followup" and not woke
@@ -507,6 +552,7 @@ class Coordinator:
                     await house.speech.say(hold_line(transcript.lang, anrede), transcript.lang, [area])
 
             with measure_switch(transcribed, started - run.endpointer.silence_ms / 1000) as trace:
+                trace.station = run.mic.id
                 reply, done = await self.handle_text(
                     session, area, spoken, transcript.lang, person_id, followup=followup and not session.awaiting_command, hold=hold
                 )
@@ -528,6 +574,7 @@ class Coordinator:
             self.latencies.append(latency)
             self.last = utterance = {
                 "ts": time.time(),
+                "trace_id": run.trace.id if run.trace else None,
                 "area": area.name,
                 "text": spoken,
                 "reply": reply,
@@ -549,6 +596,7 @@ class Coordinator:
                 token = output_started.set(metrics)
                 try:
                     heard = await house.speech.say(reply, transcript.lang, [area])
+                    mark("playback_result", "reported" if heard else "unconfirmed")
                 finally:
                     output_started.reset(token)
                 if "began" in metrics:
@@ -589,6 +637,7 @@ class Coordinator:
                     asyncio.get_running_loop().call_later(seconds + 0.5, self._expire, area.id, until)
                     await mics.listen(run.mic)
         except Exception:  # noqa: BLE001
+            mark("error", "processing")
             log.exception("voice processing failed")
             if self._fresh(run.area_id, run.gen) and area is not None:
                 try:
@@ -649,6 +698,7 @@ class Coordinator:
         """The wake word arrived without a sentence yet. Keep the microphone open for it."""
         session = self.session(area.id)
         session.woke()
+        session.activation_id = run.trace.id if run.trace else None
         session.awaiting_command = True
         seconds = float(self.house.settings.get("voice.followup_s")) or 8
         session.open_followup(run.mic.id, seconds)
@@ -657,6 +707,7 @@ class Coordinator:
 
     async def _drop(self, area: Area, run: Run, reason: str) -> None:
         """The microphone reacted, but nobody asked for anything. Stay quiet."""
+        mark("rejected", reason)
         session = self.session(area.id)
         self.house.events.log("voice", reason, "")
         remaining = session.followup_until - time.monotonic()
@@ -686,9 +737,50 @@ class Coordinator:
         hold: Any = None,
     ) -> tuple[str, list[str]]:
         """The spoken reply and the actions taken. An empty reply means: not meant for Jarvis, stay quiet."""
+        if text.casefold().strip(" .!?") in {"vergiss den kontext", "vergiss das gespräch", "forget this conversation"}:
+            session.reset()
+            return ("Gespräch vergessen." if lang == "de" else "Conversation forgotten."), []
+        trace = active_switch.get()
+        station = trace.station if trace else origin
+        if person_id is not None:
+            for other in (*self.sessions.values(), *(live.session for live in self.house.live_sessions)):
+                if other is not session and other.pending and other.pending.person_id == person_id:
+                    other.pending = None
+        pending = session.pending
+        if pending and (time.monotonic() - pending.created > 30 or
+                        (pending.area_id and pending.area_id != area.id) or
+                        (pending.station and pending.station != station) or
+                        pending.person_id != person_id):
+            session.pending = None
+        if session.pending is None and session.affair is None and confirm.classify(text) == confirm.Answer.YES:
+            return ("Es gibt keinen offenen Auftrag." if lang == "de" else "There is no pending request."), []
+        result = await self._route_text(session, area, text, lang, person_id, origin, followup, hold)
+        if session.pending is not None:
+            session.pending.area_id = area.id
+            session.pending.station = station
+            if session.pending.kind in {"control", "config"} and person_id is None:
+                session.pending = None
+                done = result[1]
+                prefix = (", ".join(done) + ". ") if done else ""
+                return prefix + ("Für diesen Auftrag muss ich deine Stimme zuordnen können." if lang == "de"
+                                 else "I need to recognise your voice for this request."), done
+            if session.pending.kind == "control":
+                try:
+                    session.pending.commands = [self.house.catalog.commands(e, op, v, v2, self.house.miniserver.state)
+                                                for e, op, v, v2 in session.pending.actions]
+                except ActionError as exc:
+                    session.pending = None
+                    return str(exc), result[1]
+        return result
+
+    async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
         if followup and session.pending is None and session.affair is None and _fragment(text):
             return "", []
-        if session.affair is not None:
+        previous_command, previous_block = session.last_command, session.last_block
+        previous_room = session.last_room if session.room_speaker == person_id else None
+        same_speaker = session.room_speaker == person_id
+        session.last_command, session.last_block, session.last_room = "", None, None
+        if session.affair is not None and session.pending is None:
             handled = await self._affair_turn(session, area, text, lang, person_id, origin, followup, hold)
             if handled is not None:
                 return handled
@@ -696,9 +788,6 @@ class Coordinator:
         command = None
         if session.pending is not None:
             pending: Pending = session.pending  # type: ignore[assignment]
-            if pending.person_id != person_id:
-                return ("Die Rückfrage gilt der Person, die den Auftrag gegeben hat." if lang == "de"
-                        else "That question is for the person who made the request."), []
             session.pending = None
             answer = confirm.classify(text)
             if pending.kind == "offer" and answer == confirm.Answer.UNCLEAR:
@@ -708,9 +797,8 @@ class Coordinator:
                     return self.scene_names.confirm(pending.state), []
                 if answer == confirm.Answer.NO:
                     return "Abgebrochen.", []
-                session.pending = pending
-                return pending.question, []
-            if pending.kind == "choose":
+                # A new command also ends a lesson about a scene name.
+            elif pending.kind == "choose":
                 if answer == confirm.Answer.NO:
                     return ("Abgebrochen." if lang == "de" else "Cancelled."), []
                 label = re.sub(r"^(?:die|der|das|the) ", "", text.casefold().strip(" .!?"))
@@ -720,23 +808,29 @@ class Coordinator:
                 if not any((item := self.house.catalog.get(key)) and item.allowed and not item.critical
                            for key in pending.state["ids"]):
                     return "Die Auswahl ist nicht mehr verfügbar.", []
-                if len(matches) != 1:
+                if len(matches) == 1:
+                    selected = matches[0]
+                    command = pending.state["command"]
+                elif answer == confirm.Answer.YES:
                     session.pending = pending
                     return pending.question, []
-                selected = matches[0]
-                command = pending.state["command"]
             elif pending.kind == "offer":
                 if answer != confirm.Answer.UNCLEAR:
                     reply, done = await self._answer_offer(pending, area, lang, person_id, origin, answer)
                     _remember(session, text, reply)
                     return reply, done
             elif answer == confirm.Answer.YES:
+                if person_id is None:
+                    return ("Die Stimme wurde nicht erkannt." if lang == "de" else "Voice not recognised."), []
                 return await self._confirmed(pending, session, area, lang, person_id, origin)
             elif answer == confirm.Answer.NO:
                 return ("Abgebrochen." if lang == "de" else "Cancelled."), []
-            else:
-                session.pending = pending
+            elif _hush(text):
+                return ("Abgebrochen." if lang == "de" else "Cancelled."), []
+            # An intervening utterance consumes the pending decision.
         session.suggestion = None
+        if _UNSPECIFIED_DEVICE.fullmatch(text.strip()):
+            return "Welches Gerät und welchen Raum meinst du?", []
         lesson = self.scene_names.lesson(text, area, person_id)
         if lesson:
             reply, session.pending = lesson
@@ -749,13 +843,23 @@ class Coordinator:
                 return "Diese Szene ist nicht mehr verfügbar.", []
             command = quick.QuickCommand("scene", selected.room, "im", "mood", scene=learned["scene"])
             command_text = "Szene " + learned["scene"] + (" im " + selected.room if selected.room else "")
-        if not learned and session.room_speaker == person_id and session.last_room:
-            command_text = re.sub(r"\b(?:dort|da drüben)\b", lambda _: "im " + session.last_room, text, flags=re.I)
-        repeat = re.fullmatch(r"(?:und )?(?:im|in der|in dem) ([\wäöüß -]{1,40}?) auch[.?!]?", text.strip(), re.I)
-        if repeat and session.last_command and session.room_speaker == person_id:
-            prior = quick.parse(session.last_command)
+        resolved_text = text
+        if previous_room:
+            resolved_text = re.sub(r"\b(?:dort|da drüben)\b", lambda _: "im " + previous_room, text, flags=re.I)
+            if not learned:
+                command_text = resolved_text
+        addressed, rest = split_wake(text)
+        repeat = re.fullmatch(r"(?:und )?(?:im|in der|in dem) ([\wäöüß -]{1,40}?) auch[.?!]?",
+                              rest if addressed else text.strip(), re.I)
+        request = None
+        if repeat and previous_block and same_speaker:
+            request = previous_block.in_room(self.house.catalog, repeat[1])
+        elif repeat and previous_command and same_speaker:
+            prior = quick.parse(previous_command)
             if prior and prior.kind in {"light", "shade", "dim", "temp", "status"} and not prior.scope:
                 command = replace(prior, room=repeat[1], prep="im")
+        if repeat and (not self.house.settings.get("brain.quick") or (request is None and command is None)):
+            return "Welches Gerät und welche Aktion meinst du?", []
         if command is None:
             command = quick.parse(command_text)
         if command is None or (command.room and not selected and not repeat and
@@ -771,19 +875,25 @@ class Coordinator:
             hold_scene=session.affair.scene if session.affair and not session.affair.executed else "",
         )
         if selected is None and not repeat and self.house.settings.get("brain.quick"):
-            request = block_voice.resolve(self.house.catalog, area, text)
-            if request is not None:
-                reply = await self._block_request(request, turn)
-                session.pending = turn.pending
-                _remember(session, text, reply)
-                return reply, turn.done
+            request = block_voice.resolve(self.house.catalog, area, resolved_text)
+        if request is not None:
+            if repeat and len(request.actions) != 1:
+                return "Welches Gerät und welche Aktion meinst du?", []
+            reply = await self._block_request(request, turn)
+            if turn.done and len(request.actions) == 1 and not request.group:
+                entry, op, value, value2 = request.actions[0]
+                session.last_room, session.room_speaker = entry.room, person_id
+                if op != "bound":
+                    session.last_block = block_voice.RoomAction(entry.name, entry.type, op, value, value2)
+            session.pending = turn.pending
+            _remember(session, text, reply)
+            return reply, turn.done
         instant = await self._quick(turn, command=command, selected=selected) if command else None
         if instant is not None:
             if turn.pending is None and command and (turn.done or command.kind in {"temp", "status"}):
                 session.room_speaker = person_id
                 session.last_room = command.room or (area.rooms[0] if len(area.rooms) == 1 else None)
-                if not repeat:
-                    session.last_command = command_text
+                session.last_command = previous_command if repeat else command_text
             if turn.pending is not None:
                 session.pending = turn.pending
             _remember(session, text, instant)
@@ -994,21 +1104,23 @@ class Coordinator:
             for entry, action, _, _ in offer.actions:
                 self._declines.setdefault(area.id, []).append((time.time(), entry.uuid, action, f"{entry.name}: {action}"))
             return self.house.phrases.pick("offer_declined", lang, anrede=anrede), []
-        ok = True
+        outcomes = []
         for entry, action, value, value2 in offer.actions:
             try:
                 result = await self.house.brain.runner.execute(entry, action, value, value2, turn)
-                ok = ok and bool(result.get("ok"))
+                outcomes.append(bool(result.get("ok")))
             except Exception:  # noqa: BLE001
                 log.exception("offer failed")
-                ok = False
-        return self.house.phrases.pick("offer_done" if ok else "failed", lang, anrede=anrede), turn.done
+                outcomes.append(False)
+        if not all(outcomes):
+            return _group_result([e for e, *_ in offer.actions], outcomes, lang), turn.done
+        return self.house.phrases.pick("switch_ack" if turn.awaiting_state else "offer_done", lang, anrede=anrede), turn.done
 
     def _may_suggest(self, area: Area) -> bool:
         """Background suggestions for instant commands: only with Gemini, other devices around and a pause since the last."""
         house = self.house
         level = house.settings.get("brain.suggestions")
-        if level != "active" or not house.secrets.has("gemini.api_key"):
+        if level != "active" or not house.secrets.has("gemini.api_key") or not house.notices_allowed(area):
             return False
         if time.monotonic() - self._suggested_at.get(area.id, -1e9) < SUGGEST_COOLDOWN.get(level, 600.0):
             return False
@@ -1051,15 +1163,20 @@ class Coordinator:
         turn = Turn(area=area, lang=lang, text="ja", person_id=person_id, origin=origin)
         if pending.kind == "control":
             results = []
-            for entry, action, value, value2 in pending.actions:
+            for i, (entry, action, value, value2) in enumerate(pending.actions):
                 try:
+                    current = self.house.catalog.get(entry.short_id)
+                    if pending.commands is not None and (current is None or self.house.catalog.commands(
+                            current, action, value, value2, self.house.miniserver.state) != pending.commands[i]):
+                        results.append({"error": "Sprachauftrag hat sich geändert."})
+                        continue
                     results.append(await self.house.brain.runner.execute(entry, action, value, value2, turn))
                 except Exception as exc:  # noqa: BLE001
                     results.append({"error": str(exc)})
             ok = all(r.get("ok") for r in results)
-            if lang == "de":
-                return ("Erledigt." if ok else "Das hat nicht geklappt."), turn.done
-            return ("Done." if ok else "That didn't work."), turn.done
+            if not ok:
+                return _group_result([e for e, *_ in pending.actions], [bool(r.get("ok")) for r in results], lang), turn.done
+            return self.house.phrases.pick("switch_ack", lang, anrede=self._anrede(turn)), turn.done
         try:
             reply = await self.house.config_agent.resume(pending, turn)
         except BrainUnavailable:
@@ -1086,14 +1203,18 @@ class Coordinator:
             question = f"Soll ich „{turn.text}“ für {names} ausführen?"
             turn.pending = Pending("control", question, actions, lang=turn.lang, person_id=turn.person_id)
             return question
+        outcomes = []
         for entry, op, value, value2 in actions:
             try:
                 result = await self.house.brain.runner.execute(entry, op, value, value2, turn)
-                if not result.get("ok"):
-                    return f"Für {entry.name} fehlt die Bestätigung. Erfolgreich: {len(turn.done)}."
+                outcomes.append(bool(result.get("ok")))
             except (ValueError, RuntimeError) as exc:
-                return f"{entry.name}: {exc}. Erfolgreich: {len(turn.done)}."
-        return self.house.phrases.pick("switch_ack" if turn.lang == "de" else "offer_done",
+                if len(actions) == 1:
+                    return f"{entry.name}: {exc}."
+                outcomes.append(False)
+        if not all(outcomes):
+            return _group_result([e for e, *_ in actions], outcomes, turn.lang)
+        return self.house.phrases.pick("switch_ack",
                                       turn.lang, anrede=self._anrede(turn))
 
     async def _quick(self, turn: Turn, command_text: str | None = None, *, command: quick.QuickCommand | None = None,
@@ -1205,19 +1326,24 @@ class Coordinator:
             and all(entry.group == "light" and entry.room in turn.area.rooms for entry in entries)
         )
 
-        ok = True
+        outcomes = []
         for index, entry in enumerate(entries):
             try:
                 one = value
                 if action == "rel":
                     one = str(levels[index])
                 result = await self.house.brain.runner.execute(entry, command.action, one, value2, turn)
-                ok = ok and bool(result.get("ok"))
+                outcomes.append(bool(result.get("ok")))
             except Exception:  # noqa: BLE001
                 log.exception("quick command failed")
-                ok = False
+                outcomes.append(False)
+        ok = all(outcomes)
+        if not ok and len(entries) > 1:
+            return _group_result(entries, outcomes, turn.lang)
         if quiet and ok:
             return ""
+        if ok and turn.awaiting_state:
+            return quick.receipt(command, room, turn.lang, anrede, book)
         return quick.reply(command, room, turn.lang, anrede, ok, book)
 
     async def _quick_music(self, turn: Turn, command: quick.QuickCommand, anrede: str | None) -> str | None:
@@ -1354,15 +1480,19 @@ class Coordinator:
                 for e in house.catalog.entries(only_allowed=True)
                 if e.group == "shading" and e.room in turn.area.rooms and not e.critical
             ]
-        ok = bool(targets)
+        outcomes = []
         for entry in targets:
             try:
                 result = await runner.execute(entry, command.action, None, None, turn)
-                ok = ok and bool(result.get("ok"))
+                outcomes.append(bool(result.get("ok")))
             except Exception:  # noqa: BLE001
-                ok = False
-        if not ok:
+                outcomes.append(False)
+        if targets and not all(outcomes):
+            return _group_result(targets, outcomes, turn.lang)
+        if not targets:
             return self.house.phrases.pick("failed", turn.lang, anrede=self._anrede(turn))
+        if turn.awaiting_state:
+            return self.house.phrases.pick("switch_ack", turn.lang, anrede=self._anrede(turn))
         intent = {"on": "light_on", "off": "light_off", "up": "shade_up", "down": "shade_down"}[command.action]
         return self.house.phrases.pick(intent, turn.lang, anrede=self._anrede(turn))
 
@@ -1496,3 +1626,12 @@ def _offer_answer(text: str) -> confirm.Answer:
     if words and words[0] in ("nö", "nee", "lass", "lieber") and len(words) <= 4:
         return confirm.Answer.NO
     return confirm.Answer.UNCLEAR
+
+
+def _group_result(entries, outcomes, lang):
+    labels = [f"{e.name} ({e.room})" if e.room else e.name for e in entries]
+    accepted = ", ".join(label for label, ok in zip(labels, outcomes) if ok)
+    missing = ", ".join(label for label, ok in zip(labels, outcomes) if not ok)
+    if lang == "en":
+        return (f"Accepted for {accepted}. " if accepted else "") + f"Unconfirmed for {missing}."
+    return (f"Auftrag angenommen für {accepted}. " if accepted else "") + f"Keine Bestätigung für {missing}."
