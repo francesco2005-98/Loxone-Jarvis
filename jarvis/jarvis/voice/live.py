@@ -37,7 +37,6 @@ PREROLL_FRAMES = 10
 # so the device can show "listening" before the speaker has finished.
 EARLY_CHECKS_MS = (700, 1400)
 SPECULATE_MS = 250
-UTTERANCE_SECONDS = 12.0
 def early_model(model: str) -> str:
     """Kroko is fast enough for the early check; with Whisper the small base model does it."""
     return KROKO if model == KROKO else "base"
@@ -184,7 +183,8 @@ class LiveSession:
         if not seg.speaking or not self.house.settings.get("voice.speculative"):
             return
         if self._spec is not None and self._spec[0] != seg.key:
-            self._spec[1].cancel()
+            if not self._spec[1].done():
+                return
             self._spec = None
         if self._spec is None and seg.silence_ms >= SPECULATE_MS:
             key = seg.key
@@ -248,8 +248,8 @@ class LiveSession:
         if segment != self.segmenter.count or self.phase != "idle":
             return
         if split_wake(transcript.text)[0]:
-            self.session.woke()
-            await self._state("listening", time.monotonic() + UTTERANCE_SECONDS + LISTEN_SECONDS)
+            # Early recognition is visual feedback only. The complete segment authorizes the turn.
+            await self.send({"type": "state", "phase": "listening"})
 
     async def _render(self, text: str, lang: str) -> tuple[str | None, float]:
         """Piper audio as base64 WAV for the browser; the Audioserver stays out of Live answers."""
@@ -356,8 +356,8 @@ class LiveSession:
             await self._end()
 
     async def _segment(self, pcm: bytes, key: tuple[int, int] | None = None, gen: int | None = None) -> None:
-        if self.phase == "listening":
-            self.until = min(self.until, time.monotonic() + LISTEN_SECONDS)
+        if self.phase in ("listening", "followup") and time.monotonic() > self.until:
+            await self._end()
         started = time.monotonic()
         spec, self._spec = self._spec, None
         if spec is not None and key is not None and spec[0] == key:
@@ -366,6 +366,8 @@ class LiveSession:
             transcript = await self._transcribe(pcm)
         self._stt_ms = int((time.monotonic() - started) * 1000)
         if not transcript.usable:
+            if self.phase == "idle":
+                await self._state("idle")
             if self.phase == "listening":
                 await self._play_line(_missed("de"), "de", gen)
                 if self._current(gen):
@@ -377,6 +379,7 @@ class LiveSession:
             self.session.woke()
         if self.phase == "idle":
             if not woke:
+                await self._state("idle")
                 return
             if not has_words(rest):
                 await self.send({"type": "heard", "text": transcript.text})
@@ -402,6 +405,9 @@ class LiveSession:
         started = time.monotonic()
         person_id = await asyncio.to_thread(coordinator._identify, pcm)
         if not self._current(gen):
+            return
+        if house.settings.get("voice.known_speakers_only") and person_id is None:
+            await self._end()
             return
         anrede = coordinator._anrede(Turn(area=self.area, lang=lang, text=text, person_id=person_id))
 
@@ -465,10 +471,12 @@ class LiveSession:
         seconds = float(self.house.settings.get("voice.followup_s"))
         if self.session.pending is not None or self.session.affair is not None:
             seconds = max(seconds, 6.0)
-        if seconds > 0 and self.session.keep_talking(float(self.house.settings.get("voice.conversation_s"))):
+        if (seconds > 0 and (self.house.settings.get("voice.free_followup") or (reply and self.session.expects_reply()))
+                and self.session.keep_talking(float(self.house.settings.get("voice.conversation_s")))):
             await self._state("followup", time.monotonic() + seconds)
         else:
-            await self._end()
+            self.session.wait_for_name(float(self.house.settings.get("voice.conversation_s")))
+            await self._state("idle")
 
     async def _play_line(self, text: str, lang: str, gen: int | None) -> None:
         """One short line on this device. Used when a search runs long, or nothing was understood."""

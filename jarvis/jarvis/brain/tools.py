@@ -56,6 +56,10 @@ class Turn:
     release_scene: bool = False
     search_sources: list[str] | None = None
 
+    def completed_reply(self) -> str:
+        prefix = "Ausgeführt: " if self.lang == "de" else "Completed: "
+        return prefix + ", ".join(self.done) + "."
+
 
 def _schema(properties: dict, required: list[str] | None = None) -> dict:
     return {"type": "object", "properties": properties, "required": required or []}
@@ -316,6 +320,7 @@ class ToolRunner:
         ):
             return {"device": entry.short_id, "error": "Der Auftrag wartet noch auf die Reaktion zum Hinweis."}
         commands = house.catalog.commands(entry, action, value, value2, state)
+        started = time.monotonic()
         for uuid, cmd in commands:
             reply = await self._send(uuid, cmd)
             if not reply.ok:
@@ -323,7 +328,8 @@ class ToolRunner:
         label = f"{entry.name}: {action}" + (f" {value}" if value not in (None, "") else "")
         if turn is not None:
             turn.done.append(label)
-        house.events.log("action", label, entry.room or "")
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+        house.events.log("action", label, f"{entry.room or entry.name} · Miniserver {elapsed_ms} ms")
         return {"device": entry.short_id, "ok": True}
 
     async def _send(self, uuid: str, cmd: str):

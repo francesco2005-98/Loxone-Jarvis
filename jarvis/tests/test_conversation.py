@@ -182,7 +182,7 @@ def test_a_closed_door_starts_the_scene_immediately(house):
     assert spoken == []
 
 
-def test_gemini_failing_after_the_scene_stays_quiet(house):
+def test_gemini_failing_after_the_scene_still_confirms_once(house):
     area, person, sent, light = prepare(house)
 
     async def speak(turn, history, instruction):
@@ -197,7 +197,7 @@ def test_gemini_failing_after_the_scene_stays_quiet(house):
     reply, done = run(house.coordinator.handle_text(session, area, "Ich weiß", "de", person))
     assert sent == [(light.uuid, "changeTo/7")]
     assert done
-    assert reply == ""
+    assert session.affair.scene in reply
     assert "Gemini" not in reply
 
 

@@ -12,13 +12,16 @@ WAKE_WORD = (
     r"|(?:j|dsch|tsch|d)[aeiouä]{1,2}[rlh]?[vw][aeiou]{1,2}(?:s|ss|ce|st|z))"
 )
 WAKE = re.compile(rf"\b{WAKE_WORD}\b", re.IGNORECASE)
-WAKE_LEAD = 24
+ADDRESS = re.compile(
+    r"^\s*(?:(?:hey|hallo|hi|okay|ok)[ ,!-]+)?"
+    r"(?:jarvis|jarviz|jarwis|javis|jervis|dschawis|dschavis)\b", re.IGNORECASE
+)
 
 
 def split_wake(text: str) -> tuple[bool, str]:
     """(woke, rest): the wake word near the start of the sentence and what follows it."""
-    match = WAKE.search(text or "")
-    if match is None or match.start() > WAKE_LEAD:
+    match = ADDRESS.match(text or "")
+    if match is None:
         return False, ""
     rest = text[match.end() :].strip(" \t,.;:!?-–—\"'„“")
     return True, rest

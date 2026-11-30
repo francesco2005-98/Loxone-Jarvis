@@ -76,6 +76,8 @@ export default function ai(view, ctx) {
     return { input, label, update, row: h("div", { class: "row" }, input, label) };
   };
   const endSilence = slider(300, 1500, 50, (v) => `${v} ms`);
+  const knownSpeakers = toggle(false, () => {});
+  const freeFollowup = toggle(false, () => {});
   const followup = slider(0, 20, 1, (v) => (v === 0 ? "aus" : `${v} s`));
   const conversation = slider(15, 300, 15, (v) => (v < 60 ? `${v} s` : `${Math.floor(v / 60)} min${v % 60 ? ` ${v % 60} s` : ""}`));
   const declineHours = slider(0, 24, 1, (v) => (v === 0 ? "nicht merken" : `${v} h`));
@@ -113,6 +115,8 @@ export default function ai(view, ctx) {
       { class: "kv" },
       ...row("Satzende nach", endSilence.row, "So lange Stille gilt als Satzende, Vorgabe 700 ms. Kürzer antwortet schneller, schneidet aber Sätze mit kurzen Denkpausen ab."),
       ...row("Vorab-Erkennung", speculative, "Bereitet das Transkript in Sprechpausen vor. Bei Schaltbefehlen wartet Jarvis auf das Satzende, damit du dich korrigieren kannst."),
+      ...row("Nur bekannte Stimmen", knownSpeakers, "Befehle nur bei erkanntem Stimmprofil verarbeiten. Zuerst unter Übersicht ein Profil aufnehmen. Sehr kurze Antworten können unerkannt bleiben."),
+      ...row("Freies Weiterreden", freeFollowup, "Ohne Weckwort nach jeder Antwort weiterreden. Aus: nur nach einer Frage oder einem offenen Hinweis."),
       ...row("Nachfrage-Fenster", followup.row, "So lange hört Jarvis nach einer Antwort ohne erneutes „Jarvis“ zu."),
       ...row("Gespräch endet nach", conversation.row, "So lange nach dem letzten „Jarvis“ gehen Rückfragen ohne Aktivierungswort. Danach, und sobald ein Satz nicht an Jarvis gerichtet ist (Gespräch im Raum, Fernseher), muss er wieder mit „Jarvis“ geweckt werden. Der Gesprächsverlauf wird dann geleert."),
       ...row("Sofortantworten", quickToggle, "Licht, Lichtkreise, Stimmungen, Dimmen, Rollos, Uhrzeit und Datum ohne Gemini, in Jarvis' Persönlichkeit."),
@@ -157,6 +161,8 @@ export default function ai(view, ctx) {
           body: {
             values: {
               "voice.end_silence_ms": Number(endSilence.input.value),
+              "voice.known_speakers_only": knownSpeakers.querySelector("input").checked,
+              "voice.free_followup": freeFollowup.querySelector("input").checked,
               "voice.followup_s": Number(followup.input.value),
               "voice.conversation_s": Number(conversation.input.value),
               "brain.thinking": thinking.value,
@@ -270,6 +276,8 @@ export default function ai(view, ctx) {
       prompt.value = v["gemini.system_prompt"];
       endSilence.input.value = v["voice.end_silence_ms"];
       endSilence.update();
+      knownSpeakers.querySelector("input").checked = v["voice.known_speakers_only"];
+      freeFollowup.querySelector("input").checked = v["voice.free_followup"];
       followup.input.value = v["voice.followup_s"];
       followup.update();
       conversation.input.value = v["voice.conversation_s"];

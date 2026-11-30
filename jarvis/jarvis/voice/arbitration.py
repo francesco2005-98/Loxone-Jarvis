@@ -75,11 +75,25 @@ class AreaSession:
     last_spoken: str = ""
     last_playback: str = ""
     last_sources: list = field(default_factory=list)
+    awaiting_command: bool = False
     woke_at: float = 0.0
+    context_until: float = 0.0
 
     def woke(self) -> None:
         """Someone said "Jarvis": the conversation starts (again) now."""
-        self.woke_at = self.clock()
+        now = self.clock()
+        if self.context_until and now >= self.context_until:
+            self.reset()
+        self.context_until = 0.0
+        self.awaiting_command = False
+        self.woke_at = now
+
+    def expects_reply(self) -> bool:
+        return self.last_playback == "gehört" and (
+            self.pending is not None
+            or (self.affair is not None and not self.affair.executed)
+            or self.last_spoken.rstrip().endswith("?")
+        )
 
     def keep_talking(self, limit: float) -> bool:
         """Follow-ups without the wake word: while a question is open or within limit seconds of the last "Jarvis"."""
@@ -183,7 +197,18 @@ class AreaSession:
         self.followup_mic = None
         self.followup_until = 0.0
 
+    def wait_for_name(self, limit: float) -> None:
+        """Keep recent dialogue for a named follow-up. Discard every pending action."""
+        history, spoken, playback, sources = self.history, self.last_spoken, self.last_playback, self.last_sources
+        until = self.woke_at + limit
+        self.reset()
+        if self.clock() < until:
+            self.history, self.last_spoken, self.last_playback, self.last_sources = history, spoken, playback, sources
+            self.context_until = until
+
     def reset(self) -> None:
+        self.context_until = 0.0
+        self.awaiting_command = False
         self.phase = Phase.IDLE
         self.candidates = {}
         self.winner = None

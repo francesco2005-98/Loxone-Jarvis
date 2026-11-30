@@ -144,6 +144,8 @@ FIELDS: dict[str, Field] = {
     "announce.silence_ms": Field(300, _int(0, 2000)),
     "voice.end_silence_ms": Field(700, _int(300, 1500)),
     "voice.speculative": Field(True, _bool),
+    "voice.known_speakers_only": Field(False, _bool),
+    "voice.free_followup": Field(False, _bool),
     "voice.followup_s": Field(8, _int(0, 20)),
     "voice.conversation_s": Field(60, _int(15, 300)),
     "brain.quick": Field(True, _bool),

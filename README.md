@@ -17,6 +17,14 @@ Sprachassistent mit Jarvis-Persönlichkeit für ein Loxone-Haus. Wakeword-Mikrof
 - **Persönlichkeit:** Jarvis spricht als britischer Butler, ruhig, knapp und mit trockenem Humor. Erkennt er die Stimme nicht, nutzt er die Anrede aus „Haushalt“ (Sir, Ma'am oder keine). Ein eigener Text auf der KI-Seite ersetzt die Vorgabe.
 - **Live:** Menüpunkt „Live“ auf Tablet oder Handy. Nur Hintergrund und Uhr, Jarvis hört über das Mikrofon des Geräts auf „Jarvis“ und antwortet über dessen Lautsprecher, nicht über den Audioserver. Das Mikrofon ist nur offen, solange Live geöffnet ist. Tippen blendet das Menü ein.
 
+### Weckwort und Antwortzeiten
+
+Standardmäßig endet das freie Zuhören nach einer Antwort. Für eine hörbar gestellte Rückfrage oder einen offenen Szenenhinweis bleibt ein kurzes Antwortfenster. Auf der KI-Seite lässt sich „Freies Weiterreden“ einschalten. Im Live-Modus muss die vollständige Erkennung eine direkte Anrede am Satzanfang bestätigen. Die frühe Anzeige allein gibt keinen Befehl frei. Die Firmware 1.0.2 verwendet eine höhere Erkennungsschwelle. Bereits gekoppelte Boards übernehmen sie mit dem Firmware-Update auf der Mikrofonseite.
+
+Optional lässt sich auf der KI-Seite „Nur bekannte Stimmen“ aktivieren. Dafür zuerst Stimmprofile aufnehmen. Ohne passende Stimme führt Jarvis keinen Sprachauftrag aus. Ein kurzes „Ja“ kann für die Zuordnung zu kurz sein.
+
+Bei verzögerten Schaltungen zeigt das Aktivitätsprotokoll für Geräteaktionen die Zeit vom Senden bis zur Antwort des Miniservers. Zusammen mit den Zeiten der letzten Äußerung lässt sich eingrenzen, ob Erkennung, Ausführung oder Ansage lange brauchen.
+
 ## Aufbau
 
 | Dienst | Aufgabe | Port |

@@ -515,3 +515,22 @@ def test_earlier_recognition_defaults_move_to_kroko_once(house):
     upgraded = Settings(house.db)
     upgraded.update({"stt.model": "small"})
     assert Settings(house.db).get("stt.model") == "small", "a choice after this upgrade stays"
+
+
+def test_direct_action_with_silent_model_reply_is_acknowledged_once(setup):
+    house, area, dimmer, gate, sent = setup
+    client = FakeClient([call("control", actions=[{"device": dimmer.short_id, "action": "on"}], reply="[still]")])
+    house.brain._genai = lambda: client
+    reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, "Beleuchte bitte meinen Arbeitsplatz", "de", None))
+    assert done and reply and "[still]" not in reply
+    assert len(sent) == 1
+
+
+def test_direct_question_retries_unwanted_silence_without_tools(setup):
+    house, area, dimmer, gate, sent = setup
+    client = FakeClient([text("[still]"), text("Zu Ihren Diensten.")])
+    house.brain._genai = lambda: client
+    reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, "Bist du da?", "de", None))
+    assert reply == "Zu Ihren Diensten." and not done and not sent
+    assert len(client.models.calls) == 2
+    assert not client.models.calls[-1]["config"].tools

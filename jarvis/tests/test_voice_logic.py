@@ -188,3 +188,20 @@ def test_two_microphones_still_compare_for_a_moment(house):
         assert house.coordinator.runs["m1"].state == "listening"
 
     asyncio.run(go())
+
+
+def test_wait_for_name_preserves_recent_context_but_never_pending_actions():
+    now = [100.0]
+    session = AreaSession("office", clock=lambda: now[0])
+    session.woke()
+    session.history = ["earlier"]
+    session.pending = object()
+    session.wait_for_name(60)
+    assert session.offer("mic", False) == Offer.REJECT
+    assert session.pending is None
+    now[0] += 2
+    assert session.offer("mic", True) == Offer.ACCEPT and session.history == ["earlier"]
+    session.wait_for_name(60)
+    now[0] += 61
+    session.offer("mic", True)
+    assert session.history == []

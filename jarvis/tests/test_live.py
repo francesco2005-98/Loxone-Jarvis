@@ -23,11 +23,11 @@ def test_wake_word_and_rest_are_split():
     assert split_wake("Ich habe gestern mit dem Nachbarn über Jarvis gesprochen") == (False, "")
 
 
-def test_near_misses_of_the_wake_word_still_wake():
+def test_ambiguous_near_misses_and_mentions_do_not_wake():
     for heard in ("Javas, mach das Licht an.", "Jervus, mach das Licht an", "Jahwest mach das Licht an",
                   "Dervis, mach das Licht an", "Ja, wis mach das Licht an", "Javace! Mach das Licht an"):
-        assert split_wake(heard) == (True, "mach das Licht an" if "Mach" not in heard else "Mach das Licht an"), heard
-    for plain in ("Ja, wie spät ist es?", "Ja, was machen wir heute?", "Das Wasser ist warm", "Jawohl, mach ich"):
+        assert split_wake(heard) == (False, ""), heard
+    for plain in ("Ja, wie spät ist es?", "Ja, was machen wir heute?", "Das Wasser ist warm", "Jawohl, mach ich", "Im Film sagt Jarvis etwas"):
         assert split_wake(plain)[0] is False, plain
 
 
@@ -92,12 +92,13 @@ def test_wake_word_then_command_answers_in_the_browser(house):
         await session._segment(b"\0" * 32000)
         assert session.phase == "listening"
         await session._segment(b"\0" * 32000)
-        assert session.phase == "followup"
-        session.phase = "idle"
+        assert session.phase == "idle"
+        await session._segment(b"\0" * 32000)
+        fake.texts.append("Jarvis, mach das Licht aus")
         await session._segment(b"\0" * 32000)
 
     run(scenario())
-    assert fake.handled == [("Mach das Licht an", "live")]
+    assert fake.handled == [("Mach das Licht an", "live"), ("mach das Licht aus", "live")]
     reply = next(m for m in sent if m["type"] == "reply")
     assert reply["text"] == "Erledigt." and reply["audio"]
     assert announced == [], "Live answers never go to the Audioserver"
@@ -112,6 +113,7 @@ def test_command_in_the_same_breath(house):
 
 
 def test_talk_after_an_answer_that_is_not_for_jarvis_puts_him_to_sleep(house):
+    house.settings.update({"voice.free_followup": True})
     fake = _Fake(house, ["Jarvis, mach das Licht an", "und dann sind wir nach Hause", "Mach das Licht aus"])
     fake.replies = ["Erledigt.", ""]
     session, sent = _session(house)
@@ -130,6 +132,7 @@ def test_talk_after_an_answer_that_is_not_for_jarvis_puts_him_to_sleep(house):
 
 
 def test_after_the_conversation_limit_jarvis_needs_his_name_again(house):
+    house.settings.update({"voice.free_followup": True})
     fake = _Fake(house, ["Jarvis, mach das Licht an"])
     session, sent = _session(house)
     house.settings.update({"voice.conversation_s": 15})
@@ -392,3 +395,37 @@ def test_repeated_answers_are_spoken_from_memory(house):
     house.settings.update({"voice.speed": 1.2})
     run(house.piper.synthesize("Sehr wohl.", "de"))
     assert len(calls) == 2, "another speed is another recording"
+
+
+def test_early_wake_alone_cannot_dispatch_tv_speech(house):
+    fake = _Fake(house, ["Jarvis", "Mach das Licht aus"])
+    session, sent = _session(house)
+
+    async def scenario():
+        await session._early_wake(_tone(0.9, 6000), session.segmenter.count)
+        assert session.phase == "idle"
+        await session._segment(_tone(1.4, 6000))
+
+    run(scenario())
+    assert not fake.handled
+    assert sent[-1] == {"type": "state", "phase": "idle"}
+
+
+def test_expired_followup_cannot_dispatch_a_late_segment(house):
+    fake = _Fake(house, ["Mach das Licht aus"])
+    session, _ = _session(house)
+    session.phase = "followup"
+    session.until = time.monotonic() - 1
+    run(session._segment(_tone(1.4, 6000)))
+    assert not fake.handled and session.phase == "idle"
+
+
+def test_known_speaker_filter_requires_a_match_before_dispatch(house):
+    house.settings.update({"voice.known_speakers_only": True})
+    fake = _Fake(house, ["Jarvis, Licht an", "Jarvis, Licht an"])
+    session, _ = _session(house)
+    run(session._segment(_tone(1.5, 6000)))
+    assert not fake.handled
+    house.coordinator._identify = lambda pcm: "person"
+    run(session._segment(_tone(1.5, 6000)))
+    assert fake.handled == [("Licht an", "live")]

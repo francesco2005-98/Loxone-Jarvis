@@ -356,10 +356,19 @@ class Brain:
         if turn.followup and not turn.done and turn.pending is None and (not text or text.lower().startswith(SILENT)):
             # Not meant for Jarvis: no answer, and nothing of it stays in the conversation.
             return "", list(history[-HISTORY_ITEMS:])
-        silent_action = bool(turn.done) and text.casefold().strip() == SILENT
+        if not turn.followup and not turn.pending and not turn.done and text.casefold() == SILENT:
+            text = await self.speak(
+                turn, history, "Du wurdest direkt angesprochen. Antworte in deiner Rolle. "
+                "Es wurde keine Aktion ausgeführt. Wenn dir etwas fehlt, frag konkret nach."
+            )
         text = re.sub(re.escape(SILENT), "", text, flags=re.IGNORECASE).strip()
-        if not text and not silent_action:
-            text = "Erledigt." if turn.done else ("Das habe ich nicht verstanden." if turn.lang == "de" else "I didn't catch that.")
+        if not text:
+            if turn.pending:
+                text = turn.pending.question
+            elif turn.done:
+                text = turn.completed_reply()
+            else:
+                text = "Mir fehlt eine verwertbare Antwort." if turn.lang == "de" else "I couldn't get a usable answer."
         if turn.offer is not None and turn.pending is None:
             question = turn.offer.question
             if _norm(question) not in _norm(text):

@@ -6,7 +6,7 @@
 substitutions:
   name: jarvis-mic
   friendly_name: Jarvis Mikrofon
-  version: "1.0.1"
+  version: "1.0.2"
 
 esphome:
   name: ${name}
@@ -221,7 +221,8 @@ number:
     on_value:
       - lambda: |-
           float s = x;
-          float cutoff = s <= 50 ? 250.0f - 0.3f * s : 235.0f - 0.6f * (s - 50.0f);
+          // At the default (50), keep the model threshold of 251/255.
+          float cutoff = s <= 50 ? 254.0f - 0.06f * s : 251.0f - 0.92f * (s - 50.0f);
           id(jarvis).set_probability_cutoff((uint8_t) cutoff);
 
 button:

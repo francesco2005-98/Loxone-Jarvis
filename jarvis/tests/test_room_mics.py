@@ -470,3 +470,23 @@ def test_cutting_an_announcement_pauses_every_zone_and_resumes_music(house):
     assert asyncio.run(go())
     assert server.paused == [1, 2]
     assert server.played == [1]
+
+
+def test_tv_command_after_board_wake_is_ignored_with_speaker_filter(house):
+    from jarvis.voice.coordinator import Run
+    from jarvis.voice.vad import Endpointer
+
+    area = house.areas.create("Wohnen")
+    mic = board(house, area.id)
+    coordinator = house.coordinator
+    house.settings.update({"voice.known_speakers_only": True})
+    coordinator._identify = lambda pcm: None
+
+    async def transcribe(audio):
+        return audio, Transcript("Licht aus", "de", 0.0, 0.0)
+
+    coordinator._transcribe = transcribe
+    asyncio.run(coordinator._process(Run(mic, area.id, "command", Endpointer()), bytes(48000)))
+    assert coordinator.last is None
+    assert coordinator.session(area.id).phase == Phase.IDLE
+    assert house.events.recent()[0]["title"] == "Stimme nicht zugeordnet"

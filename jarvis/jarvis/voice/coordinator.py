@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 LEVEL_INTERVAL = 0.06
-SUGGEST_WAIT = 1.2
+SUGGEST_WAIT = 0.0
 SUGGEST_COOLDOWN = {"reserved": 600.0, "active": 120.0}
 OFFER_YES = {"gerne", "klar", "sicher", "unbedingt", "bitte", "jo", "jep", "sure", "please", "yeah"}
 OFFER_FOLLOWUP_MIN = 6.0
@@ -268,7 +268,9 @@ class Coordinator:
         if not ep.speech_started or not self.house.settings.get("voice.speculative"):
             return
         if run.spec is not None and run.spec_anchor != ep.last_speech_ms:
-            run.spec.cancel()
+            # Cancelling to_thread does not stop native decoding. Keep one job per stream.
+            if not run.spec.done():
+                return
             run.spec = None
         if run.spec is None and ep.silence_ms >= SPECULATE_MS:
             anchor = run.spec_anchor = ep.last_speech_ms
@@ -430,7 +432,7 @@ class Coordinator:
                 return
             said = self._recent_said(area.id)
             if not transcript.usable:
-                if run.kind == "followup" or self._blip(run, session):
+                if not house.settings.get("voice.free_followup") or run.kind == "followup" or self._blip(run, session):
                     # Room noise, or a wake the model invented. Stay quiet.
                     await self._drop(area, run, "Kein Satz")
                     return
@@ -455,9 +457,15 @@ class Coordinator:
                 return
             # Recognition runs alongside transcription. A pending decision belongs
             # to its speaker, so use the actual recognition result for that turn.
-            if session.pending is not None or session.affair is not None:
+            known_only = house.settings.get("voice.known_speakers_only")
+            if known_only or session.pending is not None or session.affair is not None:
                 await asyncio.gather(who, return_exceptions=True)
             person_id = found.get("id")
+            if not self._fresh(run.area_id, run.gen):
+                return
+            if known_only and person_id is None:
+                await self._drop(area, run, "Stimme nicht zugeordnet")
+                return
             brain_started = time.monotonic()
             # A follow-up that starts with "Jarvis" is a new command, not room talk.
             followup = run.kind == "followup" and not woke
@@ -470,17 +478,18 @@ class Coordinator:
                     await house.speech.say(hold_line(transcript.lang, anrede), transcript.lang, [area])
 
             reply, done = await self.handle_text(
-                session, area, spoken, transcript.lang, person_id, followup=followup, hold=hold
+                session, area, spoken, transcript.lang, person_id, followup=followup and not session.awaiting_command, hold=hold
             )
             if not self._fresh(run.area_id, run.gen):
                 return
             if not reply and not done:
-                if followup:
+                if followup and not session.awaiting_command:
                     house.events.log("voice", f"Nicht an Jarvis: „{transcript.text}“", "Gespräch beendet")
                     session.reset()
                     self._phase(area.id)
                     return
                 reply = _missed(transcript.lang)
+            session.awaiting_command = False
             brain_ms = int((time.monotonic() - brain_started) * 1000)
             latency = int((time.monotonic() - started) * 1000)
             self.latencies.append(latency)
@@ -521,11 +530,11 @@ class Coordinator:
                     self.note_playback(session, offer.question, heard)
             if not self._fresh(run.area_id, run.gen):
                 return
-            if session.phase in (Phase.SPEAKING, Phase.THINKING) and not session.keep_talking(
-                float(house.settings.get("voice.conversation_s"))
+            if session.phase in (Phase.SPEAKING, Phase.THINKING) and (
+                not session.keep_talking(float(house.settings.get("voice.conversation_s")))
+                or not (house.settings.get("voice.free_followup") or (reply and session.expects_reply()))
             ):
-                # Long enough since the last "Jarvis": the next sentence needs the wake word again.
-                session.reset()
+                session.wait_for_name(float(house.settings.get("voice.conversation_s")))
                 self._phase(area.id)
             elif session.phase in (Phase.SPEAKING, Phase.THINKING):
                 seconds = float(house.settings.get("voice.followup_s"))
@@ -598,6 +607,7 @@ class Coordinator:
         """The wake word arrived without a sentence yet. Keep the microphone open for it."""
         session = self.session(area.id)
         session.woke()
+        session.awaiting_command = True
         seconds = float(self.house.settings.get("voice.followup_s")) or 8
         session.open_followup(run.mic.id, seconds)
         self._phase(area.id)
@@ -685,7 +695,7 @@ class Coordinator:
         except BrainUnavailable as exc:
             self.house.events.log("ai", "Gemini nicht erreichbar", str(exc)[:200])
             if turn.done:
-                reply = ""
+                reply = turn.completed_reply()
             else:
                 reply = await self._fallback(turn, exc)
         if turn.pending is not None:
@@ -794,7 +804,7 @@ class Coordinator:
                 session.last_sources = turn.search_sources
         except BrainUnavailable as exc:
             self.house.events.log("ai", "Gemini nicht erreichbar", str(exc)[:200])
-            reply = "" if turn.done else await self._fallback(turn)
+            reply = turn.completed_reply() if turn.done else await self._fallback(turn)
         return reply, turn.done
 
     async def _finish_affair(self, session: AreaSession, turn: Turn, text: str) -> tuple[str, list[str]]:
@@ -832,6 +842,9 @@ class Coordinator:
         except BrainUnavailable as exc:
             self.house.events.log("ai", "Gemini nicht erreichbar", str(exc)[:200])
             reply = "" if item.executed else await self._fallback(turn)
+        if item.executed and not reply:
+            reply = f"Die Szene {item.scene} ist eingestellt." if turn.lang == "de" else f"The {item.scene} scene is set."
+            _remember(session, text, reply)
         return reply, turn.done
 
     async def _speak_hint(
