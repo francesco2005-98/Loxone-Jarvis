@@ -3,7 +3,7 @@
   "esphome": "2026.10.2",
   "factory": "jarvis-mic.factory.bin",
   "ota": "jarvis-mic.ota.bin",
-  "ota_md5": "bb05e73cf2f99668f88537285466b874",
-  "built": "2026-11-30T18:32:23Z",
-  "commit": "0750b8e247b30816dda05484be196dd42bca45a5"
+  "ota_md5": "4ea767508b7c0c68064009ac9bcf664f",
+  "built": "2026-11-30T19:55:34Z",
+  "commit": "20edc92fe5c87f1aa73383e21bbd720788fe01ef"
 }
