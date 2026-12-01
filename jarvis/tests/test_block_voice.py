@@ -275,7 +275,7 @@ def test_partial_group_names_unconfirmed_room(project):
 
     house.miniserver.command = send
     reply = say("Schalte alle Wallboxen im ganzen Haus aus")
-    assert "angenommen für Wallbox (Garage)" in reply and "Keine Bestätigung für Wallbox (Garten)" in reply
+    assert "Bei Wallbox (Garage) hat es geklappt" in reply and "Wallbox (Garten) reagiert nicht" in reply
 
 
 def test_unspecified_device_needs_a_question(project):

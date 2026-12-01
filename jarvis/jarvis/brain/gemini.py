@@ -23,6 +23,11 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_STEPS = 6
+# Spoken answers are short. Thinking tokens count against the same limit, so each level gets its own headroom;
+# without it a higher "Nachdenken" setting or a Pro model can use up the budget before the first spoken word.
+REPLY_TOKENS = 220
+DETAIL_TOKENS = 2048
+THINKING_HEADROOM = {None: 0, "minimal": 160, "low": 900, "medium": 2500, "high": 6000}
 HISTORY_ITEMS = 6
 # A web search that is still running after this long gets one short spoken line first.
 HOLD_AFTER = 1.0
@@ -126,10 +131,8 @@ class Brain:
     def model(self) -> str:
         return self.house.settings.get("gemini.model")
 
-    def _thinking(self):
+    def _thinking_level(self) -> str | None:
         """Thinking level exists from Gemini 3 on; Flash can go down to minimal, which keeps voice turns fast."""
-        from google.genai import types
-
         match = re.match(r"gemini-(\d+)", self.model)
         if not match or int(match.group(1)) < 3:
             return None
@@ -143,6 +146,14 @@ class Brain:
         if not flash:
             # Pro models know only low and high.
             wanted = "high" if wanted == "high" else "low"
+        return wanted
+
+    def _thinking(self):
+        from google.genai import types
+
+        wanted = self._thinking_level()
+        if wanted is None:
+            return None
         level = {
             "minimal": types.ThinkingLevel.MINIMAL,
             "low": types.ThinkingLevel.LOW,
@@ -165,8 +176,15 @@ class Brain:
             tools=tools or None,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             thinking_config=self._thinking(),
-            max_output_tokens=2048 if long else 220,
+            max_output_tokens=self.reply_tokens(long),
         )
+
+    def tokens(self, spoken: int) -> int:
+        """An output limit for this many answer tokens, plus what the thinking level may use up first."""
+        return spoken + THINKING_HEADROOM[self._thinking_level()]
+
+    def reply_tokens(self, long: bool = False) -> int:
+        return self.tokens(DETAIL_TOKENS if long else REPLY_TOKENS)
 
     async def generate(self, contents: list, config, *, output=None, grounded=False) -> Any:
         from google.genai import errors
@@ -243,10 +261,12 @@ class Brain:
             raise BrainUnavailable("Unvollständiger Werkzeugaufruf")
         if calls and finish == types.FinishReason.MAX_TOKENS:
             raise BrainUnavailable("Abgeschnittener Werkzeugaufruf")
-        if speak and not has_call and not muted:
+        cut_off = finish == types.FinishReason.MAX_TOKENS and bool(output.sentences)
+        if speak and not has_call and not muted and not cut_off:
+            # A fragment the length limit cut off is not spoken once whole sentences are out.
             output.put(pending.strip())
         return types.GenerateContentResponse(usage_metadata=usage, candidates=[types.Candidate(
-            grounding_metadata=grounding, content=types.Content(role="model", parts=parts)
+            grounding_metadata=grounding, finish_reason=finish, content=types.Content(role="model", parts=parts)
         )])
 
     # -------------------------------------------------------------- models
@@ -278,7 +298,7 @@ class Brain:
 
         response = await self.generate(
             [types.Content(role="user", parts=[types.Part.from_text(text="Antworte nur mit: bereit")])],
-            types.GenerateContentConfig(thinking_config=self._thinking(), max_output_tokens=50),
+            types.GenerateContentConfig(thinking_config=self._thinking(), max_output_tokens=self.tokens(50)),
         )
         return {"ok": True, "model": self.model, "reply": (response.text or "").strip()[:60], "ms": self.last_latency_ms}
 
@@ -394,7 +414,7 @@ class Brain:
             contents.append(candidate.content)
             calls = response.function_calls or []
             if not calls:
-                text = (response.text or "").strip().removeprefix(VOICE_PREFIX).strip()
+                text = _whole(response, (response.text or "").strip().removeprefix(VOICE_PREFIX).strip())
                 break
             if output and output.sentences:
                 # A round that committed to speech may not subsequently operate the house.
@@ -446,7 +466,8 @@ class Brain:
             elif turn.done:
                 text = turn.completed_reply()
             else:
-                text = "Mir fehlt eine verwertbare Antwort." if turn.lang == "de" else "I couldn't get a usable answer."
+                text = ("Verzeihung, darauf habe ich gerade keine Antwort." if turn.lang == "de"
+                        else "I'm sorry, I have no answer to that just now.")
         if turn.failed_devices and turn.done:
             text = turn.completed_reply()
             if turn.pending:
@@ -513,7 +534,7 @@ class Brain:
         config = types.GenerateContentConfig(
             system_instruction=self.house.settings.get("gemini.system_prompt"),
             thinking_config=self._thinking(),
-            max_output_tokens=120,
+            max_output_tokens=self.tokens(120),
         )
         response = await self.generate([types.Content(role="user", parts=[types.Part.from_text(text=prompt)])], config)
         return (response.text or "").strip().strip("„“\"")[:300]
@@ -530,7 +551,7 @@ class Brain:
             system_instruction=self.system_for(turn, False),
             response_mime_type="application/json",
             thinking_config=self._thinking(),
-            max_output_tokens=300,
+            max_output_tokens=self.tokens(300),
         )
         prompt = SUGGEST_ASK.format(done="; ".join(turn.done))
         try:
@@ -582,7 +603,19 @@ class Brain:
         response = (await self.generate(contents, config, output=output, grounded=True) if output
                     else await self.generate(contents, config))
         turn.search_sources = _source_titles(response)
-        return (response.text or "").strip() or ("Dazu finde ich nichts." if turn.lang == "de" else "I found nothing on that.")
+        return _whole(response, (response.text or "").strip()) or (
+            "Dazu finde ich leider nichts." if turn.lang == "de" else "I'm afraid I found nothing on that.")
+
+
+def _whole(response: Any, text: str) -> str:
+    """Drop a last sentence that the length limit cut off. A reply of one cut sentence stays as it is."""
+    from google.genai import types
+
+    candidate = (getattr(response, "candidates", None) or [None])[0]
+    if candidate is None or getattr(candidate, "finish_reason", None) != types.FinishReason.MAX_TOKENS:
+        return text
+    ready, _rest = split_sentences(text + " ")
+    return " ".join(ready) if ready else text
 
 
 def _spoken(calls: list, candidate: Any) -> str:

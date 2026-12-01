@@ -107,7 +107,7 @@ def test_explanations_get_more_sentences_quick_questions_stay_short(setup):
     first, search = client.models.calls
     assert first["contents"][-1].parts[0].text.startswith("[Ausführlich]")
     assert "fünf bis sechs" in search["config"].system_instruction
-    assert search["config"].max_output_tokens == 2048
+    assert search["config"].max_output_tokens == house.brain.reply_tokens(long=True) >= 2048
 
     client = FakeClient([call("web_search", query="Quantenphysik"), text("Kurz gesagt.")])
     house.brain._genai = lambda: client
@@ -208,7 +208,7 @@ def test_offline_light_uses_main_light(setup):
     assert reply in [fill(t, anrede="Sir") for t in DEFAULT["de"]["switch_ack"]]
     assert sent == [(dimmer.uuid, "on")]
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Wer hat gestern gewonnen?", "de", None))
-    assert "nicht erreichbar" in reply
+    assert "Licht und Rollos" in reply
 
 
 def test_quiet_local_light_is_still_confirmed_for_remote_listeners(setup):
@@ -443,10 +443,11 @@ def test_blinds_dimming_and_time_without_gemini(setup):
     house.settings.update({"house.default_anrede": ""})
     session = AreaSession(area.id)
     reply, _ = run(house.coordinator.handle_text(session, area, "Fahr die Rollos im Wohnzimmer runter", "de", None))
-    assert "im Wohnzimmer" in reply and any(fill(t).rstrip(".") in reply for t in DEFAULT["de"]["switch_ack"])
+    assert reply.endswith(" Im Wohnzimmer.") and any(reply.startswith(fill(t)) for t in DEFAULT["de"]["switch_ack"])
+    assert "(" not in reply, "a spoken receipt has no brackets"
     assert sent[-1][0] == shade.uuid
     reply, _ = run(house.coordinator.handle_text(session, area, "Dimm das Licht im Wohnzimmer auf 30 Prozent", "de", None))
-    assert "30 %" in reply and "Wohnzimmer" in reply
+    assert "30 Prozent" in reply and "Wohnzimmer" in reply
     assert sent[-1][0] == dimmer.uuid
     reply, _ = run(house.coordinator.handle_text(session, area, "Wie spät ist es?", "de", None))
     assert "Uhr" in reply

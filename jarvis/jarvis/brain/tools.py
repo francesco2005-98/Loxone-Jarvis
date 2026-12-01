@@ -63,12 +63,46 @@ class Turn:
     release_scene: bool = False
     search_sources: list[str] | None = None
 
+    # The same actions as in done, worded for the loudspeaker ("Deckenlicht auf 30 Prozent").
+    said: list[str] = field(default_factory=list)
+
     def completed_reply(self) -> str:
-        prefix = "Vom Miniserver angenommen: " if self.lang == "de" else "Accepted by the Miniserver: "
-        spoken = prefix + ", ".join(self.done) + "."
+        """What was done, when no better sentence exists (Gemini fell silent or a device refused)."""
+        en = self.lang == "en"
+        spoken = ("Done: " if en else "Erledigt: ") + ", ".join(self.said or self.done) + "."
         if self.failed_devices:
-            spoken += (" Ohne Bestätigung: " if self.lang == "de" else " Unconfirmed: ") + ", ".join(self.failed_devices) + "."
+            names = ", ".join(self.failed_devices)
+            if en:
+                spoken += f" No response from {names}."
+            else:
+                spoken += f" {names} {'reagieren' if len(self.failed_devices) > 1 else 'reagiert'} nicht."
         return spoken
+
+
+_SPOKEN = {
+    "de": {
+        "on": "an", "off": "aus", "dim": "auf {v} Prozent", "up": "fährt hoch", "down": "fährt runter", "stop": "angehalten",
+        "open": "öffnet", "close": "schließt", "position": "auf {v} Prozent", "slat": "Lamellen auf {v} Prozent",
+        "scene": "Stimmung {v}", "temperature": "auf {v} Grad", "press": "ausgelöst", "shade": "beschattet",
+    },
+    "en": {
+        "on": "on", "off": "off", "dim": "to {v} percent", "up": "going up", "down": "going down", "stop": "stopped",
+        "open": "opening", "close": "closing", "position": "to {v} percent", "slat": "slats to {v} percent",
+        "scene": "mood {v}", "temperature": "to {v} degrees", "press": "triggered", "shade": "shading",
+    },
+}
+
+
+def spoken_action(name: str, action: str, value: Any, lang: str) -> str:
+    """ "Deckenlicht auf 30 Prozent" instead of the log label "Deckenlicht: dim 30"."""
+    en = lang == "en"
+    phrase = _SPOKEN["en" if en else "de"].get(action)
+    if phrase is None or ("{v}" in phrase and value in (None, "")):
+        return name
+    shown = value
+    if isinstance(value, (int, float)) or re.fullmatch(r"-?\d+(?:\.\d+)?", str(value)):
+        shown = f"{float(value):g}" if en else f"{float(value):g}".replace(".", ",")
+    return f"{name} {phrase.format(v=shown)}"
 
 
 def _schema(properties: dict, required: list[str] | None = None) -> dict:
@@ -359,6 +393,7 @@ class ToolRunner:
         label = f"{entry.name}: {action}" + (f" {value}" if value not in (None, "") else "")
         if turn is not None:
             turn.done.append(label)
+            turn.said.append(spoken_action(entry.name, action, value, turn.lang))
         elapsed_ms = round((time.monotonic() - started) * 1000)
         house.events.log("action", label, f"{entry.room or entry.name} · Miniserver {elapsed_ms} ms")
         return {"device": entry.short_id, "ok": True, "feedback": "reported" if reported else "ack_only"}

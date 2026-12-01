@@ -8,7 +8,6 @@ weather and open questions, still goes to Gemini.
 
 from __future__ import annotations
 
-import random
 import re
 from functools import lru_cache
 from dataclasses import dataclass, replace
@@ -60,7 +59,7 @@ _GATE = r"(?:das |die |den )?(?P<device>garagentor|garage|tor|tore|einfahrt)"
 _COLOR_WORD = "|".join(list(_COLORS) + list(_WHITES))
 
 PATTERNS: list[tuple[str, re.Pattern]] = [
-    ("named_dim", re.compile(rf"^(?:dimm|dimme) {_DEVICE} auf {_VALUE}{_END}$")),
+    ("named_dim", re.compile(rf"^(?:dimm|dimme) {_DEVICE}(?: {_PREP} {_ROOM})? auf {_VALUE}{_END}$")),
     ("named_white", re.compile(rf"^(?:mach|mache|stell|stelle) {_DEVICE} (?:etwas |ein wenig )?(?P<tone>wärmer|kälter){_END}$")),
     ("read_device", re.compile(rf"^(?:welchen wert (?:hat|meldet)|was (?:meldet|zeigt)) {_DEVICE}{_END}$")),
     ("light", re.compile(rf"^{_VERB}(?P<all>alle |sämtliche )(?P<lightword>{_LIGHT})(?: {_PREP} {_ROOM})? (?:bitte )?{_STATE}{_END}$")),
@@ -102,7 +101,7 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("music", re.compile(rf"^(?:lautstärke|musik lautstärke) auf {_VALUE}$")),
     ("music", re.compile(rf"^(?:spiel |spiele )?(?:bitte )?(?:den |die )?(?:favoriten|favorit) (?P<fav>[a-zäöüß0-9][a-zäöüß0-9\- ]{{1,40}}?)(?: {_PREP} {_ROOM})?$")),
     ("music", re.compile(rf"^(?:spiel|spiele) (?:bitte )?(?:mal )?(?:etwas )?(?P<query>[a-zäöüß0-9][a-zäöüß0-9\- ]{{1,40}}?)(?: {_PREP} {_ROOM})?$")),
-    ("alarm", re.compile(r"^(?:mach |schalte |stell )?(?:bitte )?(?:den |die |das )?alarm (?P<state>scharf|unscharf|an|aus|ein)$")),
+    ("alarm", re.compile(r"^(?:mach |schalte |stell )?(?:bitte )?(?:den |die |das )?(?:alarm|alarmanlage) (?P<state>scharf|unscharf|an|aus|ein)(?: schalten| stellen)?$")),
     ("named", re.compile(rf"^{_VERB}{_DEVICE}(?: {_PREP} {_ROOM})?{_SPOT} (?:bitte )?{_STATE}{_END}$")),
     ("named", re.compile(rf"^{_VERB}{_PREP} {_ROOM} {_DEVICE}{_SPOT} {_STATE}{_END}$")),
     ("temp", re.compile(rf"^(?:wie warm|wie kalt|welche temperatur|wie viel grad|wieviel grad)(?: ist es| hat es| haben wir| herrscht)?(?: {_PREP} {_ROOM}| (?P<outside>draußen|draussen|außen|aussen|im freien))?{_END}$")),
@@ -173,6 +172,8 @@ _TAIL = {
     "setzen": ("stell", ""), "regeln": ("stell", ""), "aktivieren": ("aktiviere", ""), "starten": ("starte", ""),
     "kippen": ("kipp", ""), "anheben": ("fahr", "hoch"), "löschen": ("mach", "aus"),
 }
+_WHOLE_HOUSE = {"ganzen haus", "gesamten haus", "haus", "ganzen gebäude"}
+_REMARK = re.compile(r"^(?:es|ich|wir|du|ihr|hier|da|mir|uns) (?:ist|bin|sind|bist|seid|war|wird|wurde)\b")
 _STOP = {"das", "die", "den", "der", "dem", "im", "in", "am", "an", "beim", "bei", "über", "neben", "hinter", "mal", "bitte"}
 _WEAK = {"licht", "lichter", "beleuchtung", "lampe", "lampen", "leuchte"}
 _SYNONYMS = {"fernseher": "tv", "fernsehen": "tv", "fernseh": "tv", "glotze": "tv", "esstisch": "tisch", "couch": "sofa"}
@@ -234,14 +235,14 @@ def restricted_switch_reply(text: str) -> str | None:
             or re.search(rf"\b{_LIGHT_TARGET}\b", words)):
         return None
     if re.search(r"\boder\b", words):
-        return "Welches Gerät und welchen Zielzustand meinst du?"
+        return "Was davon soll es sein? Ich habe noch nichts geschaltet."
     if re.search(r"\b(?:später|morgen|erst um)\b", words):
-        return "Ich habe nichts geschaltet oder geplant. Bitte nenne einen ausdrücklichen Zeitauftrag."
+        return "Ich habe nichts geschaltet und nichts vorgemerkt. Für später brauche ich eine Erinnerung oder einen Timer."
     if re.search(r"\b(?:wenn|falls|sobald|sofern|nachdem|es sei denn)\b", words):
-        return "Ich habe nichts geschaltet. Für eine automatische Schaltung brauche ich eine ausdrücklich eingerichtete Regel."
+        return "Ich habe nichts geschaltet. Bedingungen kann ich nur über eine eingerichtete Regel im Haus erfüllen."
     if re.search(r"\b(?:außer|ausser|bis auf|ausgenommen|statt(?:dessen)?)\b", words):
-        return "Welche Geräte soll ich einzeln schalten? Bisher habe ich nichts geändert."
-    return "Verstanden. Ich ändere nichts."
+        return "Welche Geräte genau soll ich schalten? Bisher habe ich nichts geändert."
+    return "Verstanden. Ich lasse alles, wie es ist."
 
 
 def _loosen(sentence: str) -> str:
@@ -394,7 +395,7 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
                 return QuickCommand("white", None, None, "named", device=device, value=-300 if groups["tone"] == "wärmer" else 300)
             number = word_number(groups["value"])
             if number is not None and 0 <= number <= 100:
-                return QuickCommand("dim", None, None, "named", device=device, value=int(number))
+                return QuickCommand("dim", room, groups.get("prep") if room else None, "named", device=device, value=int(number))
             continue
         if kind == "temp":
             return QuickCommand("temp", room, groups.get("prep"), "temp", device="outside" if groups.get("outside") else None)
@@ -527,9 +528,15 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             device = re.sub(r"^(?:das|die|den|der) ", "", device)
             if re.search(r"\b(?:heizung|temperatur)\b", device):
                 continue
+            if groups["state"] in {"hell", "dunkel"} or _REMARK.match(device):
+                # "Es ist zu dunkel" is a remark for Gemini, not a device called "es ist zu".
+                continue
             return QuickCommand(action, room, groups.get("prep"), "named", device=device)
         scope = "house" if groups.get("everywhere") else ("all" if (groups.get("all") or "").strip() else None)
-        return QuickCommand("on" if groups["state"] in _ON else "off", room, groups.get("prep"), "light", scope=scope)
+        if room in _WHOLE_HOUSE:
+            # "Alle Lichter im ganzen Haus aus": the house, not a room of that name.
+            room, scope = None, "house"
+        return QuickCommand("on" if groups["state"] in _ON else "off", room, groups.get("prep") if room else None, "light", scope=scope)
     return None
 
 
@@ -848,17 +855,20 @@ def temperature_reply(house: "House", area: "Area", command: QuickCommand, lang:
 
 
 def _reading(name: str, text: str) -> str:
-    """One device, said as a sentence fragment rather than a fixed 'Name: Wert'."""
+    """One device as a spoken fragment: "Deckenlicht ist aus", "Rollo steht auf 40 Prozent", "Zähler: aktuell 2 kW"."""
     shown = (text or "unbekannt").strip()
     label = name.strip()
-    return random.choice((
-        f"{label} ist {shown}",
-        f"bei {label} steht {shown}",
-        f"{label} meldet {shown}",
-        f"am {label} lese ich {shown}",
-        f"für {label} gilt {shown}",
-        f"{label}: {shown}",
-    ))
+    spoken = re.sub(r" ?%", " Prozent", shown)
+    if _LEVEL.fullmatch(shown):
+        return f"{label} steht auf {spoken}"
+    if _PREDICATE.match(shown):
+        return f"{label} ist {spoken}"
+    # Counts, meter values and texts do not follow "ist".
+    return f"{label}: {spoken}"
+
+
+_PREDICATE = re.compile(r"(?:an|aus|zu|offen|ganz offen|ganz zu|unbekannt|\d+ ?% (?:offen|geschlossen))\b", re.I)
+_LEVEL = re.compile(r"\d+(?:[.,]\d+)? ?%")
 
 
 def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str, anrede: str | None, book: "PhraseBook") -> str | None:
@@ -941,21 +951,39 @@ INTENT = {
 }
 
 
+_CLIMATE_LABELS = {"automatik": "Automatik", "auto": "Automatik", "heizen": "Heizen", "kühlen": "Kühlen", "kuehlen": "Kühlen", "manuell": "Manuell"}
+_UNITS = {
+    "de": {"dim": "Prozent", "position": "Prozent", "slat": "Prozent", "temperature": "Grad", "white": "Kelvin"},
+    "en": {"dim": "percent", "position": "percent", "slat": "percent", "temperature": "degrees", "white": "kelvin"},
+}
+
+
+def _number(value, lang: str) -> str:
+    text = f"{float(value):g}"
+    return text if lang == "en" else text.replace(".", ",")
+
+
 def receipt(command, room, lang, anrede, book):
+    """The order is taken, the device has not reported yet: a butler's acknowledgement plus what was understood."""
     line = book.pick("switch_ack", lang, anrede=anrede)
     details = []
     if command.room or command.scope == "house":
         details.append(_anrede_and_place(command, room, lang))
-    if command.value is not None:
-        unit = {"dim": "%", "position": "%", "temperature": "°C", "white": "K"}.get(command.action, "")
-        details.append(f"{command.value:g} {unit}".strip() if isinstance(command.value, (float, int)) else str(command.value))
-    if command.scene:
+    key = "en" if lang == "en" else "de"
+    if command.kind == "climate" and command.action == "mode":
+        details.append(("to " if lang == "en" else "auf ") + _CLIMATE_LABELS.get(command.scene or "", command.scene or ""))
+    elif command.scene:
         details.append(command.scene)
+    elif isinstance(command.value, (float, int)) and command.action in _UNITS[key]:
+        target = "to" if lang == "en" else "auf"
+        details.append(f"{target} {_number(command.value, lang)} {_UNITS[key][command.action]}")
     return format_receipt(line, details)
 
 
 def format_receipt(line, details):
-    return line if not details else line.rstrip(".") + " (" + ", ".join(details) + ")."
+    """ "Sehr wohl, Sir." or "Sehr wohl, Sir. Im Wohnzimmer auf 30 Prozent." Spoken, so no brackets and no symbols."""
+    said = " ".join(d for d in details if d).strip()
+    return line if not said else f"{line} {said[:1].upper()}{said[1:]}."
 
 
 def reply(command: QuickCommand, room_label: str | None, lang: str, anrede: str | None, ok: bool, book: "PhraseBook") -> str:
@@ -967,9 +995,9 @@ def reply(command: QuickCommand, room_label: str | None, lang: str, anrede: str 
     if command.kind == "mood":
         wert = command.scene or ""
     elif command.kind == "climate" and command.action == "temperature":
-        wert = f"{float(command.value):g} Grad" if lang != "en" else f"{float(command.value):g} degrees"
+        wert = f"{_number(command.value, lang)} {_UNITS['en' if lang == 'en' else 'de']['temperature']}"
     elif command.kind == "climate":
-        wert = {"automatik": "Automatik", "auto": "Automatik", "heizen": "Heizen", "kühlen": "Kühlen", "kuehlen": "Kühlen", "manuell": "Manuell"}.get(command.scene or "", command.scene or "")
+        wert = _CLIMATE_LABELS.get(command.scene or "", command.scene or "")
     elif command.kind == "window" and command.action == "open":
         wert = "auf"
     elif command.kind == "window" and command.action == "close":

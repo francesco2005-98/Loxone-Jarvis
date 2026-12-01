@@ -776,7 +776,8 @@ class Coordinator:
                         pending.person_id != person_id):
             session.pending = None
         if session.pending is None and session.affair is None and confirm.classify(text) == confirm.Answer.YES:
-            return ("Es gibt keinen offenen Auftrag." if lang == "de" else "There is no pending request."), []
+            return ("Im Moment ist nichts offen, das ich bestätigen könnte." if lang == "de"
+                    else "There is nothing waiting for a yes at the moment."), []
         result = await self._route_text(session, area, text, lang, person_id, origin, followup, hold)
         if session.pending is not None:
             session.pending.area_id = area.id
@@ -785,7 +786,7 @@ class Coordinator:
                 session.pending = None
                 done = result[1]
                 prefix = (", ".join(done) + ". ") if done else ""
-                return prefix + ("Für diesen Auftrag muss ich deine Stimme zuordnen können." if lang == "de"
+                return prefix + ("Dafür muss ich die Stimme sicher erkennen. Das ist mir eben nicht gelungen." if lang == "de"
                                  else "I need to recognise your voice for this request."), done
             if session.pending.kind == "control":
                 try:
@@ -854,7 +855,8 @@ class Coordinator:
                     return reply, done
             elif answer == confirm.Answer.YES:
                 if person_id is None:
-                    return ("Die Stimme wurde nicht erkannt." if lang == "de" else "Voice not recognised."), []
+                    return ("Verzeihung, die Stimme habe ich nicht erkannt. Ich habe nichts ausgeführt." if lang == "de"
+                            else "I'm sorry, I did not recognise the voice. Nothing was done."), []
                 return await self._confirmed(pending, session, area, lang, person_id, origin)
             elif answer == confirm.Answer.NO:
                 return ("Abgebrochen." if lang == "de" else "Cancelled."), []
@@ -863,7 +865,7 @@ class Coordinator:
             # An intervening utterance consumes the pending decision.
         session.suggestion = None
         if _UNSPECIFIED_DEVICE.fullmatch(text.strip()):
-            return "Welches Gerät und welchen Raum meinst du?", []
+            return "Welches Gerät ist gemeint, und in welchem Raum?", []
         lesson = self.scene_names.lesson(text, area, person_id)
         if lesson:
             reply, session.pending = lesson
@@ -892,7 +894,7 @@ class Coordinator:
             if prior and prior.kind in {"light", "shade", "dim", "temp", "status"} and not prior.scope:
                 command = replace(prior, room=repeat[1], prep="im")
         if repeat and (not self.house.settings.get("brain.quick") or (request is None and command is None)):
-            return "Welches Gerät und welche Aktion meinst du?", []
+            return "Was soll dort geschehen? Nennen Sie mir bitte Gerät und Aktion.", []
         if command is None:
             command = quick.parse(command_text)
         if command is None or (command.room and not selected and not repeat and
@@ -916,7 +918,7 @@ class Coordinator:
                     return str(exc), []
         if request is not None:
             if repeat and len(request.actions) != 1:
-                return "Welches Gerät und welche Aktion meinst du?", []
+                return "Was soll dort geschehen? Nennen Sie mir bitte Gerät und Aktion.", []
             reply = await self._block_request(request, turn)
             if turn.done and len(request.actions) == 1 and not request.group:
                 entry, op, value, value2 = request.actions[0]
@@ -1274,16 +1276,16 @@ class Coordinator:
             return None
         local_rooms = {room.casefold() for room in area.rooms}
         if any(c.room is None for c in commands) and any(c.room and c.room.casefold() not in local_rooms for c in commands):
-            raise ActionError("In welchem Raum soll ich den jeweiligen Lichtkreis schalten?")
+            raise ActionError("In welchem Raum soll ich welches Licht schalten?")
         actions = []
         seen = {}
         for part, cmd in zip(parts, commands):
             # Project bindings and non-light controls retain their own handling.
             if block_voice.resolve(self.house.catalog, area, part) is not None:
-                raise ActionError("Bitte nenne diese Geräteaufträge einzeln.")
+                raise ActionError("Diese Aufträge nehme ich bitte einzeln entgegen.")
             entries, _ = quick.targets(self.house, area, cmd)
             if not entries or any(e.group != "light" or e.critical for e in entries):
-                raise ActionError("Welches Licht und welchen Raum meinst du? Ich habe noch nichts geschaltet.")
+                raise ActionError("Welches Licht ist gemeint, und in welchem Raum? Ich habe noch nichts geschaltet.")
             for entry in entries:
                 if entry.uuid in seen and seen[entry.uuid] != cmd.action:
                     raise ActionError("Soll dieses Licht an oder aus sein?")
@@ -1297,19 +1299,19 @@ class Coordinator:
     async def _block_request(self, request: block_voice.Request, turn: Turn) -> str:
         actions = request.actions
         if not actions:
-            return "Dafür finde ich keine passende freigegebene Geräteaktion."
+            return "Dafür finde ich kein passendes freigegebenes Gerät."
         if len(actions) > 1 and not request.group:
             places = ", ".join(dict.fromkeys(e.room or e.name for e, *_ in actions))
-            return f"Welches Gerät meinst du? Bitte nenne den Auftrag mit Raum oder Sprechweise ({places})."
+            return f"Welches Gerät ist gemeint? Zur Auswahl stehen: {places}."
         entry, op, value, _ = actions[0]
         if op == "read":
             value = self.house.catalog.describe_state(entry, self.house.miniserver.state)
             if not value:
                 return "Dafür liegt mir kein Messwert vor."
-            return self.house.miniserver.qualify_reading(f"{entry.name}: {value}.", turn.lang)
+            return self.house.miniserver.qualify_reading(quick._reading(entry.name, value) + ".", turn.lang)
         if any(e.critical for e, *_ in actions):
             names = ", ".join(e.name for e, *_ in actions)
-            question = f"Soll ich „{turn.text}“ für {names} ausführen?"
+            question = f"Zur Sicherheit: Soll ich „{turn.text.strip(' .!?')}“ für {names} ausführen?"
             turn.pending = Pending("control", question, actions, lang=turn.lang, person_id=turn.person_id)
             return question
         outcomes = []
@@ -1348,15 +1350,17 @@ class Coordinator:
             ):
                 return None
             if len(matches) != 1:
-                return "Nenne bitte den eindeutigen Gerätenamen." if turn.lang == "de" else "Please name one specific device."
+                return "Welches Gerät genau? Der Name passt auf mehrere oder auf keines." if turn.lang == "de" else "Please name one specific device."
             entry = matches[0]
             value = self.house.catalog.describe_state(entry, self.house.miniserver.state)
             if not value:
                 return "Dafür liegt mir kein Messwert vor." if turn.lang == "de" else "I have no reading for that."
-            return self.house.miniserver.qualify_reading(f"{entry.name}: {value}.", turn.lang)
+            return self.house.miniserver.qualify_reading(quick._reading(entry.name, value) + ".", turn.lang)
         if command.kind in ("temp", "status"):
             read = quick.temperature_reply if command.kind == "temp" else quick.status_reply
             reply = read(self.house, turn.area, command, turn.lang, anrede, book)
+            if not reply and command.kind == "temp" and command.device == "outside" and self.house.secrets.has("gemini.api_key"):
+                return None  # No outdoor sensor: Gemini can still look up the weather at the house.
             if not reply:
                 return "Dafür liegt mir kein Messwert vor." if turn.lang == "de" else "I have no reading for that."
             return self.house.miniserver.qualify_reading(reply, turn.lang)
@@ -1383,15 +1387,17 @@ class Coordinator:
         if not entries:
             if choices:
                 names = ", ".join(e.name for e in choices)
-                question = f"Welches Gerät meinst du: {names}?" if turn.lang == "de" else f"Which device: {names}?"
+                question = f"Welches Gerät ist gemeint: {names}?" if turn.lang == "de" else f"Which device: {names}?"
                 turn.pending = Pending("choose", question, state={"ids": [e.short_id for e in choices], "command": command},
                                        person_id=turn.person_id, lang=turn.lang)
                 return question
             if command.kind == "mood":
                 return None  # Free-form scenes can still be planned by Gemini.
-            place = f" ({command.room})" if command.room else ""
-            return (f"Ich finde dafür kein freigegebenes Gerät{place}." if turn.lang == "de"
-                    else f"I cannot find an enabled device for that{place}.")
+            place = command.room.title() if command.room else ""
+            if turn.lang != "de":
+                return f"I cannot find an enabled device for that{' in ' + place if place else ''}."
+            return (f"Unter {place} finde ich dafür kein freigegebenes Gerät." if place
+                    else "Dafür finde ich kein freigegebenes Gerät.")
         if command.kind == "named" and command.action == "white":
             color = self.house.miniserver.state(entries[0].uuid, "color")
             current = re.fullmatch(r"temp\(\s*([\d.]+)\s*,\s*([\d.]+)\s*\)", str(color))
@@ -1693,11 +1699,11 @@ def _remember_model(session: AreaSession, text: str) -> None:
 
 
 def _missed(lang: str) -> str:
-    return "I didn't catch that." if lang == "en" else "Das habe ich nicht verstanden."
+    return "I'm sorry, I didn't catch that." if lang == "en" else "Verzeihung, das habe ich nicht verstanden."
 
 
 def _failed(lang: str) -> str:
-    return "That didn't work." if lang == "en" else "Das hat nicht geklappt."
+    return "I'm sorry, that didn't work." if lang == "en" else "Verzeihung, das hat gerade nicht geklappt."
 
 
 def hold_line(lang: str, anrede: str | None) -> str:
@@ -1741,6 +1747,7 @@ def _group_result(entries, outcomes, lang):
     labels = [f"{e.name} ({e.room})" if e.room else e.name for e in entries]
     accepted = ", ".join(label for label, ok in zip(labels, outcomes) if ok)
     missing = ", ".join(label for label, ok in zip(labels, outcomes) if not ok)
+    several = sum(1 for ok in outcomes if not ok) > 1
     if lang == "en":
-        return (f"Accepted for {accepted}. " if accepted else "") + f"Unconfirmed for {missing}."
-    return (f"Auftrag angenommen für {accepted}. " if accepted else "") + f"Keine Bestätigung für {missing}."
+        return (f"That worked for {accepted}. " if accepted else "") + f"No response from {missing}."
+    return (f"Bei {accepted} hat es geklappt. " if accepted else "") + f"{missing} {'reagieren' if several else 'reagiert'} nicht."
