@@ -16,7 +16,8 @@ class DeviceFeedback:
         self.observed = set()
         server.on_states(self.changed)
 
-    def accepted(self, entry, action, value, sent_at, wire_command=None):
+    def accepted(self, entry, action, value, sent_at, wire_command=None, on_silent=None):
+        """on_silent(name) is called when a quick device neither reported anything nor is in the wanted state."""
         # Keep the latest order per device. Motion may take substantially longer than a switch.
         self.forget(entry.uuid)
         if entry.type in {"Switch", "Dimmer", "EIBDimmer"} and action in {"on", "off", "dim"}:
@@ -49,7 +50,8 @@ class DeviceFeedback:
         if not state_id or not self.server.connected:
             return
         deadline = asyncio.get_running_loop().call_later(timeout, self.expired, entry.uuid)
-        self.pending[entry.uuid] = (state_id, key, target, entry.name, sent_at, voice_trace.get(), action, deadline)
+        notify = on_silent if timeout <= 5 else None  # A blind may simply have been stopped by hand.
+        self.pending[entry.uuid] = (state_id, key, target, entry.name, sent_at, voice_trace.get(), action, notify, deadline)
         self.changed({state_id})
         return entry.uuid not in self.pending
 
@@ -65,10 +67,32 @@ class DeviceFeedback:
             if previous[5]:
                 previous[5].mark("feedback_timeout", uuid)
             self.events.log("feedback", previous[3], "Zielzustand im Zeitfenster nicht bestätigt")
+            state_id, key, target, name, _sent, _trace, action, notify, _deadline = previous
+            silent = uuid not in self.observed and self._reached(self.server.state(uuid, key), key, target, action) is False
             self.forget(uuid)
+            if silent and notify:
+                notify(name)
+
+    @staticmethod
+    def _reached(current, key, target, action):
+        """True or False once the state can be judged, None while it cannot."""
+        if key == "activeMoods":
+            try:
+                ids = json.loads(current) if isinstance(current, str) else current
+                if not isinstance(ids, list):
+                    return None
+                ids = {int(i) for i in ids}
+            except (TypeError, ValueError):
+                return None
+            if action == "off":
+                return not ids or ids == {target}
+            return target in ids if target is not None else bool(ids - {MOOD_OFF, 0})
+        if isinstance(current, (int, float)):
+            return current > 0 if target is None else math.isclose(current, target, abs_tol=0.01)
+        return None
 
     def changed(self, state_ids):
-        for uuid, (state_id, key, target, name, sent_at, trace, action, _) in tuple(self.pending.items()):
+        for uuid, (state_id, key, target, name, sent_at, trace, action, _notify, _) in tuple(self.pending.items()):
             if state_id not in state_ids:
                 continue
             current = self.server.state(uuid, key)
@@ -78,21 +102,7 @@ class DeviceFeedback:
                 self.observed.add(uuid)
                 if trace:
                     trace.mark("state_event", uuid, moment=self.server.received_at[state_id])
-            if key == "activeMoods":
-                try:
-                    ids = json.loads(current) if isinstance(current, str) else current
-                    if not isinstance(ids, list):
-                        continue
-                    ids = {int(i) for i in ids}
-                except (TypeError, ValueError):
-                    continue
-                reached = (not ids or ids == {target}) if action == "off" else (
-                    target in ids if target is not None else bool(ids - {MOOD_OFF, 0}))
-            elif isinstance(current, (int, float)):
-                reached = current > 0 if target is None else math.isclose(current, target, abs_tol=0.01)
-            else:
-                continue
-            if reached:
+            if self._reached(current, key, target, action):
                 if trace:
                     trace.mark("feedback", uuid)
                 detail = "Zielzustand vom Miniserver gemeldet"

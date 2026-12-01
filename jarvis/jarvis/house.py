@@ -82,6 +82,7 @@ class House:
         self.config_agent = ConfigAgent(self, self.brain)
         self.brain.runner.config_task = self.config_agent.run
         self._tasks: set[asyncio.Task] = set()
+        self._silent_devices: dict[str, list[str]] = {}
         self._favorites: dict[int, tuple[float, list[dict]]] = {}
         self.live_sessions: set = set()
         self.certs = Certificates(config.data_dir / "tls")
@@ -338,7 +339,28 @@ class House:
         return item["name"]
 
     # --------------------------------------------------------------- timers
+    def device_silent(self, area, name: str, lang: str) -> None:
+        """A light that was just switched by voice did not react. Said once per Bereich, not once per lamp."""
+        names = self._silent_devices.setdefault(area.id, [])
+        if not names:
+            asyncio.get_running_loop().call_later(0.6, self._say_silent, area, lang)
+        if name not in names:
+            names.append(name)
+
+    def _say_silent(self, area, lang: str) -> None:
+        names = self._silent_devices.pop(area.id, [])
+        if not names or not area.zone_uuid:
+            return
+        joined = names[0] if len(names) == 1 else ", ".join(names[:-1]) + (" and " if lang == "en" else " und ") + names[-1]
+        line = self.phrases.pick("no_response" if len(names) == 1 else "no_response_many", lang,
+                                 anrede=ANREDE_LABELS.get(self.settings.get("house.default_anrede")), wert=joined)
+        self.coordinator._note_said(area.id, line)
+        self.background(self.speech.say(line, lang, [area]), "silent-device")
+
     async def _timer_due(self, timer: dict) -> None:
+        if timer.get("kind") == "action":
+            await self.coordinator.run_scheduled(timer)
+            return
         lang = timer.get("lang") or "de"
         message = await self.due_message(timer)
         self.events.log("timer", message)

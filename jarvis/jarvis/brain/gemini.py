@@ -443,8 +443,10 @@ class Brain:
                 contents.append(types.Content(role="model", parts=[types.Part.from_text(text=text)]))
                 break
             if done_already and spoken and turn.pending is None:
+                # Gemini's own sentence fits the conversation. Only a claim the device has not confirmed is replaced.
+                unconfirmed = turn.awaiting_state and all(c.name == "control" for c in calls) and claims_state(spoken)
                 text = (self.house.phrases.pick("switch_ack", turn.lang, anrede=self.house.coordinator._anrede(turn))
-                        if turn.awaiting_state and all(c.name == "control" for c in calls) else spoken)
+                        if unconfirmed else spoken)
                 contents.append(types.Content(role="model", parts=[types.Part.from_text(text=text)]))
                 break
             if turn.final_text and len(calls) == 1 and calls[0].name == "web_search":
@@ -605,6 +607,19 @@ class Brain:
         turn.search_sources = _source_titles(response)
         return _whole(response, (response.text or "").strip()) or (
             "Dazu finde ich leider nichts." if turn.lang == "de" else "I'm afraid I found nothing on that.")
+
+
+_STATE_CLAIM = re.compile(
+    r"\b(?:ist|sind|steht|stehen|brennt|brennen|leuchtet|leuchten|läuft|laufen|bleibt|bleiben|wurde|wurden|habe|hab|haben|"
+    r"erledigt|geschehen|gemacht|fertig|is|are|was|were|done|has|have)\b|"
+    r"\b\w*(?:geschaltet|gedimmt|gestellt|gefahren|geschlossen|geöffnet|gestartet|gestoppt|aktiviert|eingestellt)\b",
+    re.IGNORECASE,
+)
+
+
+def claims_state(text: str) -> bool:
+    """ "Das Licht ist an", "Gedimmt auf 30 Prozent": says the house already is in the wanted state."""
+    return bool(_STATE_CLAIM.search(text or ""))
 
 
 def _whole(response: Any, text: str) -> str:

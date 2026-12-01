@@ -29,6 +29,16 @@ Optional lässt sich auf der KI-Seite „Nur bekannte Stimmen“ aktivieren. Daf
 
 „Merke dir: Feierabend bedeutet Szene Kino“ schlägt einen lokalen Namen für eine vorhandene, freigegebene Szene vor. Nach „Ja“ ist „Feierabend“ im betreffenden Bereich auch nach einem Neustart verfügbar. „Vergiss den Szenennamen Feierabend“ entfernt die Zuordnung. Freigaben werden bei der Ausführung erneut geprüft.
 
+### Anschlussätze, Vormerken und mehrere Aufträge
+
+Nach einer Schaltung beziehen sich „Mach es wieder aus“, „Wieder hoch“, „Noch etwas heller“, „Auf 40 Prozent“ oder „Noch ein Grad wärmer“ auf genau die Geräte, die der letzte Satz derselben Person geschaltet hat. Das gilt auch, wenn Gemini geschaltet hat.
+
+„Mach das Licht in fünf Minuten aus“ oder „Fahr die Rollos um 22 Uhr runter“ merkt Jarvis vor und führt es zur Zeit still aus. Nur ein Fehlschlag wird angesagt. Vorgemerkt wird für Licht, Dimmen, Farbe, Stimmungen, Rollos, Lamellen und Heizung, nie für Tor, Alarm oder Fenster. Vorgemerktes übersteht einen Neustart, zählt nicht als Timer und wird mit „Vergiss das Vorgemerkte“ gestrichen. Findet Jarvis dafür kein Gerät, schaltet er nichts sofort.
+
+„Licht an und Rollos runter“ läuft ohne Gemini, wenn jeder Teil für sich ein eindeutiger Sofortbefehl ist. Sonst entscheidet Gemini, und vorher wird nichts geschaltet. „Sind alle Lichter aus?“ und „Ist noch irgendwo Licht an?“ beantwortet Jarvis für das ganze Haus.
+
+Kennt der Sofortweg einen genannten Namen nicht („Alles aus“, „Mach die Kaffeemaschine an“), entscheidet Gemini mit Gesprächsverlauf und Geräteliste, statt abzusagen. Meldet ein per Sprache geschaltetes Licht fünf Sekunden lang nichts zurück und ist es nicht im gewünschten Zustand, sagt Jarvis im Bereich einmal „… hat nicht reagiert“.
+
 ### Lokale Sprachsteuerung für Projektbausteine
 
 Unter **Loxone → Bausteine** stehen Gerätename, Raum, Sprechweisen und die Aktionen des jeweiligen Typs. „Drücke Abwesenheit“ betätigt beispielsweise einen freigegebenen Taster. „Stelle die Wallbox auf 7,5 Kilowatt“ verwendet die vom Ladebaustein gemeldeten Grenzen. Mit „Wähle Abend bei Reihenfolge“ startet eine im Ablaufbaustein hinterlegte Sequenz. Für weitere Aktionen funktioniert auch „Baustein Reihenfolge Aktion anhalten“. „Status von Wallbox im Garten“ liest den letzten bekannten Zustand.

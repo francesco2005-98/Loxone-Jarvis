@@ -86,6 +86,9 @@ class AreaSession:
     last_command: str = ""
     last_block: RoomAction | None = None
     room_speaker: str | None = None
+    # Kennungen of the devices the last sentence switched, for "wieder aus" or "noch etwas heller".
+    last_targets: list = field(default_factory=list)
+    targets_speaker: str | None = None
 
     def woke(self) -> None:
         """Someone said "Jarvis": the conversation starts (again) now."""
@@ -227,6 +230,8 @@ class AreaSession:
         self.last_command = ""
         self.last_block = None
         self.room_speaker = None
+        self.last_targets = []
+        self.targets_speaker = None
         self.context_until = 0.0
         self.awaiting_command = False
         self.phase = Phase.IDLE

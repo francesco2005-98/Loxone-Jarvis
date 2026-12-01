@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from ..areas import Area
-from ..loxone.catalog import ActionError
+from ..loxone.catalog import ACTIONS, ActionError
 from ..brain import confirm, fallback, quick, when
 from ..brain import affair, block_voice
 from ..brain.gemini import BrainUnavailable, wants_detail
@@ -49,6 +49,9 @@ MIN_COMMAND_MS = 380
 SAID_MEMORY_S = 20.0
 _EARLY_READINGS = {"time", "date", "timer_left", "status", "temp"}
 # A whole sentence that only asks Jarvis to be quiet, usually right after interrupting him.
+_CANCEL_PLANNED = re.compile(
+    r"(?:vergiss|lösch\w*|streich\w*|brich|storniere?)\b.*\b(?:vorgemerkt\w*|geplant\w*|vormerkung\w*)\b.*|"
+    r"(?:das )?(?:vorgemerkte|geplante)\b.*\b(?:doch nicht|abbrechen|streichen|vergessen|löschen)")
 _UNSPECIFIED_DEVICE = re.compile(
     r"(?:jarvis[, ]+)?(?:mach|mache|schalte|schalt|stell|stelle) (?:bitte )?(?:das|es|das da|die|den)"
     r" (?:bitte )?(?:an|aus|ein|auf|zu|höher|niedriger)[.!?]?", re.I,
@@ -798,6 +801,17 @@ class Coordinator:
         return result
 
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
+        if session.pending is None and session.affair is None and self.house.settings.get("brain.quick"):
+            planned = self._schedule(area, text, lang, person_id, origin)
+            if planned is not None:
+                _remember(session, text, planned[0])
+                return planned
+        if _CANCEL_PLANNED.fullmatch(split_wake(text)[1].strip(" .!?").casefold() if split_wake(text)[0] else text.strip(" .!?").casefold()):
+            timers = self.house.timers
+            count = sum(timers.cancel(bereich_id=area.id, timer_id=t["id"]) for t in timers.list(area.id) if t["kind"] == "action")
+            if lang == "en":
+                return ("The planned actions are cancelled." if count else "Nothing is planned here."), []
+            return ("Das Vorgemerkte ist gestrichen." if count else "Hier ist nichts vorgemerkt."), []
         restriction = quick.restricted_switch_reply(text)
         if restriction:
             session.reset()
@@ -813,7 +827,8 @@ class Coordinator:
         previous_command, previous_block = session.last_command, session.last_block
         previous_room = session.last_room if session.room_speaker == person_id else None
         same_speaker = session.room_speaker == person_id
-        session.last_command, session.last_block, session.last_room = "", None, None
+        previous_targets = session.last_targets if session.targets_speaker == person_id else []
+        session.last_command, session.last_block, session.last_room, session.last_targets = "", None, None, []
         if session.affair is not None and session.pending is None:
             handled = await self._affair_turn(session, area, text, lang, person_id, origin, followup, hold)
             if handled is not None:
@@ -895,6 +910,13 @@ class Coordinator:
                 command = replace(prior, room=repeat[1], prep="im")
         if repeat and (not self.house.settings.get("brain.quick") or (request is None and command is None)):
             return "Was soll dort geschehen? Nennen Sie mir bitte Gerät und Aktion.", []
+        continued = False
+        if (command is None and selected is None and request is None and not repeat and previous_targets
+                and self.house.settings.get("brain.quick")):
+            found = self._followup(previous_targets, text)
+            if found is not None:
+                command, selected = found
+                continued = True
         if command is None:
             command = quick.parse(command_text)
         if command is None or (command.room and not selected and not repeat and
@@ -908,6 +930,7 @@ class Coordinator:
             area=area, lang=lang, text=text, person_id=person_id, origin=origin, followup=followup, detailed=wants_detail(text), hold=hold,
             conversation=self._conversation(session),
             hold_scene=session.affair.scene if session.affair and not session.affair.executed else "",
+            session=session,
         )
         if selected is None and not repeat and self.house.settings.get("brain.quick"):
             request = block_voice.resolve(self.house.catalog, area, resolved_text)
@@ -916,6 +939,11 @@ class Coordinator:
                     request = self._combined_lights(area, resolved_text)
                 except ActionError as exc:
                     return str(exc), []
+                if request is None:
+                    combined = await self._combined(turn, resolved_text)
+                    if combined is not None:
+                        _remember(session, text, combined)
+                        return combined, turn.done
         if request is not None:
             if repeat and len(request.actions) != 1:
                 return "Was soll dort geschehen? Nennen Sie mir bitte Gerät und Aktion.", []
@@ -933,7 +961,7 @@ class Coordinator:
             if turn.pending is None and command and (turn.done or command.kind in {"temp", "status"}):
                 session.room_speaker = person_id
                 session.last_room = command.room or (area.rooms[0] if len(area.rooms) == 1 else None)
-                session.last_command = previous_command if repeat else command_text
+                session.last_command = previous_command if repeat else "" if continued else command_text
             if turn.pending is not None:
                 session.pending = turn.pending
             _remember(session, text, instant)
@@ -1238,6 +1266,118 @@ class Coordinator:
             session.pending = turn.pending
         return reply, turn.done
 
+    def _followup(self, previous: list[str], text: str):
+        """ "Wieder aus", "noch etwas heller": the change applies to the devices the last sentence switched."""
+        catalog = self.house.catalog
+        entries = [e for key in previous if (e := catalog.get(key)) is not None and e.allowed and not e.critical]
+        command = quick.followup(text, {e.group for e in entries})
+        if command is None:
+            return None
+        if command.kind == "climate":
+            rooms = [e for e in entries if e.type == "IRoomControllerV2"]
+            current = self.house.miniserver.state(rooms[0].uuid, "tempTarget") if len(rooms) == 1 else None
+            if not isinstance(current, (int, float)):
+                return None
+            target = max(5.0, min(30.0, round((float(current) + command.value) * 2) / 2))
+            return quick.QuickCommand("temperature", None, None, "climate", value=target), rooms
+        group = "shading" if command.kind == "shade" else "light"
+        action = "dim" if command.action == "rel" else command.action
+        chosen = [e for e in entries if e.group == group and action in ACTIONS.get(e.type, ())]
+        if not chosen and action in {"on", "off"}:
+            return None
+        if not chosen:
+            return None
+        if command.action == "rel" and any(quick.brightness(self.house, e) is None for e in chosen):
+            return None
+        return command, chosen
+
+    def _schedule(self, area: Area, text: str, lang: str, person_id: str | None, origin: str):
+        """ "Mach das Licht in fünf Minuten aus": the plain command is kept and runs when the time has come."""
+        found = quick.split_delay(text)
+        if found is None:
+            return None
+        rest, seconds, clock = found
+        command = quick.parse(rest)
+        if command is None or command.kind not in quick.SCHEDULABLE or command.action == "rel":
+            return None
+        if command.room and not self.house.catalog.has_room(command.room) and self.house.areas.find(command.room, exact=True) is None:
+            return None
+        entries, _ = quick.targets(self.house, area, command)
+        if not entries:
+            # Never pass this on: without the time it would be switched at once.
+            return ("I cannot find an enabled device for that. Nothing is planned." if lang == "en"
+                    else "Dafür finde ich kein freigegebenes Gerät. Ich habe nichts vorgemerkt."), []
+        now = datetime.now(self.house.settings.tz)
+        if clock:
+            moment = when.parse_clock(clock, now)
+            if moment is None:
+                return None
+            due = moment.timestamp()
+            wert = f"at {when.human_clock(moment, lang)}" if lang == "en" else f"um {when.human_clock(moment, lang)}"
+        else:
+            due = time.time() + int(seconds or 0)
+            wert = f"in {when.human_duration(int(seconds or 0), lang)}"
+        label = rest[:1].upper() + rest[1:]
+        try:
+            self.house.timers.add(kind="action", due_at=due, label=label, text=rest, bereich_id=area.id, lang=lang, origin=origin)
+        except ValueError:
+            return None
+        turn = Turn(area=area, lang=lang, text=text, person_id=person_id)
+        self.house.events.log("timer", f"Vorgemerkt {wert}: {label}", area.name)
+        return self.house.phrases.pick("action_set", lang, anrede=self._anrede(turn), wert=wert), [f"Vorgemerkt {wert}: {label}"]
+
+    async def run_scheduled(self, timer: dict) -> None:
+        """A planned command is due. It runs quietly; only a failure is spoken."""
+        house = self.house
+        area = house.areas.get(timer.get("bereich_id"))
+        lang = timer.get("lang") or "de"
+        text = timer.get("text") or ""
+        if area is None:
+            house.events.log("timer", f"Vorgemerkter Auftrag entfällt: {text}", "Bereich gibt es nicht mehr")
+            return
+        turn = Turn(area=area, lang=lang, text=text, origin="scheduled")
+        command = quick.parse(text)
+        try:
+            if command is not None and command.kind in quick.SCHEDULABLE:
+                await self._quick(turn, command=command)
+        except Exception:  # noqa: BLE001
+            log.exception("scheduled command failed")
+        if turn.done and turn.pending is None:
+            house.events.log("timer", f"Vorgemerkt ausgeführt: {text}", ", ".join(turn.done))
+            return
+        house.events.log("timer", f"Vorgemerkter Auftrag fehlgeschlagen: {text}", area.name)
+        if area.zone_uuid:
+            line = house.phrases.pick("action_failed", lang, anrede=self._anrede(turn), wert=timer.get("label") or text)
+            self._note_said(area.id, line)
+            await house.speech.say(line, lang, [area])
+
+    async def _combined(self, turn: Turn, text: str) -> str | None:
+        """ "Licht an und Rollos runter": every part must be a plain command with a clear target, else Gemini decides."""
+        woke, rest = split_wake(text)
+        parts = re.split(r"\s+und(?: dann| auch| danach)?\s+", (rest if woke else text).strip(" .!?"), flags=re.I)
+        commands = [quick.parse(part) for part in parts]
+        if len(parts) < 2 or not all(c and c.kind in quick.SCHEDULABLE and c.action != "rel" for c in commands):
+            return None
+        catalog = self.house.catalog
+        planned = []
+        for part, command in zip(parts, commands):
+            if block_voice.resolve(catalog, turn.area, part) is not None:
+                return None
+            if command.room and not catalog.has_room(command.room) and self.house.areas.find(command.room, exact=True) is None:
+                return None
+            entries, _ = quick.targets(self.house, turn.area, command)
+            if not entries:
+                return None
+            planned.append((command, entries))
+        for command, entries in planned:
+            before = len(turn.done)
+            await self._quick(turn, command=command, selected=entries)
+            if len(turn.done) - before < len(entries):
+                turn.failed_devices.extend(e.name for e in entries)
+        if turn.failed_devices:
+            return turn.completed_reply() if turn.done else self.house.phrases.pick("failed", turn.lang, anrede=self._anrede(turn))
+        return self.house.phrases.pick("switch_ack" if turn.awaiting_state else "offer_done", turn.lang, anrede=self._anrede(turn))
+
     def _lights_with_exception(self, area, text):
         """Subtract one exactly named circuit only from an independently addressable group."""
         woke, rest = split_wake(text)
@@ -1375,6 +1515,9 @@ class Coordinator:
             entries, room = prepared[2:]
         elif selected is None:
             entries, room = quick.targets(self.house, turn.area, command, choices=choices)
+        elif isinstance(selected, list):
+            rooms = {entry.room for entry in selected}
+            entries, room = list(selected), (rooms.pop() if len(rooms) == 1 else None)
         else:
             entries, room = [selected], selected.room
         if not entries and command.kind == "named" and not selected:
@@ -1393,6 +1536,9 @@ class Coordinator:
                 return question
             if command.kind == "mood":
                 return None  # Free-form scenes can still be planned by Gemini.
+            if command.kind == "named" and self.house.secrets.has("gemini.api_key"):
+                # No device of that name. Gemini knows the conversation and the whole device list.
+                return None
             place = command.room.title() if command.room else ""
             if turn.lang != "de":
                 return f"I cannot find an enabled device for that{' in ' + place if place else ''}."
@@ -1517,11 +1663,12 @@ class Coordinator:
         timers = house.timers
         area_id = turn.area.id
         if command.kind == "timer_cancel":
-            count = timers.cancel(bereich_id=area_id)
+            # A planned switch ("Licht in fünf Minuten aus") is not a timer and stays.
+            count = sum(timers.cancel(bereich_id=area_id, timer_id=t["id"]) for t in timers.list(area_id) if t["kind"] != "action")
             return book.pick("timer_cancel" if count else "timer_none", lang, anrede=anrede)
         if command.kind == "timer_left":
             now = time.time()
-            running = timers.list(area_id)[:3]
+            running = [t for t in timers.list(area_id) if t["kind"] != "action"][:3]
             if not running:
                 return book.pick("timer_none", lang, anrede=anrede)
             parts = []

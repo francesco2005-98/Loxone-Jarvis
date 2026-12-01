@@ -257,6 +257,23 @@ DEFAULT: dict[str, dict[str, list[str]]] = {
             "Zur Sicherheit{, anrede}: Soll ich {wert}?",
             "Ich würde {wert}{, anrede}. Einverstanden?",
         ],
+        # The next four are always spoken from here; Gemini does not rewrite them.
+        "action_set": [
+            "Sehr wohl{, anrede}, {wert}.",
+            "Wird gemacht{, anrede}, {wert}.",
+            "Notiert{, anrede}, {wert} erledige ich das.",
+            "Gern{, anrede}, {wert} kümmere ich mich darum.",
+        ],
+        "action_failed": [
+            "Verzeihung{, anrede}, das Vorgemerkte ließ sich nicht ausführen: {wert}.",
+        ],
+        "no_response": [
+            "Verzeihung{, anrede}, {wert} hat nicht reagiert.",
+            "{wert} hat leider nicht reagiert{, anrede}.",
+        ],
+        "no_response_many": [
+            "Verzeihung{, anrede}, {wert} haben nicht reagiert.",
+        ],
     },
     "en": {
         "switch_ack": [
@@ -312,6 +329,10 @@ DEFAULT: dict[str, dict[str, list[str]]] = {
         "color": ["The light {raum} turns {wert}{, anrede}.", "Very good{, anrede}. {wert} {raum}."],
         "music": ["Very good{, anrede}. {wert}.", "Certainly{, anrede}. {wert}."],
         "confirm_ask": ["Shall I {wert}{, anrede}?", "May I {wert}{, anrede}?"],
+        "action_set": ["Very good{, anrede}, {wert}.", "Noted{, anrede}, {wert}."],
+        "action_failed": ["My apologies{, anrede}, the planned action could not be carried out: {wert}."],
+        "no_response": ["My apologies{, anrede}, {wert} did not respond."],
+        "no_response_many": ["My apologies{, anrede}, {wert} did not respond."],
     },
 }
 

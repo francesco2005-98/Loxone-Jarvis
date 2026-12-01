@@ -62,6 +62,8 @@ class Turn:
     hold_scene: str = ""
     release_scene: bool = False
     search_sources: list[str] | None = None
+    # The conversation this turn belongs to; switched devices are noted there for "wieder aus".
+    session: Any = None
 
     # The same actions as in done, worded for the loudspeaker ("Deckenlicht auf 30 Prozent").
     said: list[str] = field(default_factory=list)
@@ -248,7 +250,11 @@ OFFER_PROPERTY = {
 QUICK_TOOLS = ("control", "music", "announce", "timer", "remember", "rename")
 REPLY_PROPERTY = {
     "type": "string",
-    "description": "Kurze gesprochene Bestätigung für den Erfolgsfall, ein Satz im Jarvis-Stil, ohne Kennungen.",
+    "description": (
+        "Kurze gesprochene Bestätigung für den Erfolgsfall, ein Satz im Jarvis-Stil, ohne Kennungen. "
+        "Formuliere sie als Ausführung („Ich dimme auf 30 Prozent“, „Die Rollos fahren runter“, „Gern, etwas gemütlicher“), "
+        "nicht als bereits erreichten Zustand („ist an“, „erledigt“): das Gerät hat dann noch nichts gemeldet."
+    ),
 }
 for _declaration in DECLARATIONS:
     if _declaration["name"] in QUICK_TOOLS:
@@ -387,7 +393,13 @@ class ToolRunner:
                 return {"device": entry.short_id, "error": f"Miniserver meldet Code {reply.code}"}
         trace = active_switch.get()
         sent_at = trace.last_write if trace and trace.last_write and trace.last_write >= started else started
-        reported = house.feedback.accepted(entry, action, value, sent_at, commands[-1][1])
+        silent = None
+        if turn is not None and turn.origin != "live":
+            silent = lambda name, area=turn.area, lang=turn.lang: house.device_silent(area, name, lang)  # noqa: E731
+        reported = house.feedback.accepted(entry, action, value, sent_at, commands[-1][1], on_silent=silent)
+        if turn is not None and turn.session is not None and entry.short_id not in turn.session.last_targets:
+            turn.session.last_targets.append(entry.short_id)
+            turn.session.targets_speaker = turn.person_id
         if turn is not None and not reported:
             turn.awaiting_state = True
         label = f"{entry.name}: {action}" + (f" {value}" if value not in (None, "") else "")

@@ -60,7 +60,7 @@ _COLOR_WORD = "|".join(list(_COLORS) + list(_WHITES))
 
 PATTERNS: list[tuple[str, re.Pattern]] = [
     ("named_dim", re.compile(rf"^(?:dimm|dimme) {_DEVICE}(?: {_PREP} {_ROOM})? auf {_VALUE}{_END}$")),
-    ("named_white", re.compile(rf"^(?:mach|mache|stell|stelle) {_DEVICE} (?:etwas |ein wenig )?(?P<tone>wärmer|kälter){_END}$")),
+    ("named_white", re.compile(rf"^(?:mach|mache|stell|stelle) {_DEVICE} (?:etwas |ein wenig |ein bisschen |noch )?(?P<tone>wärmer|kälter){_END}$")),
     ("read_device", re.compile(rf"^(?:welchen wert (?:hat|meldet)|was (?:meldet|zeigt)) {_DEVICE}{_END}$")),
     ("light", re.compile(rf"^{_VERB}(?P<all>alle |sämtliche )(?P<lightword>{_LIGHT})(?: {_PREP} {_ROOM})? (?:bitte )?{_STATE}{_END}$")),
     ("light", re.compile(rf"^{_VERB}(?P<lightword>{_LIGHT}) (?P<everywhere>überall|im ganzen haus) (?:bitte )?{_STATE}{_END}$")),
@@ -83,6 +83,8 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("shade", re.compile(rf"^{_MOVE}{_PREP} {_ROOM} {_SHADE} {_SHADE_STATE}{_END}$")),
     ("light", re.compile(r"^(?:please )?turn (?P<state>on|off) (?:the )?lights?(?: in (?:the )?(?P<room>[a-z][a-z\- ]{1,40}?))?(?: please)?$")),
     ("light", re.compile(r"^(?:please )?turn (?:the )?lights?(?: in (?:the )?(?P<room>[a-z][a-z\- ]{1,40}?))? (?P<state>on|off)(?: please)?$")),
+    ("status_all", re.compile(r"^(?:ist|sind|brennt|brennen|leuchtet|leuchten) (?:denn |gerade )?(?:noch )?(?:irgendwo |überall |alle |sämtliche )(?:noch )?(?:das |die )?(?:licht|lichter|lampen)(?: (?:im ganzen haus|im haus))?(?: noch)?(?: (?:an|aus|ein))?$")),
+    ("status_all", re.compile(r"^(?:ist|sind|brennt|brennen) (?:noch )?(?:das |die )?(?:licht|lichter|lampen) (?:noch )?(?:irgendwo|überall|im ganzen haus|im haus)(?: noch)?(?: (?:an|aus|ein))?$")),
     ("status", re.compile(rf"^(?:ist|sind|brennt|leuchtet|läuft) {_LIGHT}(?: {_PREP} {_ROOM})?(?: (?:gerade )?(?P<state>an|aus|ein|eingeschaltet|ausgeschaltet|hell|dunkel))?$")),
     ("status", re.compile(rf"^(?:ist die |läuft die |ist |haben wir die |haben wir )heizung(?: {_PREP} (?P<room>[a-zäöüß0-9\-]+))?(?: (?:gerade )?(?P<state>an|aus|ein|eingeschaltet|ausgeschaltet))?$")),
     ("status", re.compile(rf"^(?:ist es|haben wir das licht) (?:gerade )?(?P<state>hell|dunkel|an|aus)(?: {_PREP} {_ROOM})?$")),
@@ -173,7 +175,10 @@ _TAIL = {
     "kippen": ("kipp", ""), "anheben": ("fahr", "hoch"), "löschen": ("mach", "aus"),
 }
 _WHOLE_HOUSE = {"ganzen haus", "gesamten haus", "haus", "ganzen gebäude"}
-_REMARK = re.compile(r"^(?:es|ich|wir|du|ihr|hier|da|mir|uns) (?:ist|bin|sind|bist|seid|war|wird|wurde)\b")
+_REMARK = re.compile(
+    r"^(?:(?:es|ich|wir|du|ihr|hier|da|mir|uns) (?:ist|bin|sind|bist|seid|war|wird|wurde)\b"
+    # A question is never the name of a device to switch.
+    r"|(?:ist|sind|war|waren|hat|haben|gibt|brennt|brennen|leuchtet|läuft|wer|was|wie|wo|warum|wieso|weshalb|welche[rsn]?)\b)")
 _STOP = {"das", "die", "den", "der", "dem", "im", "in", "am", "an", "beim", "bei", "über", "neben", "hinter", "mal", "bitte"}
 _WEAK = {"licht", "lichter", "beleuchtung", "lampe", "lampen", "leuchte"}
 _SYNONYMS = {"fernseher": "tv", "fernsehen": "tv", "fernseh": "tv", "glotze": "tv", "esstisch": "tisch", "couch": "sofa"}
@@ -375,6 +380,8 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             continue
         groups = match.groupdict()
         room = (groups.get("room") or "").strip() or None
+        if kind == "status_all":
+            return QuickCommand("read", None, None, "status", device="light", scope="house")
         if kind in ("time", "date", "timer_left", "timer_cancel"):
             return QuickCommand(kind, None, None, kind)
         if kind in ("timer", "reminder"):
@@ -538,6 +545,81 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             room, scope = None, "house"
         return QuickCommand("on" if groups["state"] in _ON else "off", room, groups.get("prep") if room else None, "light", scope=scope)
     return None
+
+
+_FOLLOW_FILL = re.compile(r"\b(?:bitte|mal|doch|jetzt|dann|gleich|lieber)\b")
+_PRONOUN = r"(?:(?P<pro>es|das|sie|ihn|die|den) )?"
+_AGAIN = r"(?:(?P<again>wieder|nochmal|noch mal) )?"
+_FOLLOW_SWITCH = re.compile(rf"^(?:(?:mach|mache|schalte|schalt) )?{_PRONOUN}{_AGAIN}(?P<state>an|aus|ein)(?:schalten|machen)?$")
+_FOLLOW_MOVE = re.compile(rf"^(?:(?:mach|mache|fahr|fahre) )?{_PRONOUN}{_AGAIN}(?P<state>hoch|rauf|auf|runter|zu|stopp|anhalten)(?:fahren|machen)?$")
+_FOLLOW_REL = re.compile(r"^(?:(?:mach|mache|dimm|dimme) )?(?:(?:es|das|sie) )?(?:noch )?(?P<degree>deutlich |viel |etwas |ein bisschen |ein wenig |ein stück )?(?P<rel>heller|dunkler)$")
+_FOLLOW_LEVEL = re.compile(r"^(?:(?:mach|mache|stell|stelle|dimm|dimme|fahr|fahre) )?(?:(?:es|das|sie|ihn) )?auf (?P<value>\d{1,3}|[a-zäöüß]+) ?(?:prozent|%)?$")
+_FOLLOW_TEMP = re.compile(r"^(?:(?:mach|mache|stell|stelle|dreh|drehe) )?(?:(?:es|sie|das) )?(?:noch )?(?P<amount>ein grad |zwei grad |drei grad |etwas |ein bisschen |ein wenig )?(?P<dir>wärmer|kälter|kühler)$")
+
+
+def followup(text: str, groups: set[str]) -> QuickCommand | None:
+    """A sentence that only names the change ("wieder aus", "noch etwas heller", "auf 40 Prozent").
+
+    groups are the device groups of the last action; the caller applies the command to exactly those devices.
+    A climate command carries the change in degrees as value and the action "warmer".
+    """
+    if re.search(r"\b(?:nicht|nie|kein\w*|außer|ausser|oder)\b", text, re.I):
+        return None
+    words = _WAKE.sub("", _norm(text)).strip()
+    words = re.sub(r"^(?:und|aber|ach|okay|ok) ", "", words)
+    words = re.sub(r"\s+", " ", _FOLLOW_FILL.sub(" ", words)).strip()
+    match = _FOLLOW_SWITCH.match(words)
+    if match and "light" in groups and (match["pro"] or match["again"]):
+        return QuickCommand("on" if match["state"] in _ON else "off", None, None, "light")
+    match = _FOLLOW_MOVE.match(words)
+    if match and "shading" in groups and "light" not in groups and (match["pro"] or match["again"]):
+        state = match["state"]
+        return QuickCommand("stop" if state in {"stopp", "anhalten"} else "up" if state in _UP else "down", None, None, "shade")
+    match = _FOLLOW_REL.match(words)
+    if match and "light" in groups:
+        delta = 25 if (match["degree"] or "").strip() in {"deutlich", "viel"} else 12
+        return QuickCommand("rel", None, None, "dim", -delta if match["rel"] == "dunkler" else delta)
+    match = _FOLLOW_LEVEL.match(words)
+    if match and len(groups & {"light", "shading"}) == 1:
+        number = word_number(match["value"])
+        if number is None or number != int(number) or not 0 <= number <= 100:
+            return None
+        if "light" in groups:
+            return QuickCommand("dim", None, None, "dim", int(number))
+        return QuickCommand("position", None, None, "shade", int(number))
+    match = _FOLLOW_TEMP.match(words)
+    if match and "climate" in groups and "light" not in groups:
+        amount = {"ein grad": 1.0, "zwei grad": 2.0, "drei grad": 3.0}.get((match["amount"] or "").strip(), 0.5 if match["amount"] else 1.0)
+        return QuickCommand("warmer", None, None, "climate", value=amount if match["dir"] == "wärmer" else -amount)
+    return None
+
+
+_DELAY_IN = re.compile(r"\b(?:erst )?in ((?:[\wäöüß.]+ ){0,3}?(?:sekunden?|minuten?|stunden?|viertelstunde|dreiviertelstunde))\b")
+_DELAY_AT = re.compile(
+    r"\b(?:erst )?um ((?:halb|viertel (?:nach|vor)) [a-zäöüß]+|\d{1,2}(?:[:.]\d{2})?(?: uhr(?: \d{1,2})?)?|[a-zäöüß]+ uhr(?: (?:fünf|zehn|fünfzehn|zwanzig|dreißig|vierzig|fünfundvierzig|fünfzig))?)(?= |$)")
+SCHEDULABLE = {"light", "dim", "shade", "kind", "named", "mood", "climate", "slat", "color", "white"}
+
+
+def split_delay(text: str) -> tuple[str, int | None, str | None] | None:
+    """ "Mach das Licht in fünf Minuten aus" -> ("mach das licht aus", 300, None). Timers and reminders are not meant."""
+    spoken = _WAKE.sub("", _norm(text)).strip()
+    if re.search(r"\b(?:timer|wecker|erinner\w*|countdown|eieruhr)\b", spoken):
+        return None
+    match = _DELAY_IN.search(spoken)
+    seconds = clock = None
+    if match:
+        seconds = parse_duration(match.group(1))
+        if not seconds:
+            return None
+    else:
+        match = _DELAY_AT.search(spoken)
+        if not match:
+            return None
+        clock = match.group(1)
+    rest = re.sub(r"\s+", " ", spoken[:match.start()] + " " + spoken[match.end():]).strip()
+    if not rest or _RESTRICTION.search(rest):
+        return None
+    return rest, seconds, clock
 
 
 def _room_key(name: str) -> str:
@@ -871,6 +953,12 @@ _PREDICATE = re.compile(r"(?:an|aus|zu|offen|ganz offen|ganz zu|unbekannt|\d+ ?%
 _LEVEL = re.compile(r"\d+(?:[.,]\d+)? ?%")
 
 
+def _room_phrase(room: str | None, lang: str) -> str:
+    if not room:
+        return ""
+    return f"in the {room}" if lang == "en" else f"im {room}"
+
+
 def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str, anrede: str | None, book: "PhraseBook") -> str | None:
     """A reading from the Miniserver. None when the house has no such device."""
     catalog = house.catalog
@@ -907,6 +995,21 @@ def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str,
         if not chosen:
             return None
         wert = ", ".join(_reading(e.name, catalog.describe_state(e, state)) for e in chosen)
+    elif topic == "light" and command.scope == "house":
+        lights = [e for e in catalog.entries(only_allowed=True) if e.group == "light" and "off" in ACTIONS.get(e.type, ())]
+        read = {e.uuid: catalog.describe_state(e, state) for e in lights}
+        # A light controller speaks for its circuits. Where it reports nothing, the circuits speak for themselves.
+        known = [(e, read[e.uuid]) for e in lights if read[e.uuid] and not (e.parent and read.get(e.parent))]
+        if not known:
+            return None
+        lit = [f"{e.name} {_room_phrase(e.room, lang)}".strip() for e, text in known if text.casefold() != "aus"]
+        if not lit:
+            wert = "all lights are off" if lang == "en" else "alle Lichter sind aus"
+        else:
+            more = len(lit) - 4
+            names = ", ".join(lit[:4]) + ((f" and {more} more" if lang == "en" else f" und {more} weitere") if more > 0 else "")
+            wert = (f"still on: {names}" if lang == "en" else f"an {'ist' if len(lit) == 1 else 'sind'} noch: {names}")
+        return book.pick("state", lang, anrede=anrede, wert=wert, raum="")
     else:
         probe = QuickCommand("up" if topic == "shade" else "on", command.room, command.prep, "shade" if topic == "shade" else "light")
         found, _ = targets(house, area, probe)
