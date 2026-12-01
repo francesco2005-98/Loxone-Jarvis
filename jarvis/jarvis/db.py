@@ -114,6 +114,11 @@ SCHEMA = [
        CREATE INDEX voice_traces_time ON voice_traces(ts);""",
     # sentences of the household that stand for a few plain commands
     """CREATE TABLE routines(area TEXT NOT NULL, name TEXT NOT NULL, commands TEXT NOT NULL, PRIMARY KEY(area, name));""",
+    # one short line per spoken sentence with where the time went; bounded in voicelog.py
+    """CREATE TABLE voice_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, kind TEXT NOT NULL,
+                              total_ms INTEGER NOT NULL, data TEXT NOT NULL);
+       CREATE INDEX voice_log_time ON voice_log(ts);
+       CREATE INDEX voice_log_kind ON voice_log(kind, id);""",
 ]
 
 

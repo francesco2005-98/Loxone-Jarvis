@@ -650,6 +650,19 @@ def build_router(house: House) -> APIRouter:
         page = sorted(items.values(), key=lambda t: t["time"], reverse=True)[:limit]
         return {"retention_days": days, "traces": page, "before": page[-1]["time"] if len(page) == limit else None}
 
+    @router.get("/logs", dependencies=auth)
+    async def voice_logs(limit: int = 300, kind: str | None = None) -> dict:
+        entries = await asyncio.to_thread(house.voicelog.list, limit, kind)
+        summary = await asyncio.to_thread(house.voicelog.summary)
+        summary["retention_days"] = house.settings.get("log.retention_days")
+        return {"entries": entries, "summary": summary}
+
+    @router.delete("/logs", dependencies=auth)
+    async def clear_voice_logs() -> dict:
+        removed = await asyncio.to_thread(house.voicelog.clear)
+        house.events.log("security", "Sprachlog geleert", f"{removed} Einträge")
+        return {"removed": removed}
+
     @router.get("/loxone/controls", dependencies=auth)
     async def controls() -> dict:
         state = house.miniserver.state

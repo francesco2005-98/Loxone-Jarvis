@@ -34,6 +34,7 @@ from .tls import Certificates
 from .brain.phrases import PhraseBook, fill
 from .brain.quick import format_receipt
 from .usage import Usage
+from .voicelog import VoiceLog
 from .voice.coordinator import Coordinator
 from .voice.sample import DiagnosticSample
 from .voice.mics import MicManager
@@ -56,6 +57,7 @@ class House:
         self.secrets = SecretStore(self.db, config.secret_key, config.data_dir)
         self.settings = Settings(self.db)
         self.events = EventBus(self.db)
+        self.voicelog = VoiceLog(self.db, self.events)
         self.auth = Auth(self.db)
         self.usage = Usage(self.db, self.settings)
         self.areas = Areas(self.db)

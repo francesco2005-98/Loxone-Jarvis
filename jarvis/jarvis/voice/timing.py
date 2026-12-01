@@ -71,6 +71,8 @@ class VoiceTrace:
 
 
 voice_trace: ContextVar[VoiceTrace | None] = ContextVar("voice_trace", default=None)
+# What one sentence cost at Gemini, collected for the Logs page. None outside a voice turn.
+turn_stats: ContextVar[dict | None] = ContextVar("turn_stats", default=None)
 
 
 def mark(stage, detail=""):

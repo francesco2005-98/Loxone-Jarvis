@@ -27,7 +27,8 @@ from .arbitration import ARBITRATION_WINDOW, AreaSession, Offer, Phase, rms
 from .speaker import identify, profile_from
 from .correct import correct
 from .sentence_output import SentenceOutput, current_output
-from .timing import VoiceTrace, mark, voice_trace, active_switch, measure_switch, output_started
+from .timing import VoiceTrace, mark, voice_trace, active_switch, measure_switch, output_started, turn_stats
+from .. import voicelog
 from .vad import Endpointer, VadConfig, high_pass
 from .wake import WAKE, has_words, split_wake
 
@@ -487,6 +488,8 @@ class Coordinator:
         self._phase(run.area_id)
         started = time.monotonic()
         output = None
+        stats: dict = {}
+        stats_token = turn_stats.set(stats)
         try:
             found: dict[str, str | None] = {}
 
@@ -507,6 +510,7 @@ class Coordinator:
             mark("transcript", "usable" if transcript.usable else "empty")
             transcribed = time.monotonic()
             stt_ms = int((transcribed - started) * 1000)
+            run.heard, run.stt_ms = transcript.text if transcript.usable else "", stt_ms
             if self.runs.get(run.mic.id) is run:
                 self.runs.pop(run.mic.id, None)
             if not self._fresh(run.area_id, run.gen):
@@ -574,8 +578,9 @@ class Coordinator:
                     heard = await house.speech.say(sentence, transcript.lang, [area])
                 finally:
                     output_started.reset(token)
-                if "began" in sample:
-                    metrics.setdefault("began", sample["began"])
+                if "began" in sample and "began" not in metrics:
+                    metrics["began"] = sample["began"]
+                    metrics["voice"] = dict(house.speech.last_timing)
                 return heard
 
             async with SentenceOutput(play_sentence, lambda: self._fresh(area.id, run.gen),
@@ -616,6 +621,18 @@ class Coordinator:
             }
             house.events.publish({"type": "utterance", "utterance": self.last})
             house.events.log("voice", f"„{spoken}“", reply[:200])
+
+            def log_turn() -> None:
+                began = metrics.get("began")
+                house.voicelog.add(voicelog.build(
+                    source="Mikrofon", area=area.name, text=spoken, reply=reply, actions=done,
+                    pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms,
+                    to_audio_ms=(began - transcribed) * 1000 if began else None,
+                    answer_ms=(resolved - transcribed) * 1000, voice=metrics.get("voice"), stats=stats, switching=switching,
+                ))
+
+            if not reply:
+                log_turn()
             if reply:
                 if not self._fresh(run.area_id, run.gen):
                     return
@@ -626,6 +643,7 @@ class Coordinator:
                     house.speech.last_timing = {}
                     heard = await play_sentence(reply)
                 mark("playback_result", "reported" if heard else "unconfirmed")
+                log_turn()
                 if "began" in metrics:
                     utterance["timing"]["transcript_to_audio_ms"] = (metrics["began"] - transcribed) * 1000
                 if self._fresh(run.area_id, run.gen):
@@ -675,6 +693,7 @@ class Coordinator:
                 session.reset()
                 self._phase(run.area_id)
         finally:
+            turn_stats.reset(stats_token)
             if output is not None and self._streams.get(run.area_id) is output:
                 self._streams.pop(run.area_id)
             if self.runs.get(run.mic.id) is run:
@@ -697,6 +716,9 @@ class Coordinator:
         }
         house.events.publish({"type": "utterance", "utterance": self.last})
         house.events.log("voice", f"„{spoken or '—'}“", reply)
+        house.voicelog.add(voicelog.dropped(
+            source="Mikrofon", area=area.name, reason="Nicht verstanden, Jarvis hat nachgefragt", text=spoken,
+            pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms))
         session.start_speaking()
         self._note_said(area.id, reply)
         await house.speech.say(reply, lang, [area])
@@ -739,6 +761,9 @@ class Coordinator:
         mark("rejected", reason)
         session = self.session(area.id)
         self.house.events.log("voice", reason, "")
+        self.house.voicelog.add(voicelog.dropped(
+            source="Mikrofon", area=area.name, reason=reason, text=getattr(run, "heard", ""),
+            pause_ms=run.endpointer.silence_ms, stt_ms=getattr(run, "stt_ms", 0)))
         remaining = session.followup_until - time.monotonic()
         if run.kind == "followup" and session.followup_mic and remaining > 0.4:
             session.phase = Phase.FOLLOWUP

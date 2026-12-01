@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from ..voice.sentence_output import current_output, split_sentences
+from ..voice.timing import turn_stats
 from ..location import sun_times
 from ..settings import ANREDE_LABELS
 from ..loxone.catalog import ACTIONS
@@ -191,6 +192,7 @@ class Brain:
 
         client = self._genai()
         started = time.monotonic()
+        stats = turn_stats.get()
         try:
             if output is None:
                 response = await client.aio.models.generate_content(model=self.model, contents=contents, config=config)
@@ -198,15 +200,19 @@ class Brain:
                 response = await output.receive(self._receive_stream(client, contents, config, output, grounded))
         except errors.APIError as exc:
             self.last_error = f"{exc.code}: {exc.message}"[:200]
+            self._note_call(stats, started, self.last_error)
             raise BrainUnavailable(self.last_error, exc.code) from exc
         except (asyncio.TimeoutError, OSError) as exc:
             self.last_error = f"{type(exc).__name__}: {exc}"[:200]
+            self._note_call(stats, started, self.last_error)
             raise BrainUnavailable(self.last_error) from exc
         except Exception as exc:  # noqa: BLE001  httpx and transport errors
             if type(exc).__module__.startswith(("httpx", "aiohttp", "httpcore")):
                 self.last_error = f"{type(exc).__name__}: {exc}"[:200]
+                self._note_call(stats, started, self.last_error)
                 raise BrainUnavailable(self.last_error) from exc
             raise
+        self._note_call(stats, started)
         self.last_latency_ms = int((time.monotonic() - started) * 1000)
         self.last_error = None
         usage = getattr(response, "usage_metadata", None)
@@ -222,9 +228,32 @@ class Brain:
         )
         return response
 
+    def _note_call(self, stats: dict | None, started: float, error: str | None = None) -> None:
+        """For the Logs page: how long this sentence waited for Gemini before the first word could be spoken."""
+        if stats is None:
+            return
+        now = time.monotonic()
+        stats["gemini_calls"] = stats.get("gemini_calls", 0) + 1
+        stats["gemini_ms"] = stats.get("gemini_ms", 0.0) + (now - started) * 1000
+        if not stats.get("speaking"):
+            first = stats.get("first_sentence_at")
+            if first is not None and first >= started:
+                # A streamed answer: only the time up to its first complete sentence delays the voice.
+                stats["gemini_wait_ms"] = stats.get("gemini_wait_ms", 0.0) + (first - started) * 1000
+                stats["speaking"] = True
+            else:
+                stats["gemini_wait_ms"] = stats.get("gemini_wait_ms", 0.0) + (now - started) * 1000
+        stats["model"] = self.model
+        stats["thinking"] = self._thinking_level()
+        if error:
+            stats["gemini_error"] = error
+        else:
+            stats["gemini_ok"] = True
+
     async def _receive_stream(self, client, contents, config, output, grounded):
         from google.genai import types
 
+        stats = turn_stats.get()
         parts = []
         pending = ""
         speak = grounded
@@ -252,6 +281,8 @@ class Brain:
                     if speak and not muted:
                         ready, pending = split_sentences(pending)
                         for sentence in ready:
+                            if stats is not None:
+                                stats.setdefault("first_sentence_at", time.monotonic())
                             output.put(sentence)
         output.check()
         if finish not in (types.FinishReason.STOP, types.FinishReason.MAX_TOKENS):
@@ -547,6 +578,7 @@ class Brain:
 
         from google.genai import types
 
+        turn_stats.set(None)  # A background suggestion is not part of the sentence's waiting time.
         if self.house.settings.get("brain.suggestions") == "off" or not turn.done:
             return None
         config = types.GenerateContentConfig(
@@ -601,6 +633,8 @@ class Brain:
         if where:
             system += f" Das Haus steht hier: {where}. Fragen ohne Ort (Wetter, Öffnungszeiten, Verkehr) beziehen sich darauf."
         contents = [types.Content(role="user", parts=[types.Part.from_text(text=query)])]
+        if turn_stats.get() is not None:
+            turn_stats.get()["search"] = True
         config = self._config(system, search=True, long=turn.detailed)
         response = (await self.generate(contents, config, output=output, grounded=True) if output
                     else await self.generate(contents, config))

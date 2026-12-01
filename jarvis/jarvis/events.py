@@ -44,3 +44,4 @@ class EventBus:
         cutoff = time.time() - retention_days * 86400
         self._db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
         self._db.execute("DELETE FROM voice_traces WHERE ts < ?", (cutoff,))
+        self._db.execute("DELETE FROM voice_log WHERE ts < ?", (cutoff,))

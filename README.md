@@ -62,6 +62,14 @@ Unter **Eigene Sprachbefehle** lässt sich ein vollständiger Auftrag zuordnen. 
 
 Unter **KI → Regenhinweis** kann ein freigegebener digitaler Kontakt mit *aktiv = Regen* eingetragen werden. Jarvis informiert die Audiozone eines Bereichs, wenn dort ein Window-Baustein ein offenes Fenster meldet. Der Hinweis ist standardmäßig aus. Pro Regenphase und Bereich wird eine erfolgreich abgespielte Ansage gespeichert. Das Fenster bleibt unter der Kontrolle des Haushalts.
 
+### Logs: warum ein Befehl lange gedauert hat
+
+Der Menüpunkt **Logs** zeigt jeden Sprachbefehl als eine Zeile: Satz, Antwort, Weg (lokal, Gemini, Gemini mit Websuche, Gemini nicht erreichbar) und die Zeit vom Ende des Satzes bis zum ersten Ton der Antwort. Ein Balken teilt diese Zeit auf in Warten auf das Satzende, Spracherkennung, Gemini, Jarvis intern, Stimme erzeugen, Übertragung zum Audioserver und Start am Lautsprecher. Ein Klick öffnet die Schritte mit Millisekunden und Hinweisen, etwa mehrere Anfragen an Gemini, eine Websuche, einen Gemini-Fehler oder eine neu erzeugte Stimme. Bei gestreamten Antworten zählt für Gemini nur die Zeit bis zum ersten sprechbaren Satz.
+
+Oben stehen die typische Antwortzeit, der Wert, unter dem neun von zehn Befehlen bleiben, die Zahl der langsamen Befehle (ab 3 Sekunden) und der Anteil über Gemini, dazu der Schritt, der langsame Befehle am häufigsten bremst. Filter: Alle, Langsam, Über Gemini, Lokal, Verworfen. Verworfene Auslösungen (kein Satz, Nachhall, zu kurz) stehen getrennt.
+
+Das Log bleibt klein: höchstens 1000 Befehle und 200 verworfene Auslösungen, Texte gekürzt, zusammen rund ein Megabyte. Älteres als die Protokollfrist (`log.retention_days`, Standard 3 Tage) wird gelöscht. „Leeren“ entfernt alles sofort.
+
 ### Latenz und Weckwort im Haus messen
 
 Die Loxone-Seite zeigt vom fertigen Transkript bis zum ersten WebSocket-Schreibversuch, die Zeit bis zur Miniserver-Quittung und den gemeldeten Wiedergabestart. Das erkannte Wortende ist eine Schätzung aus dem Audiostrom. Die letzten 50 gesendeten Sprachaufträge liefern außerdem die Anzahl unter 2 ms, vollständige Quittungen und das Maximum. Verlorene Weckwörter sind in dieser Stichprobe nicht enthalten. Für unterstützte Schalter, Dimmer, Rollos, Fenster und Tore protokolliert Jarvis gesondert, ob der vom Gerät gemeldete Zustand zum Auftrag passt.
@@ -131,7 +139,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Der Workflow **CI** führt die Tests aus, prüft die Skripte der Oberfläche, baut beide Images und startet sie zum Probelauf.
+Der Workflow **CI** führt die Tests aus, prüft die Skripte der Oberfläche, baut beide Images und startet sie zum Probelauf. Sind im Repository die Secrets `COOLIFY_DEPLOY_URL` (Deploy-Webhook der Anwendung aus Coolify) und `COOLIFY_TOKEN` (API-Token aus Coolify) hinterlegt, stößt er nach einem grünen Lauf auf `main` den Redeploy an. Coolify muss dafür von GitHub aus erreichbar sein. Ohne die Secrets übernimmt das die Option „Auto Deploy“ in Coolify.
 
 ## Grenzen
 

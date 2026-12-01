@@ -66,3 +66,23 @@ jobs:
           docker exec jarvis python -c "from jarvis.voice.stt import Recognizer; from pathlib import Path; r=Recognizer(Path('/models')); r.preload('small'); import numpy as np; t=r.transcribe(np.zeros(16000, dtype='<i2').tobytes(), model='small', language='de'); print('stt ok', t)"
           docker exec jarvis python -c "from jarvis.voice.speaker import SpeakerRecognizer; from pathlib import Path; import numpy as np; s=SpeakerRecognizer(Path('/models/speaker/wespeaker_en_voxceleb_resnet34_LM.onnx')); e=s.embed((np.random.randn(32000)*3000).astype('<i2').tobytes()); print('speaker dim', e.shape)"
           docker logs jarvis 2>&1 | tail -n 30
+
+  deploy:
+    # Asks Coolify to redeploy once tests and images are green. Runs only on main and only when both
+    # repository secrets are set: COOLIFY_DEPLOY_URL (the deploy webhook of the application) and
+    # COOLIFY_TOKEN (a Coolify API token). Coolify must be reachable from GitHub for this.
+    runs-on: ubuntu-latest
+    needs: images
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    env:
+      COOLIFY_DEPLOY_URL: ${{ secrets.COOLIFY_DEPLOY_URL }}
+      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+    steps:
+      - name: Trigger Coolify
+        run: |
+          if [ -z "$COOLIFY_DEPLOY_URL" ] || [ -z "$COOLIFY_TOKEN" ]; then
+            echo "COOLIFY_DEPLOY_URL or COOLIFY_TOKEN is not set: no redeploy requested from here."
+            exit 0
+          fi
+          curl -fsS --max-time 60 -H "Authorization: Bearer $COOLIFY_TOKEN" "$COOLIFY_DEPLOY_URL" > /dev/null
+          echo "Coolify was asked to redeploy."

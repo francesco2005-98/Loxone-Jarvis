@@ -6,6 +6,7 @@ import ai from "./pages/ai.js";
 import mics from "./pages/mics.js";
 import loxone from "./pages/loxone.js";
 import livePage from "./pages/live.js";
+import logs from "./pages/logs.js";
 
 const PAGES = {
   overview: { module: overview, hash: "uebersicht", footer: "01 / NEURAL COMMAND CENTER" },
@@ -13,8 +14,9 @@ const PAGES = {
   mics: { module: mics, hash: "mikrofone", footer: "03 / VOICE IS THE INTERFACE" },
   loxone: { module: loxone, hash: "loxone", footer: "04 / CONNECTED TO YOUR WORLD" },
   live: { module: livePage, hash: "live", footer: "05 / LIVE" },
+  logs: { module: logs, hash: "logs", footer: "06 / WHERE THE TIME GOES" },
 };
-const ORDER = ["overview", "ai", "mics", "loxone", "live"];
+const ORDER = ["overview", "ai", "mics", "loxone", "live", "logs"];
 const PHASE_RANK = { speaking: 5, listening: 4, collecting: 4, thinking: 3, followup: 2, idle: 0 };
 
 const live = new Live();
