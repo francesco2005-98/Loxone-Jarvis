@@ -62,6 +62,9 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("named_dim", re.compile(rf"^(?:dimm|dimme) {_DEVICE}(?: {_PREP} {_ROOM})? auf {_VALUE}{_END}$")),
     ("named_white", re.compile(rf"^(?:mach|mache|stell|stelle) {_DEVICE} (?:etwas |ein wenig |ein bisschen |noch )?(?P<tone>wärmer|kälter){_END}$")),
     ("read_device", re.compile(rf"^(?:welchen wert (?:hat|meldet)|was (?:meldet|zeigt)) {_DEVICE}{_END}$")),
+    ("rel", re.compile(rf"^(?P<degree>deutlich |viel |etwas |ein bisschen |ein wenig |noch )?(?P<rel>mehr|weniger) licht(?: {_PREP} {_ROOM})?{_END}$")),
+    ("rel", re.compile(rf"^(?:(?:es ist|hier ist es|das ist|das licht ist) )?(?P<degree>viel |etwas |ein bisschen )?zu (?P<rel>hell|dunkel)(?: hier| {_PREP} {_ROOM})?$")),
+    ("dim_max", re.compile(rf"^{_DIMV}{_LIGHT}(?: {_PREP} {_ROOM})? (?:auf )?(?:maximum|max|volle helligkeit|ganz hell|voll|volle pulle|voll auf)(?: stellen)?{_END}$")),
     ("light", re.compile(rf"^{_VERB}(?P<all>alle |sämtliche )(?P<lightword>{_LIGHT})(?: {_PREP} {_ROOM})? (?:bitte )?{_STATE}{_END}$")),
     ("light", re.compile(rf"^{_VERB}(?P<lightword>{_LIGHT}) (?P<everywhere>überall|im ganzen haus) (?:bitte )?{_STATE}{_END}$")),
     ("light", re.compile(rf"^{_VERB}(?P<everywhere>überall|im ganzen haus) {_LIGHT} (?:bitte )?{_STATE}{_END}$")),
@@ -75,8 +78,12 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("rel", re.compile(rf"^(?:mach|mache|macht)(?: es)? (?P<degree>deutlich |viel |etwas |ein bisschen |ein wenig |noch |ein stück )?(?P<rel>heller|dunkler)(?: {_PREP} {_ROOM})?{_END}$")),
     ("dim", re.compile(rf"^{_DIMV}{_LIGHT}(?: {_PREP} {_ROOM})? auf {_VALUE}{_END}$")),
     ("dim", re.compile(rf"^{_DIMV}{_PREP} {_ROOM} {_LIGHT} auf {_VALUE}{_END}$")),
+    ("rel", re.compile(rf"^(?:dimm|dimme) {_LIGHT}(?: {_PREP} {_ROOM})?(?P<degree> deutlich| etwas| ein bisschen| ein wenig| ein stück)?(?P<rel>)$")),
     ("shade_pos", re.compile(rf"^{_MOVE}{_SHADE}(?: {_PREP} {_ROOM})? auf {_VALUE}{_END}$")),
-    ("shade_pos", re.compile(rf"^{_MOVE}{_SHADE}(?: {_PREP} {_ROOM})? halb (?:zu|runter|auf|hoch|offen){_END}$")),
+    ("shade_pos", re.compile(rf"^{_MOVE}{_SHADE}(?: {_PREP} {_ROOM})? halb(?: (?:zu|runter|auf|hoch|offen))?{_END}$")),
+    ("shade_rel", re.compile(rf"^{_MOVE}{_SHADE}(?: {_PREP} {_ROOM})? (?P<degree>ein stück|etwas|ein bisschen|ein wenig|ein stückchen|noch etwas|noch ein stück) (?:weiter )?(?P<rel>hoch|rauf|auf|runter|herunter|zu){_END}$")),
+    ("shade", re.compile(rf"^{_MOVE}(?P<everywhere>überall|im ganzen haus) (?:alle |sämtliche )?{_SHADE} (?:bitte )?{_SHADE_STATE}{_END}$")),
+    ("shade", re.compile(rf"^{_MOVE}(?:alle |sämtliche )?{_SHADE} (?P<everywhere>überall) (?:bitte )?{_SHADE_STATE}{_END}$")),
     ("shade_stop", re.compile(rf"^(?:halt|halte|stoppe|stopp|stop)(?: mal)? (?:bitte )?{_SHADE}(?: {_PREP} {_ROOM})?(?: an| ab)?{_END}$")),
     ("shade_stop", re.compile(rf"^{_MOVE}{_SHADE}(?: {_PREP} {_ROOM})? (?:anhalten|stopp|stop|halt){_END}$")),
     ("shade", re.compile(rf"^{_MOVE}(?:alle |sämtliche )?{_SHADE}(?: {_PREP} {_ROOM})? (?:bitte )?{_SHADE_STATE}{_END}$")),
@@ -90,24 +97,33 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("status", re.compile(rf"^(?:ist es|haben wir das licht) (?:gerade )?(?P<state>hell|dunkel|an|aus)(?: {_PREP} {_ROOM})?$")),
     ("status", re.compile(rf"^(?:haben wir) {_LIGHT}(?: {_PREP} {_ROOM})? (?:gerade )?(?P<state>an|aus|ein|eingeschaltet|ausgeschaltet)$")),
     ("status", re.compile(rf"^(?:ist|sind) {_WINDOW}(?: {_PREP} {_ROOM})? (?:gerade )?(?P<state>offen|auf|zu|geschlossen)$")),
+    ("status_windows", re.compile(r"^(?:welche|welches) fenster (?:sind|ist|stehen|steht) (?:noch |gerade )?(?:offen|auf|gekippt)$")),
+    ("status_windows", re.compile(r"^(?:ist|sind|steht|stehen) (?:noch |gerade |denn )?(?:alle |irgendein |irgendwo ein |ein |noch ein |irgendwelche |noch irgendwo )(?:noch )?fenster(?: noch)? (?:offen|auf|zu|geschlossen)$")),
+    ("status_gate", re.compile(rf"^(?:ist|sind|steht) {_GATE} (?:noch |gerade )?(?:offen|auf|zu|geschlossen)$")),
+    ("status_alarm", re.compile(r"^ist (?:die |der )?(?:alarmanlage|alarm) (?:noch |gerade )?(?:scharf|unscharf|an|aus|aktiv|eingeschaltet)$")),
+    ("status_target", re.compile(rf"^auf (?:wie viel|wieviel) grad (?:steht|ist) (?:die )?heizung(?: {_PREP} {_ROOM})?(?: eingestellt)?$")),
+    ("status_target", re.compile(rf"^(?:wie|worauf) (?:ist|steht) (?:die )?heizung(?: {_PREP} {_ROOM})?(?: eingestellt)?$")),
+    ("status", re.compile(rf"^wie hell ist {_LIGHT}(?: {_PREP} {_ROOM})?$")),
     ("status", re.compile(rf"^(?:ist|sind) {_SHADE}(?: {_PREP} {_ROOM})? (?:gerade )?(?P<state>oben|unten|auf|zu|offen|geschlossen)$")),
     ("status", re.compile(rf"^(?:ist jemand|ist wer)(?: {_PREP} {_ROOM}| da| zuhause| zu hause)?$")),
-    ("status", re.compile(r"^(?:wie viel|wieviel) (?:strom|verbrauch|energie)(?: verbrauchen wir| ziehen wir| haben wir)?$")),
-    ("music", re.compile(r"^(?:dreh |drehe |mach |mache )?(?:die |das )?(?:musik )?(?:etwas |ein bisschen )?(?P<music>lauter|leiser)(?: machen)?$")),
+    ("status", re.compile(r"^(?:wie viel|wieviel) (?:strom|verbrauch|energie)(?: verbrauchen wir| ziehen wir| haben wir)?(?: gerade| aktuell| momentan| im moment)?$")),
+    ("status", re.compile(r"^(?:wie hoch ist (?:der |unser )?(?:strom)?verbrauch|was verbrauchen wir)(?: gerade| aktuell| momentan| im moment)?$")),
+    ("music", re.compile(r"^(?:dreh |drehe |mach |mache )?(?:die |das )?(?:musik )?(?:(?P<much>viel |deutlich )|etwas |ein bisschen |noch )?(?P<music>lauter|leiser)(?: machen)?$")),
     ("music", re.compile(r"^(?:halt|halte|stoppe|stopp|stop)(?: mal)? (?:die |das )?musik(?: (?P<music>an|ab|aus))?$")),
     ("music", re.compile(r"^(?:dreh |drehe |mach |mache |schalte |schalt )?(?:die |das )?musik (?P<music>aus|an|pause|weiter|lauter|leiser|stopp|anhalten)$")),
     ("music", re.compile(r"^(?:spiel |spiele )?(?:die musik )?(?P<music>pause|pausieren|weiter)$")),
     ("music", re.compile(rf"^(?:dreh |drehe |mach |stell |stelle )?(?:die |das )?(?:musik |lautstärke |musik lautstärke )auf {_VALUE}$")),
     ("music", re.compile(r"^(?:spiel |spiele )?(?:mal )?(?:das |den )?(?:nächste|nächstes|nächster) (?:lied|titel|song)$")),
     ("music", re.compile(r"^(?:vorheriges|vorheriger|letztes) (?:lied|titel|song)$")),
-    ("music", re.compile(rf"^(?:lautstärke|musik lautstärke) auf {_VALUE}$")),
+    ("music", re.compile(rf"^(?:lautstärke|musik lautstärke) (?:auf )?{_VALUE}$")),
     ("music", re.compile(rf"^(?:spiel |spiele )?(?:bitte )?(?:den |die )?(?:favoriten|favorit) (?P<fav>[a-zäöüß0-9][a-zäöüß0-9\- ]{{1,40}}?)(?: {_PREP} {_ROOM})?$")),
     ("music", re.compile(rf"^(?:spiel|spiele) (?:bitte )?(?:mal )?(?:etwas )?(?P<query>[a-zäöüß0-9][a-zäöüß0-9\- ]{{1,40}}?)(?: {_PREP} {_ROOM})?$")),
     ("alarm", re.compile(r"^(?:mach |schalte |stell )?(?:bitte )?(?:den |die |das )?(?:alarm|alarmanlage) (?P<state>scharf|unscharf|an|aus|ein)(?: schalten| stellen)?$")),
     ("named", re.compile(rf"^{_VERB}{_DEVICE}(?: {_PREP} {_ROOM})?{_SPOT} (?:bitte )?{_STATE}{_END}$")),
     ("named", re.compile(rf"^{_VERB}{_PREP} {_ROOM} {_DEVICE}{_SPOT} {_STATE}{_END}$")),
-    ("temp", re.compile(rf"^(?:wie warm|wie kalt|welche temperatur|wie viel grad|wieviel grad)(?: ist es| hat es| haben wir| herrscht)?(?: {_PREP} {_ROOM}| (?P<outside>draußen|draussen|außen|aussen|im freien))?{_END}$")),
+    ("temp", re.compile(rf"^(?:wie ist die temperatur|wie warm|wie kalt|welche temperatur|wie viel grad|wieviel grad)(?: ist es| hat es| haben wir| herrscht)?(?: {_PREP} {_ROOM}| (?P<outside>draußen|draussen|außen|aussen|im freien))?{_END}$")),
     ("temp", re.compile(rf"^(?:temperatur)(?: {_PREP} {_ROOM}| (?P<outside>draußen|draussen|außen|aussen))?{_END}$")),
+    ("timer", re.compile(rf"^{_TIMER_VERB}(?:einen |den |nen |meinen )?(?P<wake>wecker) (?:auf|für|um) (?P<clock>.+?)$")),
     ("timer", re.compile(rf"^{_TIMER_VERB}{_TIMER_WORD}(?: (?:auf|für|in|von|über))? (?P<dur>.+?){_REASON}(?: an| ein| bitte)?$")),
     ("timer", re.compile(rf"^{_TIMER_VERB}(?:in|für) (?P<dur>.+?) (?:einen |nen )?(?:timer|wecker){_REASON}(?: bitte)?$")),
     ("timer", re.compile(r"^(?:set|start) (?:a )?timer (?:for )?(?P<dur>.+?)(?: (?P<reason>(?:for|because|when) .+))?$")),
@@ -115,10 +131,19 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("reminder", re.compile(r"^erinnere? mich(?: bitte)? (?P<reason>(?:an|ans|daran|dass) .+?) (?:in (?P<dur>.+)|um (?P<clock>.+))$")),
     ("timer_left", re.compile(r"^(?:wie lange|wieviel zeit|wie viel zeit)(?: noch)?(?: läuft| hat| dauert| braucht)?(?: der| mein| unser)? (?:timer|wecker)(?: noch)?$")),
     ("timer_cancel", re.compile(r"^(?:(?:stopp|stoppe|stop|lösch|lösche|beende|brich|cancel)(?: den| meinen| alle| die)? (?:timer|wecker)(?: ab)?|(?:timer|wecker) (?:aus|stopp|stoppen|abbrechen|löschen|beenden))$")),
-    ("time", re.compile(r"^(?:wie spät ist es|wie viel uhr ist es|wieviel uhr ist es|wie spät haben wir|was ist die uhrzeit|uhrzeit)(?: bitte)?$")),
+    ("timer", re.compile(r"^(?P<wake>weck)e? (?:mich|uns)(?: bitte)? (?:um (?P<clock>.+?)|in (?P<dur>.+?))$")),
+    ("timer_plain", re.compile(r"^(?P<dur>.+?) (?:timer|wecker)$")),
+    ("timer_extend", re.compile(r"^(?:noch )?(?P<dur>.+?) (?:dazu|länger|drauf)$")),
+    ("timer_extend", re.compile(r"^verlänger\w* (?:den |meinen )?(?:timer|wecker) um (?P<dur>.+)$")),
+    ("time", re.compile(r"^(?:wie spät(?: ist es| haben wir(?: es)?)?|(?:wie viel|wieviel) uhr(?: ist es| haben wir)?|was ist die uhrzeit|uhrzeit)(?: bitte)?$")),
+    ("sun", re.compile(r"^wann geht (?:heute )?die sonne (?:heute )?(?P<sun>auf|unter)$")),
+    ("sun", re.compile(r"^wann (?:ist|haben wir) (?:heute )?sonnen(?P<sun>aufgang|untergang)(?: heute)?$")),
+    ("sun", re.compile(r"^wann wird es (?:heute )?(?P<sun>dunkel|hell)(?: heute)?$")),
     ("time", re.compile(r"^(?:what time is it|what's the time|what is the time)(?: please)?$")),
-    ("date", re.compile(r"^(?:welcher tag ist heute|welches datum (?:haben wir|ist heute)|der wievielte ist heute|was ist heute für ein tag)$")),
+    ("date", re.compile(r"^(?:welcher (?:wochen)?tag ist heute|welchen (?:wochen)?tag haben wir(?: heute)?|welches datum (?:haben wir(?: heute)?|ist heute)|der wievielte ist heute|den wievielten haben wir(?: heute)?|was ist heute für ein tag)$")),
     ("date", re.compile(r"^(?:what day is it|what's the date|what is the date)(?: today)?$")),
+    ("climate_rel", re.compile(rf"^(?:(?:mach|mache|stell|stelle|dreh|drehe) )?(?:(?:die |das )?(?:heizung|temperatur)|es)(?: {_PREP} {_ROOM})? (?:um )?(?P<amount>ein grad |zwei grad |drei grad |ein halbes grad |einen halben grad |etwas |ein bisschen |ein wenig |noch )?(?P<dir>wärmer|kälter|kühler|höher|runter|hoch)(?: stellen| machen| drehen)?$")),
+    ("climate_rel", re.compile(rf"^(?P<amount>ein grad |zwei grad |drei grad |ein halbes grad |einen halben grad |etwas |ein bisschen |ein wenig |noch )?(?P<dir>wärmer|kälter|kühler)(?: {_PREP} {_ROOM})?$")),
     ("climate", re.compile(rf"^(?:stell|stelle|setz|setze|mach|dreh|drehe|regel|regle|heiz|heize)? ?(?:die |das |den |der )?(?:heizung|temperatur)(?: {_PREP} {_ROOM})? auf (?P<value>\d{{1,2}}(?:[.,]\d)?) ?(?:grad|°)?{_END}$")),
     ("climate", re.compile(rf"^(?:heizung|temperatur)(?: {_PREP} {_ROOM})? auf (?P<value>\d{{1,2}}(?:[.,]\d)?) ?grad{_END}$")),
     ("climate", re.compile(rf"^(?:stell|stelle|setz|setze|dreh|drehe|mach) (?:sie |es )?auf (?P<value>\d{{1,2}}(?:[.,]\d)?) ?(?:grad|°)(?: {_PREP} {_ROOM})?{_END}$")),
@@ -133,7 +158,8 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("slat", re.compile(rf"^(?:fahr|stell|mach)(?: mal)? (?:bitte )?(?:die )?lamellen(?: {_PREP} {_ROOM})? auf {_VALUE}{_END}$")),
     ("slat", re.compile(rf"^(?:fahr|stell|mach)(?: mal)? (?:bitte )?(?:die )?lamellen(?: {_PREP} {_ROOM})? (?P<state>auf|zu|offen){_END}$")),
     ("slat", re.compile(rf"^(?:die )?lamellen(?: {_PREP} {_ROOM})? (?P<state>auf|zu|offen|hoch|runter){_END}$")),
-    ("color", re.compile(rf"^{_VERB}{_LIGHT}(?: {_PREP} {_ROOM})? (?:auf )?(?P<color>{_COLOR_WORD}){_END}$")),
+    ("color", re.compile(rf"^{_VERB}{_LIGHT}(?: {_PREP} {_ROOM})? (?:auf |in )?(?P<color>{_COLOR_WORD}){_END}$")),
+    ("tone", re.compile(rf"^{_VERB}{_LIGHT}(?: {_PREP} {_ROOM})? (?:etwas |ein wenig |ein bisschen |noch )?(?P<tone>wärmer|kälter|kühler){_END}$")),
     ("color", re.compile(rf"^(?:stell |stelle |mach |mache |schalte |schalt )?{_VERB}(?:die |das )?farbe(?: {_PREP} {_ROOM})? (?:auf )?(?P<color>{_COLOR_WORD}){_END}$")),
     ("gate", re.compile(rf"^(?:mach|mache|öffne|oeffne|schließe|schliesse|schließ|schliess|fahr)(?: mal)? (?:bitte )?{_GATE} (?P<state>auf|zu|öffnen|oeffnen|schließen|schliessen|stopp){_END}$")),
     ("gate", re.compile(rf"^{_GATE} (?P<state>auf|zu|öffnen|oeffnen|schließen|schliessen|stopp){_END}$")),
@@ -334,6 +360,7 @@ def _parse(text: str) -> QuickCommand | None:
     if re.search(r"\b(?:nicht|nie|niemals|kein(?:e|en|em|er|es)?|außer|ausser|stattdessen|statt|doch nein|ach nein|except|instead)\b", text, re.I):
         return None
     spoken = _WAKE.sub("", _norm(text)).strip()
+    spoken = re.sub(rf"(?: bitte)? {WAKE_WORD}$", "", spoken)  # "Mach das Licht an, bitte, Jarvis"
     departure = re.fullmatch(
         r"(?:wir gehen(?: jetzt)?|ich gehe(?: jetzt)?|wir verlassen das haus) "
         r"(?P<request>(?:bitte )?(?:(?:mach|schalte|schalt) )?(?:bitte )?(?:alle|sämtliche) "
@@ -342,7 +369,8 @@ def _parse(text: str) -> QuickCommand | None:
         return QuickCommand("off", None, None, "light", scope="house")
     sentence = _loosen(spoken)
     sentence = sentence.replace("auf die hälfte", "auf 50 prozent").replace("auf die haelfte", "auf 50 prozent")
-    sentence = sentence.replace("auf halb", "auf 50 prozent")
+    if not re.search(r"\bweck", sentence):  # "Wecker auf halb acht" is a time, not a half.
+        sentence = sentence.replace("auf halb", "auf 50 prozent")
     sentence = re.sub(r"\s+", " ", sentence).strip()
     # Two actions in one sentence stay with Gemini. Timers may say "eine Stunde und 30 Minuten".
     if " und " in sentence and not re.search(r"\b(?:timer|wecker|erinner)", sentence):
@@ -366,6 +394,10 @@ def _parse(text: str) -> QuickCommand | None:
         if mood:
             found = QuickCommand("scene", (mood.groupdict().get("room") or "").strip() or None, mood.groupdict().get("prep"), "mood", scene=mood.group("mood"))
     if found is None:
+        mode = re.match(r"^(?:mach |mache |schalte |starte |aktiviere )?(?:den |die )?(?P<mood>[a-zäöüß]{3,20}?) ?(?:modus|stimmung)(?: an| ein)?$", sentence)
+        if mode:
+            found = QuickCommand("scene", None, None, "mood", scene=mode.group("mood"))
+    if found is None:
         first, _, rest = sentence.partition(" ")
         verb = closest(first, _COMMAND_VERBS) if rest else None
         if verb:
@@ -382,16 +414,44 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
         room = (groups.get("room") or "").strip() or None
         if kind == "status_all":
             return QuickCommand("read", None, None, "status", device="light", scope="house")
+        if kind == "status_windows":
+            return QuickCommand("read", None, None, "status", device="window", scope="house")
+        if kind == "status_gate":
+            return QuickCommand("read", None, None, "status", device="gate", scene=groups.get("device"))
+        if kind == "status_alarm":
+            return QuickCommand("read", None, None, "status", device="alarm")
+        if kind == "status_target":
+            return QuickCommand("read", room, groups.get("prep"), "status", device="target")
+        if kind == "sun":
+            return QuickCommand("sun", None, None, "sun", scene="up" if groups["sun"] in {"auf", "aufgang", "hell"} else "down")
+        if kind == "dim_max":
+            return QuickCommand("dim", room, groups.get("prep"), "dim", 100)
+        if kind == "tone":
+            return QuickCommand("white", room, groups.get("prep"), "tone", value=-300 if groups["tone"] == "wärmer" else 300)
+        if kind == "climate_rel":
+            amount = {"ein grad": 1.0, "zwei grad": 2.0, "drei grad": 3.0, "ein halbes grad": 0.5, "einen halben grad": 0.5,
+                      "etwas": 0.5, "ein bisschen": 0.5, "ein wenig": 0.5}.get((groups.get("amount") or "").strip(), 1.0)
+            up = groups["dir"] in {"wärmer", "höher", "hoch"}
+            return QuickCommand("warmer", room, groups.get("prep"), "climate", value=amount if up else -amount)
+        if kind == "shade_rel":
+            down = groups["rel"] in {"runter", "herunter", "zu"}
+            return QuickCommand("rel", room, groups.get("prep"), "shade", 20 if down else -20)
+        if kind in ("timer_plain", "timer_extend"):
+            seconds = parse_duration(groups.get("dur") or "")
+            if seconds is None:
+                continue
+            return QuickCommand("timer", None, None, "timer" if kind == "timer_plain" else kind, value=seconds)
         if kind in ("time", "date", "timer_left", "timer_cancel"):
             return QuickCommand(kind, None, None, kind)
         if kind in ("timer", "reminder"):
             reason = (groups.get("reason") or "").strip() or None
+            wake = "Wecker" if groups.get("wake") else None
             if groups.get("clock"):
-                return QuickCommand(kind, None, None, kind, reason=reason, clock=groups["clock"].strip())
+                return QuickCommand(kind, None, None, kind, reason=reason, clock=groups["clock"].strip(), scene=wake)
             seconds = parse_duration(groups.get("dur") or "")
             if seconds is None:
                 return None
-            return QuickCommand(kind, None, None, kind, value=seconds, reason=reason)
+            return QuickCommand(kind, None, None, kind, value=seconds, reason=reason, scene=wake)
         if kind in {"named_dim", "named_white", "read_device"}:
             device = re.sub(r"^(?:das|die|den|der) ", "", groups["device"])
             if device in {"licht", "beleuchtung", "lampe", "heizung", "temperatur"} or " im " in device:
@@ -409,7 +469,8 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
         if kind == "rel":
             degree = (groups.get("degree") or "").strip()
             delta = 25 if degree in {"deutlich", "viel"} else 12
-            if groups["rel"] in {"dunkler", "runter"}:
+            # "Dimm das Licht" and "zu hell" ask for less, "zu dunkel" and "mehr Licht" for more.
+            if groups["rel"] in {"dunkler", "runter", "weniger", "hell", ""}:
                 delta = -delta
             return QuickCommand("rel", room, groups.get("prep"), "dim", delta)
         if kind == "shade_stop":
@@ -508,7 +569,7 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             action = mapping.get(word)
             if action is None:
                 return None
-            return QuickCommand(action, room, groups.get("prep"), "music")
+            return QuickCommand(action, room, groups.get("prep"), "music", value=3 if groups.get("much") else None)
         if kind == "dim":
             number = word_number(groups["value"])
             if number is None or number != int(number):
@@ -519,7 +580,10 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             return QuickCommand("dim", room, groups.get("prep"), "dim", value)
         if kind == "shade":
             room = re.sub(r"\s+ganz$", "", room) if room else None
-            return QuickCommand("up" if groups["state"] in _UP else "down", room, groups.get("prep"), "shade")
+            scope = "house" if groups.get("everywhere") or room in _WHOLE_HOUSE else None
+            if scope:
+                room = None
+            return QuickCommand("up" if groups["state"] in _UP else "down", room, groups.get("prep") if room else None, "shade", scope=scope)
         if kind == "mood":
             return QuickCommand("scene", room, groups.get("prep"), "mood", scene=groups["mood"].strip())
         action = "on" if groups["state"] in _ON else "off"
@@ -598,6 +662,24 @@ _DELAY_IN = re.compile(r"\b(?:erst )?in ((?:[\wäöüß.]+ ){0,3}?(?:sekunden?|m
 _DELAY_AT = re.compile(
     r"\b(?:erst )?um ((?:halb|viertel (?:nach|vor)) [a-zäöüß]+|\d{1,2}(?:[:.]\d{2})?(?: uhr(?: \d{1,2})?)?|[a-zäöüß]+ uhr(?: (?:fünf|zehn|fünfzehn|zwanzig|dreißig|vierzig|fünfundvierzig|fünfzig))?)(?= |$)")
 SCHEDULABLE = {"light", "dim", "shade", "kind", "named", "mood", "climate", "slat", "color", "white"}
+
+
+_PLACE = r"(?:in der|in dem|im|in|auf der|auf dem|am|beim) (?!und\b)[a-zäöüß0-9\-]+(?: (?!und\b)[a-zäöüß0-9\-]+)?"
+_ROOM_LIST = re.compile(rf"^(?P<head>.*?)\s*(?P<places>{_PLACE}(?:(?:,? und |, ){_PLACE})+) (?P<tail>[^,]+)$")
+
+
+def expand_rooms(text: str) -> list[str] | None:
+    """ "Licht im Flur und in der Küche aus" -> one plain command per room, or None when that is not what was said."""
+    words = re.sub(r"\s+", " ", re.sub(r"[.!?;:]", " ", (text or "").lower())).strip()
+    match = _ROOM_LIST.match(words)
+    if not match:
+        return None
+    places = re.split(r",? und |, ", match["places"])
+    sentences = [" ".join(filter(None, [match["head"].strip(), place, match["tail"].strip()])) for place in places]
+    commands = [parse(sentence) for sentence in sentences]
+    if len(sentences) < 2 or not all(c is not None and c.room for c in commands):
+        return None
+    return sentences
 
 
 def split_delay(text: str) -> tuple[str, int | None, str | None] | None:
@@ -718,7 +800,7 @@ def targets(house: "House", area: "Area", command: QuickCommand, *, choices: lis
         return [], None
     if command.kind in ("gate", "alarm"):
         return _safety_targets(house, area, command, group)
-    action = "dim" if command.action == "rel" else command.action
+    action = ("position" if command.kind == "shade" else "dim") if command.action == "rel" else command.action
     pool = (house.catalog.allowed_in(command.room, group)
             if command.room and command.scope != "house" and house.catalog.has_room(command.room)
             else house.catalog.entries(only_allowed=True))
@@ -727,6 +809,8 @@ def targets(house: "House", area: "Area", command: QuickCommand, *, choices: lis
         for e in pool
         if e.group == group and not e.critical and action in ACTIONS.get(e.type, ())
     ]
+    if command.scope == "house" and group == "shading":
+        return [e for e in candidates if not e.type.startswith("Central")], None
     if command.scope == "house" and group == "light":
         controllers = {e.uuid for e in candidates if e.type == "LightControllerV2"}
         chosen = [e for e in candidates if e.parent not in controllers]
@@ -854,6 +938,14 @@ def brightness(house: "House", entry: "Entry") -> int | None:
     return max(0, min(100, int(round(number))))
 
 
+def shade_position(house: "House", entry: "Entry") -> int | None:
+    """How far a blind is closed, in percent."""
+    raw = house.miniserver.state(entry.uuid, "position")
+    if not isinstance(raw, (int, float)):
+        return None
+    return max(0, min(100, int(round(float(raw) * 100))))
+
+
 def original_words(original: str, reason: str | None) -> str:
     """The reason as the speaker said it, with capitals, e.g. 'da ist das Essen fertig'."""
     if not reason:
@@ -949,7 +1041,7 @@ def _reading(name: str, text: str) -> str:
     return f"{label}: {spoken}"
 
 
-_PREDICATE = re.compile(r"(?:an|aus|zu|offen|ganz offen|ganz zu|unbekannt|\d+ ?% (?:offen|geschlossen))\b", re.I)
+_PREDICATE = re.compile(r"(?:an|aus|zu|offen|geschlossen|scharf|unscharf|ganz offen|ganz zu|unbekannt|\d+ ?% (?:offen|geschlossen))\b", re.I)
 _LEVEL = re.compile(r"\d+(?:[.,]\d+)? ?%")
 
 
@@ -988,13 +1080,56 @@ def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str,
         if not people:
             return None
         wert = ", ".join(_reading(e.name, catalog.describe_state(e, state)) for e in people)
-    elif topic == "window":
+    elif topic == "window" and command.scope != "house":
         monitors = place([e for e in catalog.entries(only_allowed=True) if e.type == "WindowMonitor"])
         windows = place([e for e in catalog.entries(only_allowed=True) if e.type == "Window"])
         chosen = monitors or windows
         if not chosen:
             return None
         wert = ", ".join(_reading(e.name, catalog.describe_state(e, state)) for e in chosen)
+    elif topic == "window" and command.scope == "house":
+        entries = catalog.entries(only_allowed=True)
+        windows = [(e, catalog.describe_state(e, state)) for e in entries if e.type == "Window"]
+        monitors = [e for e in entries if e.type == "WindowMonitor"]
+        if not windows and not monitors:
+            return None
+        parts = [f"{e.name} {_room_phrase(e.room, lang)}".strip() for e, text in windows if text and text != "zu"]
+        counted = []
+        for e in monitors:
+            if any((state(e.uuid, key) or 0) > 0 for key in ("numOpen", "numTilted")):
+                counted.append(_reading(e.name, catalog.describe_state(e, state)))
+        if not parts and not counted:
+            wert = "all windows are closed" if lang == "en" else "alle Fenster sind zu"
+        else:
+            said = []
+            if parts:
+                said.append(("open: " if lang == "en" else f"offen {'ist' if len(parts) == 1 else 'sind'}: ") + ", ".join(parts))
+            wert = "; ".join(said + counted)
+        return book.pick("state", lang, anrede=anrede, wert=wert, raum="")
+    elif topic in ("gate", "alarm"):
+        kinds = {"gate": ("Gate",), "alarm": ("Alarm",)}[topic]
+        found = [e for e in catalog.entries(only_allowed=True) if e.type in kinds]
+        if topic == "gate" and len(found) > 1 and command.scene:
+            query = _tokens(command.scene)
+            named = [e for e in found if _score(query, e) >= 1.0]
+            found = named or found
+        parts = [_reading(e.name, catalog.describe_state(e, state)) for e in found if catalog.describe_state(e, state)]
+        if not parts:
+            return None
+        wert = ", ".join(parts)
+    elif topic == "target":
+        rooms = place([e for e in catalog.entries(only_allowed=True) if e.type == "IRoomControllerV2"])
+        parts = []
+        for e in rooms:
+            target = state(e.uuid, "tempTarget")
+            if isinstance(target, (int, float)):
+                degrees = _number(round(float(target), 1), lang)
+                where = _room_phrase(e.room, lang)
+                parts.append(f"the heating {where} is set to {degrees} degrees".replace("  ", " ") if lang == "en"
+                             else f"die Heizung {where} steht auf {degrees} Grad".replace("  ", " "))
+        if not parts:
+            return None
+        wert = ", ".join(parts)
     elif topic == "light" and command.scope == "house":
         lights = [e for e in catalog.entries(only_allowed=True) if e.group == "light" and "off" in ACTIONS.get(e.type, ())]
         read = {e.uuid: catalog.describe_state(e, state) for e in lights}

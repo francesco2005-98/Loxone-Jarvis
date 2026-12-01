@@ -39,6 +39,18 @@ Nach einer Schaltung beziehen sich „Mach es wieder aus“, „Wieder hoch“, 
 
 Kennt der Sofortweg einen genannten Namen nicht („Alles aus“, „Mach die Kaffeemaschine an“), entscheidet Gemini mit Gesprächsverlauf und Geräteliste, statt abzusagen. Meldet ein per Sprache geschaltetes Licht fünf Sekunden lang nichts zurück und ist es nicht im gewünschten Zustand, sagt Jarvis im Bereich einmal „… hat nicht reagiert“.
 
+### Was sonst noch ohne Gemini läuft
+
+- **Auskünfte:** „Welche Fenster sind offen?“, „Sind alle Fenster zu?“, „Ist das Tor offen?“, „Ist die Alarmanlage scharf?“, „Auf wie viel Grad steht die Heizung?“, „Wie hoch ist der Verbrauch?“, „Wann geht die Sonne unter?“ (aus dem Standort des Hauses). Fehlt das Gerät oder der Wert, antwortet Gemini.
+- **Ohne Zahl:** „Mehr Licht“, „Zu dunkel“, „Dimm das Licht etwas“, „Licht auf Maximum“, „Rollos ein Stück runter“, „Rollos halb“, „Heizung wärmer“, „Heizung im Bad zwei Grad kälter“. Ist das Licht aus, schaltet „Mehr Licht“ es ein.
+- **Mehrere Ziele:** „Licht an, Rollos runter“, „Licht im Flur und in der Küche aus“, „Mach überall die Rollos runter“.
+- **Wecker und Timer:** „Weck mich um 7 Uhr“ meint das nächste Mal sieben Uhr morgens. „10 Minuten Timer“, „Noch 5 Minuten dazu“.
+- **Musik und Farbe:** „Lautstärke 30“, „Viel lauter“, „Licht in Blau“, „Mach das Licht wärmer“ (Farblicht im Raum), „Kinomodus“.
+
+### Eigene Sätze des Haushalts
+
+„Merke dir: Guten Morgen bedeutet Rollos hoch und Licht an.“ Jarvis nennt die Geräte, die er darunter versteht, und fragt nach. Nach „Ja“ führt „Guten Morgen“ in diesem Bereich genau diese Befehle sofort aus, auch nach einem Neustart. Erlaubt sind nur eindeutige Sofortbefehle für freigegebenes Licht, Rollos, Lamellen, Stimmungen und Heizung, nie Tor, Alarm oder Fenster. Ein Satz, der schon ein Befehl ist, lässt sich nicht umdeuten. Ist ein Gerät später nicht mehr freigegeben, führt Jarvis den ganzen Satz nicht aus. „Vergiss den Satz Guten Morgen“ entfernt ihn.
+
 ### Lokale Sprachsteuerung für Projektbausteine
 
 Unter **Loxone → Bausteine** stehen Gerätename, Raum, Sprechweisen und die Aktionen des jeweiligen Typs. „Drücke Abwesenheit“ betätigt beispielsweise einen freigegebenen Taster. „Stelle die Wallbox auf 7,5 Kilowatt“ verwendet die vom Ladebaustein gemeldeten Grenzen. Mit „Wähle Abend bei Reihenfolge“ startet eine im Ablaufbaustein hinterlegte Sequenz. Für weitere Aktionen funktioniert auch „Baustein Reihenfolge Aktion anhalten“. „Status von Wallbox im Garten“ liest den letzten bekannten Zustand.

@@ -7,7 +7,7 @@ import math
 import re
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from collections import deque
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -18,9 +18,11 @@ from ..brain import confirm, fallback, quick, when
 from ..brain import affair, block_voice
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.scenes import SceneNames
+from ..brain.routines import SPLIT, Routines
 from ..brain.tools import Pending, Turn
 from ..people import ENROLL_SENTENCES
 from ..settings import ANREDE_LABELS
+from ..location import sun_times
 from .arbitration import ARBITRATION_WINDOW, AreaSession, Offer, Phase, rms
 from .speaker import identify, profile_from
 from .correct import correct
@@ -99,6 +101,7 @@ class Coordinator:
         self.traces = deque(maxlen=512)
         self._prepared = {}
         self.scene_names = SceneNames(house)
+        self.routines = Routines(house)
         self.switches = deque(maxlen=50)
         self.latencies: deque[int] = deque(maxlen=20)
         self.last: dict | None = None
@@ -802,6 +805,21 @@ class Coordinator:
 
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
         if session.pending is None and session.affair is None and self.house.settings.get("brain.quick"):
+            lesson = self.routines.lesson(text, area, person_id, self._plan)
+            if lesson:
+                reply, session.pending = lesson
+                return reply, []
+            parts = self.routines.get(area.id, text)
+            if parts:
+                # A sentence this household taught: its commands run at once, without Gemini.
+                session.last_targets = []
+                turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin, session=session)
+                steps = self._plan(area, parts)
+                if steps is None:
+                    return "Das lässt sich gerade nicht ausführen. Ein Gerät dafür ist nicht mehr freigegeben.", []
+                reply = await self._run_plan(turn, steps)
+                _remember(session, text, reply)
+                return reply, turn.done
             planned = self._schedule(area, text, lang, person_id, origin)
             if planned is not None:
                 _remember(session, text, planned[0])
@@ -841,9 +859,12 @@ class Coordinator:
             answer = confirm.classify(text)
             if pending.kind == "offer" and answer == confirm.Answer.UNCLEAR:
                 answer = _offer_answer(text)
-            if pending.kind == "learn_scene":
+            if pending.kind == "learn_routine" and answer == confirm.Answer.UNCLEAR:
+                answer = _offer_answer(text)
+            if pending.kind in ("learn_scene", "learn_routine"):
                 if answer == confirm.Answer.YES:
-                    return self.scene_names.confirm(pending.state), []
+                    teacher = self.scene_names if pending.kind == "learn_scene" else self.routines
+                    return teacher.confirm(pending.state), []
                 if answer == confirm.Answer.NO:
                     return "Abgebrochen.", []
                 # A new command also ends a lesson about a scene name.
@@ -934,9 +955,10 @@ class Coordinator:
         )
         if selected is None and not repeat and self.house.settings.get("brain.quick"):
             request = block_voice.resolve(self.house.catalog, area, resolved_text)
-            if request is None and " und " in resolved_text.casefold():
+            several = " und " in resolved_text.casefold()
+            if request is None and (several or re.search(r"(?<!\d),(?!\d)", resolved_text)):
                 try:
-                    request = self._combined_lights(area, resolved_text)
+                    request = self._combined_lights(area, resolved_text) if several else None
                 except ActionError as exc:
                     return str(exc), []
                 if request is None:
@@ -1266,6 +1288,33 @@ class Coordinator:
             session.pending = turn.pending
         return reply, turn.done
 
+    def _warmer(self, rooms, delta) -> float | None:
+        """The new target for "ein Grad wärmer", from what the one room controller is set to now."""
+        rooms = [e for e in rooms or [] if e.type == "IRoomControllerV2"]
+        current = self.house.miniserver.state(rooms[0].uuid, "tempTarget") if len(rooms) == 1 else None
+        if not isinstance(current, (int, float)):
+            return None
+        return max(5.0, min(30.0, round((float(current) + float(delta or 0)) * 2) / 2))
+
+    def _sun_reply(self, command: quick.QuickCommand, lang: str, anrede: str | None) -> str | None:
+        settings = self.house.settings
+        lat, lon = settings.get("house.lat"), settings.get("house.lon")
+        if lat is None or lon is None:
+            return None
+        now = datetime.now(settings.tz)
+        rise, sets = sun_times(lat, lon, now.date(), settings.tz)
+        moment = rise if command.scene == "up" else sets
+        if moment is None:
+            return None
+        clock = when.human_clock(moment, lang)
+        tail = f", {anrede}" if anrede else ""
+        if lang == "en":
+            verb = ("rose" if command.scene == "up" else "set") if moment <= now else ("rises" if command.scene == "up" else "sets")
+            return f"The sun {verb} at {clock} today{tail}."
+        if moment <= now:
+            return f"Die Sonne ist heute um {clock} {'aufgegangen' if command.scene == 'up' else 'untergegangen'}{tail}."
+        return f"Die Sonne geht heute um {clock} {'auf' if command.scene == 'up' else 'unter'}{tail}."
+
     def _followup(self, previous: list[str], text: str):
         """ "Wieder aus", "noch etwas heller": the change applies to the devices the last sentence switched."""
         catalog = self.house.catalog
@@ -1275,10 +1324,9 @@ class Coordinator:
             return None
         if command.kind == "climate":
             rooms = [e for e in entries if e.type == "IRoomControllerV2"]
-            current = self.house.miniserver.state(rooms[0].uuid, "tempTarget") if len(rooms) == 1 else None
-            if not isinstance(current, (int, float)):
+            target = self._warmer(rooms, command.value)
+            if target is None:
                 return None
-            target = max(5.0, min(30.0, round((float(current) + command.value) * 2) / 2))
             return quick.QuickCommand("temperature", None, None, "climate", value=target), rooms
         group = "shading" if command.kind == "shade" else "light"
         action = "dim" if command.action == "rel" else command.action
@@ -1298,7 +1346,7 @@ class Coordinator:
             return None
         rest, seconds, clock = found
         command = quick.parse(rest)
-        if command is None or command.kind not in quick.SCHEDULABLE or command.action == "rel":
+        if command is None or command.kind not in quick.SCHEDULABLE or command.action in {"rel", "warmer"}:
             return None
         if command.room and not self.house.catalog.has_room(command.room) and self.house.areas.find(command.room, exact=True) is None:
             return None
@@ -1316,7 +1364,7 @@ class Coordinator:
             wert = f"at {when.human_clock(moment, lang)}" if lang == "en" else f"um {when.human_clock(moment, lang)}"
         else:
             due = time.time() + int(seconds or 0)
-            wert = f"in {when.human_duration(int(seconds or 0), lang)}"
+            wert = when.in_duration(int(seconds or 0), lang)
         label = rest[:1].upper() + rest[1:]
         try:
             self.house.timers.add(kind="action", due_at=due, label=label, text=rest, bereich_id=area.id, lang=lang, origin=origin)
@@ -1351,24 +1399,25 @@ class Coordinator:
             self._note_said(area.id, line)
             await house.speech.say(line, lang, [area])
 
-    async def _combined(self, turn: Turn, text: str) -> str | None:
-        """ "Licht an und Rollos runter": every part must be a plain command with a clear target, else Gemini decides."""
-        woke, rest = split_wake(text)
-        parts = re.split(r"\s+und(?: dann| auch| danach)?\s+", (rest if woke else text).strip(" .!?"), flags=re.I)
-        commands = [quick.parse(part) for part in parts]
-        if len(parts) < 2 or not all(c and c.kind in quick.SCHEDULABLE and c.action != "rel" for c in commands):
-            return None
+    def _plan(self, area: Area, parts: list[str]):
+        """Every part as a plain command with its devices, or None when one of them is not clear, safe or enabled."""
         catalog = self.house.catalog
         planned = []
-        for part, command in zip(parts, commands):
-            if block_voice.resolve(catalog, turn.area, part) is not None:
+        for part in parts:
+            command = quick.parse(part)
+            if command is None or command.kind not in quick.SCHEDULABLE or command.action in {"rel", "warmer"}:
+                return None
+            if block_voice.resolve(catalog, area, part) is not None:
                 return None
             if command.room and not catalog.has_room(command.room) and self.house.areas.find(command.room, exact=True) is None:
                 return None
-            entries, _ = quick.targets(self.house, turn.area, command)
+            entries, _ = quick.targets(self.house, area, command)
             if not entries:
                 return None
             planned.append((command, entries))
+        return planned or None
+
+    async def _run_plan(self, turn: Turn, planned) -> str:
         for command, entries in planned:
             before = len(turn.done)
             await self._quick(turn, command=command, selected=entries)
@@ -1377,6 +1426,16 @@ class Coordinator:
         if turn.failed_devices:
             return turn.completed_reply() if turn.done else self.house.phrases.pick("failed", turn.lang, anrede=self._anrede(turn))
         return self.house.phrases.pick("switch_ack" if turn.awaiting_state else "offer_done", turn.lang, anrede=self._anrede(turn))
+
+    async def _combined(self, turn: Turn, text: str) -> str | None:
+        """ "Licht an und Rollos runter", "Licht im Flur und in der Küche aus": nothing is sent before every part is clear."""
+        woke, rest = split_wake(text)
+        body = (rest if woke else text).strip(" .!?")
+        parts = quick.expand_rooms(body) or [p.strip() for p in SPLIT.split(body) if p and p.strip()]
+        planned = self._plan(turn.area, parts) if len(parts) >= 2 else None
+        if planned is None:
+            return None
+        return await self._run_plan(turn, planned)
 
     def _lights_with_exception(self, area, text):
         """Subtract one exactly named circuit only from an independently addressable group."""
@@ -1499,13 +1558,30 @@ class Coordinator:
         if command.kind in ("temp", "status"):
             read = quick.temperature_reply if command.kind == "temp" else quick.status_reply
             reply = read(self.house, turn.area, command, turn.lang, anrede, book)
-            if not reply and command.kind == "temp" and command.device == "outside" and self.house.secrets.has("gemini.api_key"):
-                return None  # No outdoor sensor: Gemini can still look up the weather at the house.
+            if not reply and self.house.secrets.has("gemini.api_key"):
+                return None  # Nothing to read here: Gemini can say so in context, or look up the weather.
             if not reply:
                 return "Dafür liegt mir kein Messwert vor." if turn.lang == "de" else "I have no reading for that."
             return self.house.miniserver.qualify_reading(reply, turn.lang)
-        if command.kind in ("timer", "reminder", "timer_left", "timer_cancel"):
+        if command.kind in ("timer", "reminder", "timer_left", "timer_cancel", "timer_extend"):
             return self._quick_timer(turn, command, anrede)
+        if command.kind == "sun":
+            return self._sun_reply(command, turn.lang, anrede)
+        if command.kind == "tone" and selected is None:
+            # "Mach das Licht wärmer": the colour lights of the room, not a device called "Licht".
+            wanted = quick._room_key(command.room) if command.room else None
+            lamps = [e for e in self.house.catalog.entries(only_allowed=True) if e.type == "ColorPickerV2" and not e.critical
+                     and (quick._room_key(e.room or "") == wanted if wanted else e.room in turn.area.rooms)]
+            if not lamps:
+                return None
+            command, selected = replace(command, kind="named", action="white", device="licht"), lamps
+        if command.action == "warmer":
+            rooms = selected if isinstance(selected, list) else quick.targets(
+                self.house, turn.area, replace(command, action="temperature", value=20.0))[0]
+            target = self._warmer(rooms, command.value)
+            if target is None:
+                return None
+            command, selected = replace(command, action="temperature", value=target), rooms
         if command.kind == "music":
             return await self._quick_music(turn, command, anrede)
         choices = []
@@ -1573,13 +1649,19 @@ class Coordinator:
         action = command.action
         levels: list[int] = []
         if action == "rel":
-            current = [quick.brightness(self.house, entry) for entry in entries]
+            shade = command.kind == "shade"
+            current = [quick.shade_position(self.house, e) if shade else quick.brightness(self.house, e) for e in entries]
             if any(level is None for level in current):
                 return None
-            levels = [max(0, min(100, int(level + (command.value or 0)))) for level in current if level is not None]
-            command.action = "dim"
-            command.value = levels[0]
-            value = str(levels[0])
+            if not shade and (command.value or 0) > 0 and not any(current):
+                # "Mehr Licht" while it is dark: there is nothing to brighten yet, so the light comes on.
+                command = replace(command, kind="light", action="on", value=None)
+                action, value = "on", None
+            else:
+                levels = [max(0, min(100, int(level + (command.value or 0)))) for level in current if level is not None]
+                command.action = "position" if shade else "dim"
+                command.value = levels[0]
+                value = str(levels[0])
         quiet = (
             self.house.settings.get("brain.quiet_lights")
             and turn.origin != "live" and command.room is None and command.scope != "house"
@@ -1638,9 +1720,11 @@ class Coordinator:
                 cmd = f"volume/{max(0, min(100, int(command.value or 0)))}"
             if cmd is None:
                 return None
-            reply = await house.miniserver.command(zone.uuid, cmd)
-            if not reply.ok:
-                return book.pick("failed", turn.lang, anrede=anrede)
+            repeats = int(command.value or 1) if command.action in ("louder", "quieter") else 1
+            for _ in range(max(1, min(4, repeats))):
+                reply = await house.miniserver.command(zone.uuid, cmd)
+                if not reply.ok:
+                    return book.pick("failed", turn.lang, anrede=anrede)
         except Exception:  # noqa: BLE001
             log.exception("quick music failed")
             return book.pick("failed", turn.lang, anrede=anrede)
@@ -1649,8 +1733,8 @@ class Coordinator:
             "play": "läuft weiter",
             "next": "nächster Titel",
             "previous": "vorheriger Titel",
-            "louder": "lauter",
-            "quieter": "leiser",
+            "louder": "deutlich lauter" if command.value else "lauter",
+            "quieter": "deutlich leiser" if command.value else "leiser",
             "volume": f"auf {int(command.value or 0)} Prozent",
         }.get(command.action, command.action)
         turn.done.append(f"Musik {command.action}")
@@ -1666,6 +1750,15 @@ class Coordinator:
             # A planned switch ("Licht in fünf Minuten aus") is not a timer and stays.
             count = sum(timers.cancel(bereich_id=area_id, timer_id=t["id"]) for t in timers.list(area_id) if t["kind"] != "action")
             return book.pick("timer_cancel" if count else "timer_none", lang, anrede=anrede)
+        if command.kind == "timer_extend":
+            running = [t for t in timers.list(area_id) if t["kind"] != "action"]
+            if not running:
+                return book.pick("timer_none", lang, anrede=anrede)
+            timer = timers.extend(running[0]["id"], int(command.value or 0)) or running[0]
+            seconds = max(1, int(timer["due_at"] - time.time()))
+            if seconds > 120:
+                seconds = int(math.ceil(seconds / 60) * 60)
+            return book.pick("timer_left", lang, anrede=anrede, wert=when.human_duration(seconds, lang))
         if command.kind == "timer_left":
             now = time.time()
             running = [t for t in timers.list(area_id) if t["kind"] != "action"][:3]
@@ -1683,20 +1776,31 @@ class Coordinator:
             return book.pick("timer_left", lang, anrede=anrede, wert=(" and " if lang == "en" else " und ").join(parts))
         now_local = datetime.now(house.settings.tz)
         if command.clock:
-            moment = when.parse_clock(command.clock, now_local)
+            if command.kind == "timer":
+                # A wake-up at "7 Uhr" is the next seven in the morning, never seven tonight.
+                midnight = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+                moment = when.parse_clock(command.clock, midnight - timedelta(seconds=1))
+                if moment is not None and moment <= now_local:
+                    moment += timedelta(days=1)
+            else:
+                moment = when.parse_clock(command.clock, now_local)
             if moment is None:
                 return None
             due = moment.timestamp()
             wert = f"at {when.human_clock(moment, lang)}" if lang == "en" else f"um {when.human_clock(moment, lang)}"
+            if command.kind == "timer" and moment.date() != now_local.date():
+                wert = f"tomorrow {wert}" if lang == "en" else f"morgen {wert}"
         else:
             due = time.time() + int(command.value or 0)
             wert = when.human_duration(int(command.value or 0), lang)
+            soon = when.in_duration(int(command.value or 0), lang)
             if command.kind == "reminder":
-                wert = f"in {wert}"
+                wert = soon
         label = quick.timer_label(turn.text, command.reason)
+        wake = command.kind == "timer" and command.scene == "Wecker"
         if command.kind == "timer":
             text = quick.original_words(turn.text, command.reason)
-            label = label or "Timer"
+            label = label or ("Wecker" if wake else "Timer")
         else:
             text = quick.reminder_text(turn.text, command.reason)
             label = label or ("Reminder" if lang == "en" else "Erinnerung")
@@ -1705,6 +1809,8 @@ class Coordinator:
         except ValueError:
             return None
         turn.done.append(f"{command.kind} {label}")
+        if wake or (command.kind == "timer" and command.clock):
+            return book.pick("wake_set", lang, anrede=anrede, wert=wert if command.clock else soon)
         return book.pick("timer_set" if command.kind == "timer" else "reminder_set", lang, anrede=anrede, wert=wert)
 
     def _anrede(self, turn: Turn) -> str | None:

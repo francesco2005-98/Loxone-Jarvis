@@ -112,6 +112,8 @@ SCHEMA = [
     """ALTER TABLE controls ADD COLUMN voice_feedback TEXT NOT NULL DEFAULT '{}';""",
     """CREATE TABLE voice_traces(id TEXT PRIMARY KEY, ts REAL NOT NULL, data TEXT NOT NULL);
        CREATE INDEX voice_traces_time ON voice_traces(ts);""",
+    # sentences of the household that stand for a few plain commands
+    """CREATE TABLE routines(area TEXT NOT NULL, name TEXT NOT NULL, commands TEXT NOT NULL, PRIMARY KEY(area, name));""",
 ]
 
 

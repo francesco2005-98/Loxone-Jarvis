@@ -93,6 +93,11 @@ class TimerService:
         self._wake.set()
         return cur.rowcount
 
+    def extend(self, timer_id: str, seconds: int) -> dict | None:
+        self._db.execute("UPDATE timers SET due_at = due_at + ? WHERE id = ?", (int(seconds), timer_id))
+        self._wake.set()
+        return self.get(timer_id)
+
     def describe(self, timer: dict) -> str:
         local = datetime.fromtimestamp(timer["due_at"], self._settings.tz)
         return local.strftime("%d.%m. %H:%M")

@@ -141,6 +141,15 @@ def human_duration(seconds: int, lang: str = "de") -> str:
     return " und ".join(parts) or "einen Moment"
 
 
+def in_duration(seconds: int, lang: str = "de") -> str:
+    """ "in einer Stunde", "in einer halben Stunde": the duration after "in", which wants the dative in German."""
+    said = human_duration(seconds, lang)
+    if lang != "en":
+        said = said.replace("eine halbe ", "einer halben ").replace("einen Moment", "einem Moment")
+        said = re.sub(r"\beine (Stunde|Minute|Sekunde)\b", r"einer \1", said)
+    return f"in {said}"
+
+
 def human_clock(moment: datetime, lang: str = "de") -> str:
     if lang == "en":
         return f"{moment:%H:%M}"

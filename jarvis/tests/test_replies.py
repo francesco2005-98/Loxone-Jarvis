@@ -56,7 +56,7 @@ def test_everyday_sentences_reach_the_right_handler():
     assert (named.kind, named.device, named.room, named.value) == ("named", "deckenlicht", "wohnzimmer", 50)
     assert quick.parse("Dimm das Deckenlicht auf 30 Prozent").room is None
     # A remark is for Gemini to interpret, not the name of a device to switch off.
-    assert quick.parse("Es ist zu dunkel") is None and quick.parse("Mir ist zu hell") is None
+    assert quick.parse("Mir ist kalt") is None and quick.parse("Mir ist zu hell") is None
     assert quick.parse("Mach die Stehlampe an").device == "stehlampe"
     assert quick.parse("Schalte die Alarmanlage scharf").kind == "alarm"
     assert quick.parse("Alarmanlage aus").action == "disarm"

@@ -264,6 +264,11 @@ DEFAULT: dict[str, dict[str, list[str]]] = {
             "Notiert{, anrede}, {wert} erledige ich das.",
             "Gern{, anrede}, {wert} kümmere ich mich darum.",
         ],
+        "wake_set": [
+            "Sehr wohl{, anrede}, ich wecke Sie {wert}.",
+            "Der Wecker steht{, anrede}, {wert}.",
+            "Notiert{, anrede}. Ich melde mich {wert}.",
+        ],
         "action_failed": [
             "Verzeihung{, anrede}, das Vorgemerkte ließ sich nicht ausführen: {wert}.",
         ],
@@ -330,6 +335,7 @@ DEFAULT: dict[str, dict[str, list[str]]] = {
         "music": ["Very good{, anrede}. {wert}.", "Certainly{, anrede}. {wert}."],
         "confirm_ask": ["Shall I {wert}{, anrede}?", "May I {wert}{, anrede}?"],
         "action_set": ["Very good{, anrede}, {wert}.", "Noted{, anrede}, {wert}."],
+        "wake_set": ["Very good{, anrede}, I'll wake you {wert}."],
         "action_failed": ["My apologies{, anrede}, the planned action could not be carried out: {wert}."],
         "no_response": ["My apologies{, anrede}, {wert} did not respond."],
         "no_response_many": ["My apologies{, anrede}, {wert} did not respond."],
