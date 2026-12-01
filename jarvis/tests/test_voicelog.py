@@ -99,3 +99,98 @@ def test_logs_are_served_to_the_interface_only_after_login(client, house):  # no
     assert client.delete("/api/logs").status_code == 403, "deleting needs the interface header"
     assert client.delete("/api/logs", headers=H).json() == {"removed": 2}
     assert client.get("/api/logs").json()["entries"] == []
+
+
+def test_a_broken_log_never_costs_the_sentence(house):
+    house.db.execute("DROP TABLE voice_log")
+    house.voicelog.add(entry())  # must not raise
+
+
+def test_every_wake_that_leads_to_nothing_is_explained(house):
+    import asyncio
+
+    from jarvis.voice.stt import Transcript
+
+    from .test_room_mics import board, record_events, tone
+
+    area = house.areas.create("Wohnen")
+    mic = board(house, area.id)
+    lost = board(house, None, "m2")
+    record_events(house)
+    coordinator = house.coordinator
+    reasons = lambda: [item["notes"][0] for item in house.voicelog.list(50, "drop")]  # noqa: E731
+
+    async def go():
+        assert await coordinator.on_start(lost, "conv", "jarvis") is None
+        assert await coordinator.on_start(mic, "conv", "alexa") is None
+        # Wake word, then silence: the board streams, but nobody speaks.
+        assert await coordinator.on_start(mic, "conv", "jarvis") == 0
+        coordinator.on_audio(mic, tone(0.5, 20))
+        await coordinator.on_stop(mic, False)
+        # A recognition that hangs is given up instead of waiting forever.
+        async def stuck(audio):
+            await asyncio.sleep(5)
+            return audio, Transcript("Licht an", "de", 0.0, 0.0)
+
+        async def say(*a, **k):
+            return True
+
+        coordinator._transcribe = stuck
+        house.speech.say = say
+        assert await coordinator.on_start(mic, "conv", "jarvis") == 0
+        coordinator.on_audio(mic, tone(0.2, 30))
+        coordinator.on_audio(mic, tone(0.6, 9000))
+        coordinator.on_audio(mic, tone(1.0, 20))
+        await asyncio.sleep(0.4)
+
+    import jarvis.voice.coordinator as module
+
+    old, module.STT_TIMEOUT = module.STT_TIMEOUT, 0.2
+    try:
+        asyncio.run(go())
+    finally:
+        module.STT_TIMEOUT = old
+    found = reasons()
+    assert any("keinem Bereich zugeordnet" in r for r in found)
+    assert any("unbekanntes Weckwort" in r for r in found)
+    assert any("keine Sprache erkannt" in r for r in found)
+    assert any("Spracherkennung" in r and "nicht geantwortet" in r for r in found)
+    silence = next(item for item in house.voicelog.list(50, "drop") if "keine Sprache" in item["notes"][0])
+    assert "Ton vom Board empfangen" in silence["notes"][1]
+
+
+def test_a_follow_up_still_works_after_saying_jarvis_again(setup):
+    house, area, dimmer, gate, sent = setup
+    house.brain._genai = lambda: (_ for _ in ()).throw(AssertionError("Gemini must not be asked"))
+    session = AreaSession(area.id)
+    session.woke()
+    run(house.coordinator.handle_text(session, area, "Licht an", "de", None))
+    session.wait_for_name(60)  # The answer is over; the next sentence starts with "Jarvis" again.
+    session.woke()
+    reply, done = run(house.coordinator.handle_text(session, area, "Mach es wieder aus", "de", None))
+    assert done and sent == [(dimmer.uuid, "on"), (dimmer.uuid, "off")]
+
+
+def test_the_cache_warm_up_steps_aside_for_a_spoken_sentence(house, monkeypatch):
+    import asyncio
+
+    import jarvis.house as module
+
+    synthesized, naps = [], []
+
+    async def synthesize(line, lang):
+        synthesized.append(line)
+        return b""
+
+    async def sleep(seconds):
+        naps.append(seconds)
+        house.coordinator._active_at = float("-inf")  # The conversation is over after the first wait.
+
+    house.piper.synthesize = synthesize
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    import time
+
+    house.coordinator._active_at = time.monotonic()  # Someone just spoke.
+    asyncio.new_event_loop().run_until_complete(house._warm_line("Sehr wohl, Sir."))
+    assert naps[0] == 1.0 and synthesized == ["Sehr wohl, Sir."], "it waits first and renders afterwards"
+    assert module.WARMUP_QUIET_S >= 10

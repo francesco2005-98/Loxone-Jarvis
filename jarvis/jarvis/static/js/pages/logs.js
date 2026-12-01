@@ -15,7 +15,7 @@ const FILTERS = [
   { id: "slow", label: "Langsam" },
   { id: "gemini", label: "Über Gemini" },
   { id: "local", label: "Lokal" },
-  { id: "drop", label: "Verworfen" },
+  { id: "drop", label: "Ohne Ergebnis" },
 ];
 const HINTS = {
   pause: "Jarvis wartet diese Zeit auf Stille, bevor ein Satz als beendet gilt. Einstellbar auf der KI-Seite unter „Satzende-Pause“.",
@@ -107,15 +107,26 @@ export default function logsPage(view, ctx) {
     stGemini.value.textContent = summary.count ? String(Math.round((summary.gemini / summary.count) * 100)) : "–";
     stGemini.unit.textContent = summary.count ? "Prozent" : "";
     const reasons = Object.entries(summary.slow_because || {}).sort((a, b) => b[1] - a[1]);
-    cause.textContent = reasons.length
+    const slowText = reasons.length
       ? `Bei langsamen Befehlen dauert am häufigsten am längsten: ${reasons.slice(0, 3).map(([key, n]) => `${labels[key] || key} (${n}×)`).join(", ")}.`
       : summary.count ? "Kein Befehl hat bisher länger als die Schwelle gebraucht." : "";
+    // Wake-ups that led to nothing in the last day, with the most frequent reason.
+    const since = Date.now() / 1000 - 86400;
+    const lost = entries.filter((e) => e.kind === "drop" && e.ts >= since);
+    const why = {};
+    for (const e of lost) {
+      const reason = (e.notes || [])[0] || "ohne Angabe";
+      why[reason] = (why[reason] || 0) + 1;
+    }
+    const top = Object.entries(why).sort((a, b) => b[1] - a[1])[0];
+    const lostText = lost.length ? `${lost.length} Auslösungen ohne Ergebnis in den letzten 24 Stunden, am häufigsten: ${top[0]} (${top[1]}×).` : "";
+    cause.textContent = [slowText, lostText].filter(Boolean).join(" ");
     const kb = Math.max(1, Math.round((summary.bytes || 0) / 1024));
     foot.textContent = `${summary.rows} von höchstens ${summary.max_rows} Einträgen gespeichert, rund ${kb} kB. Älteres als ${summary.retention_days} Tage wird gelöscht. Gemessen wird vom Ende des Satzes bis zum ersten Ton der Antwort.`;
   }
 
   function matches(entry) {
-    if (filter === "all") return entry.kind !== "drop";
+    if (filter === "all") return true;
     if (filter === "drop") return entry.kind === "drop";
     if (entry.kind === "drop") return false;
     if (filter === "slow") return entry.total_ms >= ((summary && summary.slow_ms) || 3000);
@@ -162,11 +173,11 @@ export default function logsPage(view, ctx) {
     const head = h("button", { class: "logs-head", type: "button", "aria-expanded": open.has(id) ? "true" : "false" },
       h("span", { class: "when" }, clockTime(entry.ts), h("small", {}, [entry.area, entry.source].filter(Boolean).join(" · "))),
       h("span", { class: "what" },
-        h("span", { class: "said" }, entry.text ? `„${entry.text}“` : "Kein Satz erkannt"),
+        h("span", { class: "said" }, entry.text ? `„${entry.text}“` : entry.kind === "drop" ? "Weckwort ohne Satz" : "Kein Satz erkannt"),
         h("span", { class: "reply" }, entry.kind === "drop" ? (entry.notes || [])[0] || "" : entry.reply || "Keine gesprochene Antwort")),
       h("span", { class: "path" }, paths[entry.path] || entry.path),
-      h("span", { class: `total ${speed}` }, seconds(entry.total_ms)));
-    const item = h("div", { class: `logs-row ${open.has(id) ? "open" : ""}` }, head, bar(entry));
+      h("span", { class: `total ${speed}` }, entry.kind === "drop" && !entry.total_ms ? "–" : seconds(entry.total_ms)));
+    const item = h("div", { class: `logs-row ${open.has(id) ? "open" : ""} ${entry.kind === "drop" ? "drop" : ""}` }, head, bar(entry));
     if (open.has(id)) item.append(details(entry));
     head.addEventListener("click", () => {
       if (open.has(id)) open.delete(id);

@@ -441,6 +441,9 @@ body.live-menu .live-panel { opacity: 1; transform: none; pointer-events: auto; 
 .logs-list { margin-top: 6px; }
 .logs-row { border-bottom: 1px solid var(--line); padding: 10px 0 12px; }
 .logs-row:last-child { border-bottom: 0; }
+.logs-row.drop .said { color: var(--muted); font-weight: 500; }
+.logs-row.drop .reply { color: var(--gold-dim); }
+.logs-row.drop .logs-bar { opacity: 0.45; }
 .logs-head { display: grid; grid-template-columns: minmax(120px, 13em) minmax(0, 1fr) auto minmax(64px, auto); gap: 6px 16px; align-items: center; width: 100%; padding: 4px 0; background: none; border: 0; text-align: left; cursor: pointer; }
 .logs-head:hover .said { color: var(--gold); }
 .logs-head .when { font-family: var(--mono); font-size: 0.84em; color: var(--text-2); }

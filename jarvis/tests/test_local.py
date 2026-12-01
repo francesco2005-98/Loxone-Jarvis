@@ -62,7 +62,8 @@ def test_questions_about_the_house_are_read_locally(home):
     assert "Alarmanlage ist unscharf" in say("Ist die Alarmanlage scharf?")
     assert "steht auf 21,5 Grad" in say("Auf wie viel Grad steht die Heizung im Bad?")
     assert "Hausverbrauch" in say("Wie viel Strom verbrauchen wir gerade?")
-    assert "Grad im Wohnzimmer" in say("Wie ist die Temperatur im Wohnzimmer?")
+    warm = say("Wie ist die Temperatur im Wohnzimmer?")
+    assert "21,5 Grad" in warm and "Wohnzimmer" in warm
     assert sent == [], "a question never switches anything"
 
 

@@ -47,6 +47,9 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
 DUE_TIMEOUT = 4.0
+# The cache warm-up waits this long after the last voice activity and rests between rendered sentences.
+WARMUP_QUIET_S = 20.0
+WARMUP_GAP_S = 0.6
 FIRMWARE_DIR = STATIC_DIR / "firmware"
 
 
@@ -138,14 +141,24 @@ class House:
         for place in places:
             for template in self.phrases.variants("switch_ack", "de"):
                 line = format_receipt(fill(template, anrede=address), [place] if place else [])
-                await self.piper.synthesize(line, "de")
-                await asyncio.sleep(0.05)
+                await self._warm_line(line)
         for place in places:
             for intent in ("light_off", "light_on"):
                 for template in self.phrases.variants(intent, "de"):
-                    line = fill(template, raum=place, anrede=address)
-                    await self.piper.synthesize(line, "de")
-                    await asyncio.sleep(0.05)
+                    await self._warm_line(fill(template, raum=place, anrede=address))
+
+    async def _warm_line(self, line: str) -> None:
+        """One sentence for the cache, without taking the processor from a sentence someone is saying.
+
+        New wording means several hundred sentences. Piper and the recognition share the same cores, so the
+        warm-up steps aside while Jarvis is in use and leaves a gap after every sentence it had to render.
+        """
+        while self.coordinator.quiet_for() < WARMUP_QUIET_S:
+            await asyncio.sleep(1.0)
+        started = time.monotonic()
+        await self.piper.synthesize(line, "de")
+        rendered = time.monotonic() - started > 0.1  # A cached sentence costs nothing and needs no gap.
+        await asyncio.sleep(WARMUP_GAP_S if rendered else 0.05)
 
     async def stop(self) -> None:
         for task in list(self._tasks):

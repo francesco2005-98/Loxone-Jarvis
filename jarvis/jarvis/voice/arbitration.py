@@ -213,9 +213,11 @@ class AreaSession:
         history, spoken, playback, sources = self.history, self.last_spoken, self.last_playback, self.last_sources
         block = self.last_block
         room, command, speaker = self.last_room, self.last_command, self.room_speaker
+        targets, targets_speaker = self.last_targets, self.targets_speaker
         until = self.woke_at + limit
         self.reset()
         if self.clock() < until:
+            self.last_targets, self.targets_speaker = targets, targets_speaker
             self.history, self.last_spoken, self.last_playback, self.last_sources = history, spoken, playback, sources
             self.last_block = block
             self.last_room, self.last_command, self.room_speaker = room, command, speaker

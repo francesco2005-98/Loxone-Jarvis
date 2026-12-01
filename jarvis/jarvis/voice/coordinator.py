@@ -50,6 +50,8 @@ QUIET_AFTER_SPEECH = 0.7
 # Shorter than a real command. A false wake leaves only a blip.
 MIN_COMMAND_MS = 380
 SAID_MEMORY_S = 20.0
+# Recognition normally answers within a second. Past this the turn is given up, said and logged.
+STT_TIMEOUT = 30
 _EARLY_READINGS = {"time", "date", "timer_left", "status", "temp"}
 # A whole sentence that only asks Jarvis to be quiet, usually right after interrupting him.
 _CANCEL_PLANNED = re.compile(
@@ -101,6 +103,7 @@ class Coordinator:
         self.enroll: dict[str, EnrollJob] = {}
         self.traces = deque(maxlen=512)
         self._prepared = {}
+        self._active_at = float("-inf")
         self.scene_names = SceneNames(house)
         self.routines = Routines(house)
         self.switches = deque(maxlen=50)
@@ -115,6 +118,21 @@ class Coordinator:
         self._said: dict[str, tuple[float, str]] = {}
 
     # ------------------------------------------------------------ helpers
+    def quiet_for(self) -> float:
+        """Seconds since the last voice activity. Background work that needs the processor waits for this."""
+        if any(run.state != "done" for run in self.runs.values()):
+            return 0.0
+        if any(session.phase != Phase.IDLE for session in self.sessions.values()):
+            return 0.0
+        return time.monotonic() - self._active_at
+
+    def _nothing(self, mic: "Mic", reason: str, *notes: str, text: str = "", pause_ms: float = 0, stt_ms: float = 0) -> None:
+        """For the Logs page: the board woke up and no sentence came of it."""
+        area = self.house.areas.get(mic.area_id) if mic.area_id else None
+        self.house.voicelog.add(voicelog.dropped(
+            source="Mikrofon", area=area.name if area else mic.label, reason=reason, notes=list(notes),
+            text=text, pause_ms=pause_ms, stt_ms=stt_ms))
+
     def new_trace(self, source, area_id, station):
         trace = VoiceTrace(source, area_id, station)
         self.traces.append(trace)
@@ -182,16 +200,20 @@ class Coordinator:
             return 0
         trace = self.new_trace("esp", mic.area_id, mic.id)
         trace.mark("wake" if wake_word else "listen")
+        self._active_at = time.monotonic()
         if wake_word is not None and wake_word != "jarvis":
             trace.mark("rejected", "unknown_wake")
+            self._nothing(mic, f"Das Board meldet ein unbekanntes Weckwort: „{wake_word}“")
             return None
         if not mic.area_id or self.house.areas.get(mic.area_id) is None:
             trace.mark("rejected", "no_area")
             self.house.events.log("mic", f"{mic.label} hat keinen Bereich", "Auf der Mikrofonseite zuordnen")
+            self._nothing(mic, f"{mic.label} ist keinem Bereich zugeordnet", "Auf der Mikrofonseite einen Bereich wählen.")
             return None
         if wake_word and mic.area_id not in self.speaking and time.monotonic() < self._quiet_until.get(mic.area_id, 0.0):
             trace.mark("rejected", "echo")
             self.house.events.log("mic", f"{mic.label} hat den Nachhall gehört", "kein neuer Befehl")
+            self._nothing(mic, "Weckwort im Nachhall der letzten Ansage, kein neuer Befehl")
             return None
         session = self.session(mic.area_id)
         busy = mic.area_id in self.speaking or session.phase in (Phase.THINKING, Phase.SPEAKING)
@@ -204,6 +226,9 @@ class Coordinator:
         offer = session.offer(mic.id, wake_word is not None)
         if offer == Offer.REJECT:
             trace.mark("rejected", "arbitration")
+            if wake_word:
+                self._nothing(mic, "Weckwort abgelehnt, der Bereich war noch mit einem anderen Satz beschäftigt",
+                              f"Zustand des Bereichs: {session.phase.value}")
             return None
         if offer != Offer.FOLLOWUP:
             # A new wake is the slow path: the Audioserver link may have gone idle.
@@ -436,6 +461,13 @@ class Coordinator:
                 run.trace.mark("speech_end", moment=time.monotonic() - run.endpointer.silence_ms / 1000)
             run.trace.mark(result)
         if result == "timeout":
+            seconds = len(audio) / 32000
+            level = int(rms(audio)) if audio else 0
+            self._nothing(
+                run.mic, "Nach dem Weckwort wurde keine Sprache erkannt",
+                f"{seconds:.1f} s Ton vom Board empfangen, mittlerer Pegel {level}" if audio
+                else "Vom Board kam kein Ton an. Verbindung und Firmware des Mikrofons prüfen.",
+            )
             self.runs.pop(run.mic.id, None)
             if run.area_id:
                 self.session(run.area_id).reset()
@@ -503,10 +535,23 @@ class Coordinator:
                 asyncio.to_thread(self._identify, high_pass(audio, int(house.settings.get("mic.noise_filter"))))
             )
             who.add_done_callback(_keep)
-            if run.spec is not None and run.spec_anchor == run.endpointer.last_speech_ms:
-                pcm, transcript = await run.spec
-            else:
-                pcm, transcript = await self._transcribe(audio)
+            try:
+                if run.spec is not None and run.spec_anchor == run.endpointer.last_speech_ms:
+                    pcm, transcript = await asyncio.wait_for(asyncio.shield(run.spec), STT_TIMEOUT)
+                else:
+                    pcm, transcript = await asyncio.wait_for(self._transcribe(audio), STT_TIMEOUT)
+            except asyncio.TimeoutError:
+                mark("error", "stt_timeout")
+                log.error("speech recognition did not answer within %s s", STT_TIMEOUT)
+                house.events.log("voice", "Spracherkennung antwortet nicht", f"nach {STT_TIMEOUT} s abgebrochen")
+                self._nothing(run.mic, f"Die Spracherkennung hat {STT_TIMEOUT} s lang nicht geantwortet",
+                              "Der Server ist überlastet oder die Erkennung hängt. Hält das an, den Dienst neu starten.",
+                              pause_ms=run.endpointer.silence_ms, stt_ms=STT_TIMEOUT * 1000)
+                if self._fresh(run.area_id, run.gen) and area is not None:
+                    await house.speech.say(_failed("de"), "de", [area])
+                    session.reset()
+                    self._phase(run.area_id)
+                return
             mark("transcript", "usable" if transcript.usable else "empty")
             transcribed = time.monotonic()
             stt_ms = int((transcribed - started) * 1000)
@@ -541,6 +586,8 @@ class Coordinator:
                 return
             if session.pending is None and _hush(spoken):
                 house.events.log("voice", f"„{transcript.text}“", "Jarvis schweigt")
+                self._nothing(run.mic, "Jarvis sollte schweigen", text=transcript.text,
+                              pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms)
                 session.reset()
                 self._phase(area.id)
                 return
@@ -601,6 +648,8 @@ class Coordinator:
             if not reply and not done:
                 if followup and not session.awaiting_command:
                     house.events.log("voice", f"Nicht an Jarvis: „{transcript.text}“", "Gespräch beendet")
+                    self._nothing(run.mic, "Nicht an Jarvis gerichtet, Gespräch beendet", text=transcript.text,
+                                  pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms)
                     session.reset()
                     self._phase(area.id)
                     return
@@ -681,9 +730,11 @@ class Coordinator:
                     until = session.followup_until
                     asyncio.get_running_loop().call_later(seconds + 0.5, self._expire, area.id, until)
                     await mics.listen(run.mic)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             mark("error", "processing")
             log.exception("voice processing failed")
+            self._nothing(run.mic, f"Fehler bei der Verarbeitung: {type(exc).__name__}: {exc}",
+                          text=getattr(run, "heard", ""), pause_ms=run.endpointer.silence_ms, stt_ms=getattr(run, "stt_ms", 0))
             if self._fresh(run.area_id, run.gen) and area is not None:
                 try:
                     await house.speech.say(_failed("de"), "de", [area])
@@ -693,6 +744,7 @@ class Coordinator:
                 session.reset()
                 self._phase(run.area_id)
         finally:
+            self._active_at = time.monotonic()
             turn_stats.reset(stats_token)
             if output is not None and self._streams.get(run.area_id) is output:
                 self._streams.pop(run.area_id)
