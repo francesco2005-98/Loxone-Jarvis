@@ -94,6 +94,14 @@ export default function ai(view, ctx) {
     "reserved",
   );
   const speculative = toggle(false, () => {});
+  const fastEnd = toggle(false, () => {});
+  const confirmStyle = selectEl(
+    [
+      { value: "satz", label: "Ganzer Satz · „Sehr wohl, Sir. Ich schalte das Licht im Esszimmer ein.“" },
+      { value: "kurz", label: "Kurz · „Sehr wohl, Sir.“" },
+    ],
+    "satz",
+  );
   const quickToggle = toggle(false, () => {});
   const quietLights = toggle(false, () => {});
   const earlyWake = toggle(false, () => {});
@@ -118,7 +126,9 @@ export default function ai(view, ctx) {
       "div",
       { class: "kv" },
       ...row("Satzende nach", endSilence.row, "So lange Stille gilt als Satzende, Vorgabe 700 ms. Kürzer antwortet schneller, schneidet aber Sätze mit kurzen Denkpausen ab."),
-      ...row("Vorab-Erkennung", speculative, "Bereitet das Transkript in Sprechpausen vor. Bei Schaltbefehlen wartet Jarvis auf das Satzende, damit du dich korrigieren kannst."),
+      ...row("Schnelles Satzende", fastEnd, "Ist ein Befehl vollständig und eindeutig, etwa „Licht im Esszimmer an“, beginnt Jarvis nach 0,4 s Stille statt nach der vollen Satzende-Pause. Nie bei Tor und Alarm. Wer nach „Licht an“ kurz absetzt und dann den Raum nennt, schaltet mit dieser Option das Licht des eigenen Raums."),
+      ...row("Bestätigung", confirmStyle, "Wie Jarvis eine Schaltung bestätigt. Fehler und Teilerfolge sagt er immer vollständig."),
+      ...row("Vorab-Erkennung", speculative, "Bereitet das Transkript in Sprechpausen vor. Bei Schaltbefehlen wartet Jarvis auf das Satzende, damit du dich korrigieren kannst, außer „Schnelles Satzende“ ist eingeschaltet."),
       ...row("Nur bekannte Stimmen", knownSpeakers, "Befehle nur bei erkanntem Stimmprofil verarbeiten. Zuerst unter Übersicht ein Profil aufnehmen. Sehr kurze Antworten können unerkannt bleiben."),
       ...row("Hinweisbereiche", noticeAreas, "Für Regenhinweise und aktive Vorschläge. Bereichsnamen mit Komma trennen. Leer gilt für alle Bereiche."),
       ...row("Ruhezeit ab", quietFrom, "Ortszeit, volle Stunde. Gleiche Anfangs- und Endstunde deaktiviert die Ruhezeit."),
@@ -181,6 +191,8 @@ export default function ai(view, ctx) {
               "brain.suggestions": suggestions.value,
               "brain.decline_hours": Number(declineHours.input.value),
               "voice.speculative": speculative.querySelector("input").checked,
+              "voice.fast_end": fastEnd.querySelector("input").checked,
+              "brain.confirm_style": confirmStyle.value,
               "brain.quick": quickToggle.querySelector("input").checked,
               "brain.quiet_lights": quietLights.querySelector("input").checked,
               "live.early_wake": earlyWake.querySelector("input").checked,
@@ -303,6 +315,8 @@ export default function ai(view, ctx) {
       declineHours.input.value = v["brain.decline_hours"];
       declineHours.update();
       speculative.querySelector("input").checked = v["voice.speculative"];
+      fastEnd.querySelector("input").checked = v["voice.fast_end"];
+      confirmStyle.value = v["brain.confirm_style"];
       quickToggle.querySelector("input").checked = v["brain.quick"];
       quietLights.querySelector("input").checked = v["brain.quiet_lights"];
       earlyWake.querySelector("input").checked = v["live.early_wake"];

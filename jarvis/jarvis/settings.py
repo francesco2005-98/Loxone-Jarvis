@@ -144,11 +144,15 @@ FIELDS: dict[str, Field] = {
     "announce.silence_ms": Field(300, _int(0, 2000)),
     "voice.end_silence_ms": Field(700, _int(300, 1500)),
     "voice.speculative": Field(True, _bool),
+    # A complete, unambiguous local order ends after a short pause instead of the full end-of-sentence silence.
+    "voice.fast_end": Field(True, _bool),
     "voice.known_speakers_only": Field(False, _bool),
     "voice.free_followup": Field(False, _bool),
     "voice.followup_s": Field(8, _int(0, 20)),
     "voice.conversation_s": Field(60, _int(15, 300)),
     "brain.quick": Field(True, _bool),
+    # How a switch is confirmed: a whole sentence ("Sehr wohl, Sir. Ich schalte das Licht im Esszimmer ein.") or just the lead.
+    "brain.confirm_style": Field("satz", _choice("satz", "kurz")),
     "brain.quiet_lights": Field(False, _bool),
     "brain.thinking": Field("auto", _choice("auto", "minimal", "low", "medium", "high")),
     "brain.suggestions": Field("reserved", _choice("off", "reserved", "active")),

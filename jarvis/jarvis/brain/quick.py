@@ -42,6 +42,7 @@ _VALUE = r"(?P<value>\d{1,3}|[a-zäöüß]+) ?(?:prozent|%)?"
 _END = r"(?: bitte)?"
 _DEVICE = r"(?P<device>(?:das |die |den |der )?[a-zäöüß][a-zäöüß0-9\- ]{2,60}?)"
 _SPOT = r"(?: (?:am|an der|an dem|beim|bei der|über dem|über der|neben dem|neben der|hinter dem|hinter der) (?P<spot>[a-zäöüß0-9\- ]{2,30}?))?"
+_SPOT_FIRST = r" (?:am|an der|an dem|beim|bei der|über dem|über der|neben dem|neben der|hinter dem|hinter der) (?P<spot>[a-zäöüß0-9\- ]{2,30}?)"
 _KIND = r"(?:das |die )?(?P<kind>indirekte|indirektes|indirekten|direkte|direktes|direkten) (?:licht|beleuchtung)"
 _MOOD = r"(?P<mood>[a-zäöüß][a-zäöüß0-9\- ]{2,30}?)"
 _TIMER_VERB = r"(?:(?:stell|stelle|setz|setze|mach|mache|starte|start|leg|lege)(?: mir| uns)? )?(?:bitte )?(?:mal )?"
@@ -70,9 +71,12 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("light", re.compile(rf"^{_VERB}(?P<everywhere>überall|im ganzen haus) {_LIGHT} (?:bitte )?{_STATE}{_END}$")),
     ("light", re.compile(rf"^(?:mach|mache|macht)(?: es)? (?P<state>hell|dunkel)(?: {_PREP} {_ROOM})?{_END}$")),
     ("light", re.compile(rf"^{_VERB}(?P<lightword>{_LIGHT})(?: {_PREP} {_ROOM})?{_SPOT} (?:bitte )?{_STATE}{_END}$")),
+    # "das Licht am Fernseher im Wohnzimmer an": the place first, then the room.
+    ("light", re.compile(rf"^{_VERB}(?P<lightword>{_LIGHT}){_SPOT_FIRST} {_PREP} {_ROOM} (?:bitte )?{_STATE}{_END}$")),
     ("light", re.compile(rf"^{_VERB}{_PREP} {_ROOM} {_LIGHT} {_STATE}{_END}$")),
     ("kind", re.compile(rf"^{_VERB}{_KIND}(?: {_PREP} {_ROOM})?{_SPOT} (?:bitte )?{_STATE}{_END}$")),
     ("kind", re.compile(rf"^{_VERB}{_PREP} {_ROOM} {_KIND} {_STATE}{_END}$")),
+    ("kind", re.compile(rf"^{_VERB}{_KIND}{_SPOT_FIRST} {_PREP} {_ROOM} (?:bitte )?{_STATE}{_END}$")),
     ("mood", re.compile(rf"^(?:(?:aktiviere|starte|wähle|mach|mache|schalte)(?: mal)? )?(?:bitte )?(?:die )?(?:stimmung|lichtstimmung|szene) {_MOOD}(?: {_PREP} {_ROOM})?(?: an| ein| aktivieren)?{_END}$")),
     ("rel", re.compile(rf"^{_DIMV}{_LIGHT}(?: {_PREP} {_ROOM})? (?P<degree>deutlich |viel |etwas |ein bisschen |ein wenig |noch |ein stück )?(?P<rel>heller|dunkler|hoch|rauf|runter){_END}$")),
     ("rel", re.compile(rf"^(?:mach|mache|macht)(?: es)? (?P<degree>deutlich |viel |etwas |ein bisschen |ein wenig |noch |ein stück )?(?P<rel>heller|dunkler)(?: {_PREP} {_ROOM})?{_END}$")),
@@ -452,6 +456,10 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             if seconds is None:
                 return None
             return QuickCommand(kind, None, None, kind, value=seconds, reason=reason, scene=wake)
+        if room and kind in {"light", "named", "kind", "dim", "shade", "rel"} and re.search(
+                r"\b(?:im|in der|in dem|am|an der|beim|auf der|auf dem|neben|über|hinter)\b", room):
+            # "Fernseher im Wohnzimmer" is a place and a room, not the name of one room. Try the next pattern.
+            continue
         if kind in {"named_dim", "named_white", "read_device"}:
             device = re.sub(r"^(?:das|die|den|der) ", "", groups["device"])
             if device in {"licht", "beleuchtung", "lampe", "heizung", "temperatur"} or " im " in device:
@@ -704,21 +712,44 @@ def split_delay(text: str) -> tuple[str, int | None, str | None] | None:
     return rest, seconds, clock
 
 
+def _room_tokens(house: "House") -> set[str]:
+    names = list(getattr(house.catalog.structure, "rooms", {}).values())
+    for area in house.areas.list():
+        names += [area.name, *area.rooms]
+    return set(_tokens(" ".join(n for n in names if n)))
+
+
 def _room_key(name: str) -> str:
     return re.sub(r"[^a-zäöüß0-9]", "", name.lower())
 
 
+# The last part of a compound name says what the device is: "Wand|leuchte", "LED|streifen", "Fernseh|licht".
+_HEADS = ("beleuchtung", "leuchten", "leuchte", "lampen", "lampe", "lichter", "licht", "strahler", "streifen", "steckdose")
+# All words for "a light" count as the same weak word, so "Wandlampe" finds "Wandleuchte".
+_LIGHT_SAME = {"lampe": "licht", "lampen": "licht", "leuchte": "licht", "leuchten": "licht", "beleuchtung": "licht",
+               "lichter": "licht"}
+
+
+def _split(word: str) -> list[str]:
+    for head in _HEADS:
+        if word.endswith(head) and len(word) - len(head) >= 3:
+            return [word[: -len(head)], head]
+    return [word]
+
+
 def _tokens(text: str) -> list[str]:
     out = []
-    for word in re.findall(r"[a-zäöüß0-9]+", text.lower()):
-        if word in _STOP:
+    for raw in re.findall(r"[a-zäöüß0-9]+", text.lower()):
+        if raw in _STOP:
             continue
-        word = _SYNONYMS.get(word, word)
-        for suffix in ("es", "en", "er", "e", "s"):
-            if len(word) > 5 and word.endswith(suffix):
-                word = word[: -len(suffix)]
-                break
-        out.append(word)
+        for word in _split(raw):
+            word = _LIGHT_SAME.get(word, word)
+            word = _SYNONYMS.get(word, word)
+            for suffix in ("es", "en", "er", "e", "s"):
+                if len(word) > 5 and word.endswith(suffix):
+                    word = word[: -len(suffix)]
+                    break
+            out.append(word)
     return out
 
 
@@ -747,13 +778,19 @@ def _score(query: list[str], entry: "Entry") -> float:
     return score
 
 
-def _clear_match(query: list[str], entry: "Entry") -> bool:
-    """Every spoken word fits, and the sentence names a light or covers the whole device name."""
+def _clear_match(query: list[str], entry: "Entry", rooms: set[str] = frozenset()) -> bool:
+    """Every spoken word fits, and the sentence names a light, a distinctive part of the name, or all of it.
+
+    "Stehlampe" for "Stehlampe Ecke" and "Spot" for "Spots Küche" are enough. A room word alone is not:
+    "Küche" must not switch "Spots Küche".
+    """
     words = _words_of(entry)
     strong = [t for t in query if t not in _WEAK]
     if not all(any(_match(t, w) for w in words) for t in strong):
         return False
     if any(t in _WEAK or t in ("indirekt", "direkt") for t in query):
+        return True
+    if any(t not in rooms for t in strong):
         return True
     names = [w for w in _tokens(" ".join([entry.name, *entry.aliases])) if w not in _WEAK]
     return all(any(_match(w, t) for t in strong) for w in names)
@@ -870,7 +907,7 @@ def targets(house: "House", area: "Area", command: QuickCommand, *, choices: lis
                 choices.extend(e for score, e in ranked if ranked[0][0] - score < 1.0)
             return [], None
         best = ranked[0][1]
-        if not _clear_match(query, best):
+        if not _clear_match(query, best, _room_tokens(house)):
             return [], None
         return [best], room_label or (best.room if command.room else None)
     if command.kind == "kind":

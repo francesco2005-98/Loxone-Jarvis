@@ -67,6 +67,9 @@ class Turn:
 
     # The same actions as in done, worded for the loudspeaker ("Deckenlicht auf 30 Prozent").
     said: list[str] = field(default_factory=list)
+    # What was really sent, as (entry, action, value): the source of the spoken confirmation,
+    # and the guard against sending the same order twice in one sentence.
+    actions: list = field(default_factory=list)
 
     def completed_reply(self) -> str:
         """What was done, when no better sentence exists (Gemini fell silent or a device refused)."""
@@ -384,6 +387,9 @@ class ToolRunner:
             and turn.hold_scene.casefold() in str(value or "").casefold()
         ):
             return {"device": entry.short_id, "error": "Der Auftrag wartet noch auf die Reaktion zum Hinweis."}
+        if turn is not None and any(e.uuid == entry.uuid and a == action and str(v) == str(value) for e, a, v in turn.actions):
+            # The model asked for the same order again. A second pulse would toggle a push button back.
+            return {"device": entry.short_id, "ok": True, "feedback": "ack_only", "hinweis": "bereits ausgeführt, nicht erneut gesendet"}
         mark("target", entry.short_id)
         commands = house.catalog.commands(entry, action, value, value2, state)
         started = time.monotonic()
@@ -406,6 +412,7 @@ class ToolRunner:
         if turn is not None:
             turn.done.append(label)
             turn.said.append(spoken_action(entry.name, action, value, turn.lang))
+            turn.actions.append((entry, action, value))
         elapsed_ms = round((time.monotonic() - started) * 1000)
         house.events.log("action", label, f"{entry.room or entry.name} · Miniserver {elapsed_ms} ms")
         return {"device": entry.short_id, "ok": True, "feedback": "reported" if reported else "ack_only"}

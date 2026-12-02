@@ -20,6 +20,27 @@ const STT = [
 ];
 const BARS = 96;
 
+function since(ts) {
+  if (!ts) return "–";
+  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
+  if (s < 60) return `vor ${s} s`;
+  if (s < 3600) return `vor ${Math.round(s / 60)} Min.`;
+  return new Date(ts * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+}
+
+// What the server last saw from this board. Answers "the board woke up, did anything arrive?".
+function diagnosis(mic) {
+  const d = mic.diag || {};
+  const rows = [
+    ["Weckwort zuletzt", d.wake_at ? `${since(d.wake_at)} · ${d.wakes || 0}× seit Neustart` : "seit dem Neustart keins angekommen"],
+    ["Ergebnis", d.result ? `${d.result} (${since(d.result_at)})` : "–"],
+    ["Ton empfangen", d.audio_s !== undefined ? `${String(d.audio_s).replace(".", ",")} s` : "–"],
+    ["Verbunden seit", since(d.connected_at)],
+  ];
+  return h("div", { class: "mic-diag" }, h("div", { class: "label" }, "Diagnose"),
+    rows.map(([k, v]) => h("div", { class: "mic-diag-row" }, h("span", { class: "muted" }, k), h("span", {}, v))));
+}
+
 export default function micsPage(view, ctx) {
   const root = h("div", { class: "page" });
   view.append(root);
@@ -299,6 +320,7 @@ export default function micsPage(view, ctx) {
             h("span", { class: "label" }, mic.area_id ? "Bereich zugewiesen" : "Ohne Bereich"),
           ),
           h("div", { class: "row wrap", style: { "margin-top": "12px" } }, h("span", { class: "hint" }, `Firmware ${mic.firmware || "–"}`), h("span", { class: "spacer" }), outdated ? update : null, remove),
+          diagnosis(mic),
         ),
       );
     });

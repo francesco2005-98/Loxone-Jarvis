@@ -40,7 +40,7 @@ def test_a_follow_up_changes_the_device_just_switched(setup):
     assert sent[-1] == (dimmer.uuid, "off")
     say("Und wieder an")
     assert sent[-1] == (dimmer.uuid, "on")
-    assert say("Noch etwas heller").endswith(" Auf 42 Prozent.")
+    assert "auf 42 Prozent" in say("Noch etwas heller")
     assert sent[-1] == (dimmer.uuid, "42")
     say("Auf 60 Prozent")
     assert sent[-1] == (dimmer.uuid, "60")
@@ -49,7 +49,7 @@ def test_a_follow_up_changes_the_device_just_switched(setup):
     assert sent[-1][0] == entries["Rollo Terrasse"].uuid and sent[-2][0] == entries["Rollo Terrasse"].uuid
     assert sent[-1][1] != sent[-2][1]
     say("Stell die Heizung auf 21 Grad")
-    assert say("Noch ein Grad wärmer").endswith(" Auf 22 Grad.")
+    assert "auf 22 Grad" in say("Noch ein Grad wärmer")
     assert sent[-1][0] == entries["Raumregler Wohnzimmer"].uuid
 
 
@@ -108,7 +108,7 @@ def test_a_switch_can_be_planned_and_runs_quietly(setup):
     house.speech.say = say
     session = AreaSession(area.id)
     reply, done = run(house.coordinator.handle_text(session, area, "Mach das Licht in fünf Minuten aus", "de", None))
-    assert "in 5 Minuten" in reply and done and sent == [], "nothing is switched yet"
+    assert "In 5 Minuten schalte ich das Deckenlicht aus" in reply and done and sent == [], "nothing is switched yet"
     planned = house.timers.list(area.id)
     assert [t["kind"] for t in planned] == ["action"] and abs(planned[0]["due_at"] - time.time() - 300) < 5
     reply, _ = run(house.coordinator.handle_text(session, area, "Fahr die Rollos um 22 Uhr runter", "de", None))
@@ -156,7 +156,7 @@ def test_two_orders_in_one_sentence_run_without_gemini(setup):
     entries = allow(house, "Rollo Terrasse")
     reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, "Licht an und Rollos runter", "de", None))
     assert [uuid for uuid, _ in sent] == [dimmer.uuid, entries["Rollo Terrasse"].uuid] and len(done) == 2
-    assert reply in [fill(t, anrede="Sir") for t in DEFAULT["de"]["switch_ack"]]
+    assert "Ich schalte das Deckenlicht ein und das Rollo Terrasse fährt herunter" in reply
 
 
 def test_a_combined_order_with_an_unclear_part_stays_with_gemini(setup):
@@ -168,7 +168,7 @@ def test_a_combined_order_with_an_unclear_part_stays_with_gemini(setup):
     assert len(client.models.calls) == 1
 
 
-def test_gemini_keeps_its_own_sentence_unless_it_claims_a_state(setup):
+def test_after_a_switch_by_gemini_jarvis_says_what_was_sent(setup):
     house, area, dimmer, gate, sent = setup
     house.settings.update({"brain.quick": False})
     assert claims_state("Das Licht ist an.") and claims_state("Gedimmt auf 30 Prozent.") and claims_state("Erledigt, Sir.")
@@ -176,11 +176,27 @@ def test_gemini_keeps_its_own_sentence_unless_it_claims_a_state(setup):
     client = FakeClient([call("control", actions=[{"device": dimmer.short_id, "action": "dim", "value": "30"}], reply="Gern, Sir, etwas gemütlicher.")])
     house.brain._genai = lambda: client
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Mach es gemütlich", "de", None))
-    assert reply == "Gern, Sir, etwas gemütlicher."
+    assert "Ich dimme das Deckenlicht auf 30 Prozent" in reply, "a weak model's wording never reaches the loudspeaker"
     client = FakeClient([call("control", actions=[{"device": dimmer.short_id, "action": "dim", "value": "30"}], reply="Das Licht ist jetzt gedimmt.")])
     house.brain._genai = lambda: client
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Mach es gemütlich", "de", None))
-    assert reply in [fill(t, anrede="Sir") for t in DEFAULT["de"]["switch_ack"]]
+    assert "Ich dimme das Deckenlicht auf 30 Prozent" in reply and "gedimmt" not in reply
+
+
+def test_gemini_repeating_a_switch_sends_it_once(setup):
+    """flash-lite called control without a reply, was asked again and switched seven times."""
+    house, area, dimmer, gate, sent = setup
+    house.settings.update({"brain.quick": False})
+    tv = next(e for e in house.catalog.entries() if e.name == "Indirekte Beleuchtung TV")
+    house.catalog.update(tv.short_id, allowed=True)
+    again = call("control", actions=[{"device": tv.short_id, "action": "on"}, {"device": tv.short_id, "action": "on"}])
+    client = FakeClient([again] * 6)
+    house.brain._genai = lambda: client
+    reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, "Mach das Licht am Fernseher an", "de", None))
+    assert sent == [(tv.uuid, "on")], "one order, one pulse"
+    assert len(client.models.calls) == 1, "a successful switch is not followed by another question to the model"
+    assert done == ["Indirekte Beleuchtung TV: on"]
+    assert reply.count("Beleuchtung TV") == 1 and "Erledigt:" not in reply
 
 
 def test_a_light_that_does_not_react_is_mentioned_once(setup):

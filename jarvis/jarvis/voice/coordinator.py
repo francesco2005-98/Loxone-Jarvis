@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import random
 import re
 import logging
 import time
@@ -15,10 +16,11 @@ from typing import TYPE_CHECKING, Any
 from ..areas import Area
 from ..loxone.catalog import ACTIONS, ActionError
 from ..brain import confirm, fallback, quick, when
-from ..brain import affair, block_voice
+from ..brain import affair, block_voice, saying
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.scenes import SceneNames
 from ..brain.routines import SPLIT, Routines
+from ..brain.phrases import fill
 from ..brain.tools import Pending, Turn
 from ..people import ENROLL_SENTENCES
 from ..settings import ANREDE_LABELS
@@ -53,6 +55,9 @@ SAID_MEMORY_S = 20.0
 # Recognition normally answers within a second. Past this the turn is given up, said and logged.
 STT_TIMEOUT = 30
 _EARLY_READINGS = {"time", "date", "timer_left", "status", "temp"}
+# Silence that ends a complete local order (see _fast_order). The full pause is voice.end_silence_ms.
+FAST_END_MS = 400
+_FAST_KINDS = {"light", "dim", "named", "kind", "shade", "mood", "climate", "color", "white", "slat", "music"}
 # A whole sentence that only asks Jarvis to be quiet, usually right after interrupting him.
 _CANCEL_PLANNED = re.compile(
     r"(?:vergiss|lösch\w*|streich\w*|brich|storniere?)\b.*\b(?:vorgemerkt\w*|geplant\w*|vormerkung\w*)\b.*|"
@@ -83,6 +88,8 @@ class Run:
     trace: VoiceTrace | None = None
     spec_anchor: int = -1
     gen: int = 0
+    # The prepared transcript at spec_anchor is a complete local order: a short pause is enough.
+    fast: bool = False
 
 
 @dataclass
@@ -126,8 +133,14 @@ class Coordinator:
             return 0.0
         return time.monotonic() - self._active_at
 
+    def _board(self, mic: "Mic", result: str, **values: Any) -> None:
+        """For the microphone page: what the server last saw from this board."""
+        mic.diag.update(result=result[:160], result_at=time.time(), **values)
+        self.house.events.publish({"type": "mic", "mic": mic.public()})
+
     def _nothing(self, mic: "Mic", reason: str, *notes: str, text: str = "", pause_ms: float = 0, stt_ms: float = 0) -> None:
         """For the Logs page: the board woke up and no sentence came of it."""
+        self._board(mic, reason)
         area = self.house.areas.get(mic.area_id) if mic.area_id else None
         self.house.voicelog.add(voicelog.dropped(
             source="Mikrofon", area=area.name if area else mic.label, reason=reason, notes=list(notes),
@@ -192,6 +205,8 @@ class Coordinator:
         wake_word = (wake_word or "").strip().casefold() or None
         if wake_word:
             self.house.events.publish({"type": "board_wake", "mic": mic.id})
+            mic.diag["wakes"] = int(mic.diag.get("wakes") or 0) + 1
+            mic.diag["wake_at"] = time.time()
         if mic.id in self.enroll and wake_word is None:
             run = Run(mic, None, "enroll", Endpointer(VadConfig(no_speech_timeout_ms=8000)), state="listening")
             self.runs[mic.id] = run
@@ -253,6 +268,7 @@ class Coordinator:
                 area_id = mic.area_id
                 asyncio.get_running_loop().call_later(ARBITRATION_WINDOW, self._decide, area_id)
         self._phase(mic.area_id)
+        self._board(mic, "Weckwort angenommen, hört zu" if wake_word else "Hört ohne Weckwort zu (Nachfrage)")
         return 0
 
     def _warm_audio(self, area_id: str | None) -> None:
@@ -333,6 +349,11 @@ class Coordinator:
         if result != "continue":
             self._finish(run, result)
         elif run.kind != "enroll":
+            ep = run.endpointer
+            if run.fast and run.spec_anchor == ep.last_speech_ms and ep.silence_ms >= FAST_END_MS:
+                mark("fast_end", str(ep.silence_ms))
+                self._finish(run, "end")
+                return
             self._speculate(run)
 
     def _vad(self, noise: int, followup: bool = False) -> VadConfig:
@@ -350,7 +371,7 @@ class Coordinator:
             run.spec = None
         if run.spec is None and ep.silence_ms >= SPECULATE_MS:
             anchor = run.spec_anchor = ep.last_speech_ms
-            run.spec = asyncio.ensure_future(self._transcribe(bytes(run.audio)))
+            run.spec = asyncio.ensure_future(self._transcribe(bytes(run.audio), run.area_id))
             run.spec.add_done_callback(lambda done, run=run, anchor=anchor: self._maybe_finish(run, anchor, done))
 
     def _maybe_finish(self, run: Run, anchor: int, done: asyncio.Future) -> None:
@@ -365,6 +386,12 @@ class Coordinator:
             self.prepare(transcript.text, self.house.areas.get(run.area_id))
         if transcript.usable and self.complete(transcript.text, session):
             self._finish(run, "end")
+            return
+        area = self.house.areas.get(run.area_id) if run.area_id else None
+        run.fast = transcript.usable and self._fast_order(transcript.text, session, area)
+        if run.fast and run.endpointer.silence_ms >= FAST_END_MS:
+            mark("fast_end", str(run.endpointer.silence_ms))
+            self._finish(run, "end")
 
     def prepare(self, text: str, area: Area | None) -> None:
         """Resolve an ordinary switch during a pause. Only a matching final transcript consumes it."""
@@ -378,6 +405,30 @@ class Coordinator:
             revision = (self.house.catalog.revision, self.house.areas.revision)
             self._prepared[area.id] = (command, revision, entries, room)
 
+    def _fast_order(self, text: str, session: AreaSession | None, area: Area | None) -> bool:
+        """A whole order for one clear target, so a short pause cannot be the middle of the sentence.
+
+        Never for the gate or the alarm, never when the sentence ends in a word that carries on ("und",
+        "aber", "nicht"), and never while a question waits for an answer.
+        """
+        if area is None or not self.house.settings.get("voice.fast_end") or not self.house.settings.get("brain.quick"):
+            return False
+        if session is not None and (session.pending is not None or session.affair is not None):
+            return False
+        woke, rest = split_wake(text)
+        words = (rest if woke else text).strip(" .!?,").casefold()
+        if not words or re.search(r"\b(?:und|oder|aber|dann|sondern|außer|ausser|nicht|bitte nicht|mit|bei|im|in|am|auf)$", words):
+            return False
+        command = quick.parse(words)
+        if command is None or command.kind not in _FAST_KINDS:
+            return False
+        if command.kind == "music":
+            return command.action in {"pause", "play", "louder", "quieter", "next", "previous", "volume"}
+        if command.room and not self.house.catalog.has_room(command.room) and self.house.areas.find(command.room, exact=True) is None:
+            return False
+        entries, _ = quick.targets(self.house, area, command)
+        return bool(entries) and not any(e.critical for e in entries)
+
     def complete(self, text: str, session: AreaSession | None = None) -> bool:
         """Only finish a read-only request early. Actions can still be corrected."""
         if session is not None and (session.pending is not None or session.affair is not None):
@@ -385,7 +436,7 @@ class Coordinator:
         command = quick.parse(text)
         return command is not None and command.kind in _EARLY_READINGS
 
-    async def _transcribe(self, audio: bytes):
+    async def _transcribe(self, audio: bytes, area_id: str | None = None):
         house = self.house
         pcm = high_pass(audio, int(house.settings.get("mic.noise_filter")))
         transcript = await asyncio.to_thread(
@@ -393,7 +444,7 @@ class Coordinator:
             pcm,
             model=house.settings.get("stt.model"),
             language=house.settings.get("stt.language"),
-            prompt=self._stt_prompt(),
+            prompt=self._stt_prompt(area_id),
         )
         return pcm, transcript
 
@@ -448,6 +499,7 @@ class Coordinator:
             self.runs.pop(run.mic.id, None)
             return
         run.state = "done"
+        run.mic.diag["audio_s"] = round(len(run.audio) / 32000, 1)
         # One RUN_END while the board still streams. After STT_VAD_END the board waits for a
         # RUN_END, but drops one that arrives while its microphone is still stopping, and then
         # never listens for "Jarvis" again until it reconnects.
@@ -476,21 +528,49 @@ class Coordinator:
         self.house.background(self._process(run, audio), "voice")
 
     # ------------------------------------------------------------ process
-    def _stt_prompt(self) -> str:
-        """Names Whisper may lean on: areas and rooms first, then devices."""
+    def _stt_prompt(self, area_id: str | None = None) -> str:
+        """Names the recognition should lean on, the speaking room first.
+
+        Kroko takes the first 48 as hotwords and Whisper the first 400 characters, so in a large house the
+        order decides which names help: the room the board is in, its devices and moods, then every Loxone
+        room, the other areas and audio zones, then the remaining devices.
+        """
+        house = self.house
+        catalog = house.catalog
+        state = house.miniserver.state
+        entries = catalog.entries(only_allowed=True)
+        area = house.areas.get(area_id) if area_id else None
+        here = {r.casefold() for r in (area.rooms if area else [])}
+
+        def moods(pool):
+            names = []
+            for entry in pool:
+                if entry.type == "LightControllerV2":
+                    names.extend(str(m.get("name") or "") for m in catalog.moods(entry.uuid, state))
+            return names
+
+        local = [e for e in entries if e.room and e.room.casefold() in here]
         ordered = ["Jarvis"]
-        for area in self.house.areas.list():
-            ordered.append(area.name)
-            ordered.extend(area.rooms)
-        for entry in self.house.catalog.entries(only_allowed=True):
-            ordered.append(entry.name)
-            ordered.extend(entry.aliases)
+        if area is not None:
+            ordered += [area.name, *area.rooms]
+            for entry in local:
+                ordered += [entry.name, *entry.aliases]
+            ordered += moods(local)
+        ordered += sorted(set((getattr(catalog, "structure", None) and catalog.structure.rooms or {}).values()))
+        for other in house.areas.list():
+            ordered += [other.name, *other.rooms]
+        ordered += [z.name for z in house.miniserver.structure.zones()]
+        for entry in entries:
+            ordered += [entry.name, *entry.aliases]
+        ordered += moods(entries)
         seen: list[str] = []
+        known: set[str] = set()
         for name in ordered:
             name = (name or "").strip()
-            if name and name not in seen:
+            if name and name.casefold() not in known and not re.fullmatch(r"[A-Z]{0,3}\d+", name):
+                known.add(name.casefold())
                 seen.append(name)
-        return ", ".join(seen)[:400]
+        return ", ".join(seen)[:600]
 
     def _identify(self, pcm: bytes) -> str | None:
         recognizer = self.house.speaker
@@ -539,7 +619,7 @@ class Coordinator:
                 if run.spec is not None and run.spec_anchor == run.endpointer.last_speech_ms:
                     pcm, transcript = await asyncio.wait_for(asyncio.shield(run.spec), STT_TIMEOUT)
                 else:
-                    pcm, transcript = await asyncio.wait_for(self._transcribe(audio), STT_TIMEOUT)
+                    pcm, transcript = await asyncio.wait_for(self._transcribe(audio, run.area_id), STT_TIMEOUT)
             except asyncio.TimeoutError:
                 mark("error", "stt_timeout")
                 log.error("speech recognition did not answer within %s s", STT_TIMEOUT)
@@ -556,6 +636,7 @@ class Coordinator:
             transcribed = time.monotonic()
             stt_ms = int((transcribed - started) * 1000)
             run.heard, run.stt_ms = transcript.text if transcript.usable else "", stt_ms
+            self._board(run.mic, f"Erkannt: „{transcript.text[:80]}“" if transcript.usable else "Erkennung ohne verwertbaren Satz")
             if self.runs.get(run.mic.id) is run:
                 self.runs.pop(run.mic.id, None)
             if not self._fresh(run.area_id, run.gen):
@@ -566,11 +647,13 @@ class Coordinator:
                 return
             said = self._recent_said(area.id)
             if not transcript.usable:
-                if not house.settings.get("voice.free_followup") or run.kind == "followup" or self._blip(run, session):
-                    # Room noise, or a wake the model invented. Stay quiet.
-                    await self._drop(area, run, "Kein Satz")
+                if run.kind == "followup" or self._blip(run, session) or not run.endpointer.speech_started:
+                    # Room noise, or a wake the model invented. Stay quiet, but say so in the log.
+                    await self._drop(area, run, "Kein verwertbarer Satz erkannt")
                     return
-                await self._say_line(area, run, _missed(transcript.lang or "de"), transcript.lang or "de", "", stt_ms, started)
+                # Someone said "Jarvis" and then spoke: an answer is owed, even if it is only that he did not understand.
+                await self._say_line(area, run, _missed(transcript.lang or "de"), transcript.lang or "de",
+                                     transcript.text, stt_ms, started)
                 return
             woke, rest = split_wake(transcript.text)
             spoken = rest if woke else transcript.text
@@ -813,6 +896,7 @@ class Coordinator:
         mark("rejected", reason)
         session = self.session(area.id)
         self.house.events.log("voice", reason, "")
+        self._board(run.mic, reason)
         self.house.voicelog.add(voicelog.dropped(
             source="Mikrofon", area=area.name, reason=reason, text=getattr(run, "heard", ""),
             pause_ms=run.endpointer.silence_ms, stt_ms=getattr(run, "stt_ms", 0)))
@@ -1294,7 +1378,7 @@ class Coordinator:
                 outcomes.append(False)
         if not all(outcomes):
             return _group_result([e for e, *_ in offer.actions], outcomes, lang), turn.done
-        return self.house.phrases.pick("switch_ack" if turn.awaiting_state else "offer_done", lang, anrede=anrede), turn.done
+        return self.confirmation(turn), turn.done
 
     def _may_suggest(self, area: Area) -> bool:
         """Background suggestions for instant commands: only with Gemini, other devices around and a pause since the last."""
@@ -1356,7 +1440,7 @@ class Coordinator:
             ok = all(r.get("ok") for r in results)
             if not ok:
                 return _group_result([e for e, *_ in pending.actions], [bool(r.get("ok")) for r in results], lang), turn.done
-            return self.house.phrases.pick("switch_ack", lang, anrede=self._anrede(turn)), turn.done
+            return self.confirmation(turn), turn.done
         try:
             reply = await self.house.config_agent.resume(pending, turn)
         except BrainUnavailable:
@@ -1449,7 +1533,18 @@ class Coordinator:
             return None
         turn = Turn(area=area, lang=lang, text=text, person_id=person_id)
         self.house.events.log("timer", f"Vorgemerkt {wert}: {label}", area.name)
-        return self.house.phrases.pick("action_set", lang, anrede=self._anrede(turn), wert=wert), [f"Vorgemerkt {wert}: {label}"]
+        anrede = self._anrede(turn)
+        planned = [f"Vorgemerkt {wert}: {label}"]
+        if lang == "de" and len(entries) == 1:
+            # "Sehr wohl, Sir. In fünf Minuten schalte ich das Deckenlicht aus." Says what, not only when.
+            value = command.scene if command.kind == "mood" else command.value
+            place = saying.room_phrase(entries[0].room) if command.room else ""
+            part = saying.clause(entries[0], command.action, value, place)
+            if part and part.startswith("Ich "):
+                verb, _, rest = part[4:].partition(" ")
+                lead = fill(random.choice(saying.LEADS["de"]), anrede=anrede)
+                return f"{lead} {wert[:1].upper()}{wert[1:]} {verb} ich {rest}.", planned
+        return self.house.phrases.pick("action_set", lang, anrede=anrede, wert=wert), planned
 
     async def run_scheduled(self, timer: dict) -> None:
         """A planned command is due. It runs quietly; only a failure is spoken."""
@@ -1502,7 +1597,7 @@ class Coordinator:
                 turn.failed_devices.extend(e.name for e in entries)
         if turn.failed_devices:
             return turn.completed_reply() if turn.done else self.house.phrases.pick("failed", turn.lang, anrede=self._anrede(turn))
-        return self.house.phrases.pick("switch_ack" if turn.awaiting_state else "offer_done", turn.lang, anrede=self._anrede(turn))
+        return self.confirmation(turn)
 
     async def _combined(self, turn: Turn, text: str) -> str | None:
         """ "Licht an und Rollos runter", "Licht im Flur und in der Küche aus": nothing is sent before every part is clear."""
@@ -1601,8 +1696,7 @@ class Coordinator:
                 outcomes.append(False)
         if not all(outcomes):
             return _group_result([e for e, *_ in actions], outcomes, turn.lang)
-        return self.house.phrases.pick("switch_ack",
-                                      turn.lang, anrede=self._anrede(turn))
+        return self.confirmation(turn, named_room=True)
 
     async def _quick(self, turn: Turn, command_text: str | None = None, *, command: quick.QuickCommand | None = None,
                      selected=None) -> str | None:
@@ -1762,8 +1856,8 @@ class Coordinator:
             return _group_result(entries, outcomes, turn.lang)
         if quiet and ok:
             return ""
-        if ok and turn.awaiting_state:
-            return quick.receipt(command, room, turn.lang, anrede, book)
+        if ok:
+            return self.confirmation(turn, named_room=bool(command.room), house_wide=command.scope == "house")
         return quick.reply(command, room, turn.lang, anrede, ok, book)
 
     async def _quick_music(self, turn: Turn, command: quick.QuickCommand, anrede: str | None) -> str | None:
@@ -1890,6 +1984,14 @@ class Coordinator:
             return book.pick("wake_set", lang, anrede=anrede, wert=wert if command.clock else soon)
         return book.pick("timer_set" if command.kind == "timer" else "reminder_set", lang, anrede=anrede, wert=wert)
 
+    def confirmation(self, turn: Turn, *, named_room: bool = False, house_wide: bool = False) -> str:
+        """What this sentence made the house do, spoken in whole sentences. See brain/saying.py."""
+        return saying.confirmation(
+            turn.actions, lang=turn.lang, anrede=self._anrede(turn), book=self.house.phrases,
+            style=self.house.settings.get("brain.confirm_style"), local_rooms=turn.area.rooms,
+            named_room=named_room, house_wide=house_wide,
+        )
+
     def _anrede(self, turn: Turn) -> str | None:
         anrede = self.house.people.address(turn.person_id)[0] if turn.person_id else None
         return anrede or ANREDE_LABELS.get(self.house.settings.get("house.default_anrede"))
@@ -1905,6 +2007,10 @@ class Coordinator:
             }
             if error and error.status in messages:
                 return messages[error.status][0 if turn.lang == "de" else 1]
+            if error and str(error).startswith("TimeoutError"):
+                tail = f", {self._anrede(turn)}" if self._anrede(turn) else ""
+                return (f"Verzeihung{tail}, Gemini hat zu lange gebraucht. Ich habe abgebrochen." if turn.lang == "de"
+                        else f"My apologies{tail}, Gemini took too long. I stopped waiting.")
             return self.house.phrases.pick("offline", turn.lang, anrede=self._anrede(turn))
         house = self.house
         runner = house.brain.runner
@@ -1936,10 +2042,7 @@ class Coordinator:
             return _group_result(targets, outcomes, turn.lang)
         if not targets:
             return self.house.phrases.pick("failed", turn.lang, anrede=self._anrede(turn))
-        if turn.awaiting_state:
-            return self.house.phrases.pick("switch_ack", turn.lang, anrede=self._anrede(turn))
-        intent = {"on": "light_on", "off": "light_off", "up": "shade_up", "down": "shade_down"}[command.action]
-        return self.house.phrases.pick(intent, turn.lang, anrede=self._anrede(turn))
+        return self.confirmation(turn)
 
     # --------------------------------------------------------- enrollment
     async def start_enroll(self, person_id: str, mic_id: str) -> None:

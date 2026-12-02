@@ -281,11 +281,34 @@ def polish(text: str) -> str:
     if not text:
         return text
     text = re.sub(r"\bpro zent\b", "Prozent", text, flags=re.IGNORECASE)
+    text = _mend_licht(text)
 
     def one(match: re.Match[str]) -> str:
         return _MISHEARD.get(match.group(0).casefold(), match.group(0))
 
     return re.sub(r"[A-Za-zÄÖÜäöüß]+", one, text)
+
+
+# "Licht" heard as "Nicht" at the start of an order. Only where "nicht" cannot be meant: no verb, just a
+# place and an or aus ("Nicht im Wohnzimmer an"). "Mach das Licht nicht an" stays a refusal.
+_NICHT = re.compile(
+    r"^(?P<lead>(?:(?:hey |ok |okay )?jarvis[,.!]? )?(?:(?:mach|mache|schalte|schalt|dreh)(?: mal)? (?:bitte )?)?(?:das |die )?)"
+    r"(?P<word>nicht)(?P<rest> (?:im|in der|in dem|am|auf der|auf dem|beim|überall|im ganzen haus)\b[^,;]*? (?:an|aus|ein)[.!]?)$",
+    re.IGNORECASE,
+)
+
+
+def _mend_licht(text: str) -> str:
+    match = _NICHT.match(text.strip())
+    if not match:
+        return text
+    lead = match["lead"]
+    if re.search(r"\b(?:mach|mache|schalte|schalt|dreh)\b", lead, re.I) and not re.search(r"\b(?:das|die)\s*$", lead, re.I):
+        return text  # "Mach nicht im Wohnzimmer an" is not a misheard light.
+    word = "Licht" if match["word"][0].isupper() else "licht"
+    if re.search(r"\bdie\s*$", lead, re.I):
+        word = "Lichter" if word[0].isupper() else "lichter"
+    return f"{lead}{word}{match['rest']}"
 
 
 # Only forms that are not German words. A real word is left for the name corrector.
@@ -305,6 +328,8 @@ _MISHEARD = {
     "garagentohr": "Garagentor",
     "fensta": "Fenster",
     "lamelen": "Lamellen",
+    "sakhalo": "Sag Hallo",
+    "sagallo": "Sag Hallo",
 }
 
 

@@ -128,7 +128,7 @@ def test_every_wake_that_leads_to_nothing_is_explained(house):
         coordinator.on_audio(mic, tone(0.5, 20))
         await coordinator.on_stop(mic, False)
         # A recognition that hangs is given up instead of waiting forever.
-        async def stuck(audio):
+        async def stuck(audio, area_id=None):
             await asyncio.sleep(5)
             return audio, Transcript("Licht an", "de", 0.0, 0.0)
 

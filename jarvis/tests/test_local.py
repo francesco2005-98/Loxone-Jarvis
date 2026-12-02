@@ -87,7 +87,7 @@ def test_brightness_without_a_number(home):
 
 def test_blinds_move_a_bit_and_everywhere(home):
     house, say, sent, entries, area = home
-    assert say("Mach die Rollos ein Stück runter").endswith(" Auf 60 Prozent.")
+    assert "Das Rollo Süd fährt auf 60 Prozent" in say("Mach die Rollos ein Stück runter")
     assert sent[-1] == ("jal", "manualPosition/60")
     say("Rollos ein bisschen hoch")
     assert sent[-1] == ("jal", "manualPosition/20")
@@ -95,15 +95,15 @@ def test_blinds_move_a_bit_and_everywhere(home):
     assert sent[-1] == ("jal", "manualPosition/50")
     say("Alle Rollos im ganzen Haus hoch")
     assert sent[-1] == ("jal", "FullUp")
-    assert say("Mach überall die Rollos runter").endswith(" Im ganzen Haus.")
+    assert "Die Rollos im ganzen Haus fahren herunter" in say("Mach überall die Rollos runter")
     assert sent[-1] == ("jal", "FullDown")
     assert quick.parse("Mach überall die Rollos runter").scope == "house"
 
 
 def test_heating_goes_up_by_degrees(home):
     house, say, sent, entries, area = home
-    assert say("Heizung im Bad wärmer").endswith(" Im Bad auf 22,5 Grad.")
-    assert say("Mach die Heizung im Bad zwei Grad kälter").endswith(" Im Bad auf 19,5 Grad.")
+    assert "Ich stelle die Heizung im Bad auf 22,5 Grad" in say("Heizung im Bad wärmer")
+    assert "Ich stelle die Heizung im Bad auf 19,5 Grad" in say("Mach die Heizung im Bad zwei Grad kälter")
     assert [uuid for uuid, _ in sent] == ["irc", "irc"]
     assert quick.parse("Stell die Heizung auf 21,5 Grad").value == 21.5
 

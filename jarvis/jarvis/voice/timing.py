@@ -18,6 +18,9 @@ class SwitchTiming:
     station: str = ""
     writes: int = 0
     acknowledgements: int = 0
+    # The slowest single command from write to acknowledgement. Between two commands of one sentence the
+    # model may have been thinking; that time is not the Miniserver's.
+    slowest_ack: float | None = None
 
     def measurements(self) -> dict:
         if self.first_send is None:
@@ -26,8 +29,8 @@ class SwitchTiming:
                 "acknowledgements": self.acknowledgements}
         if self.speech_end is not None:
             data["speech_to_send_ms"] = (self.first_send - self.speech_end) * 1000
-        if self.last_ack is not None:
-            data["ack_ms"] = (self.last_ack - self.first_send) * 1000
+        if self.slowest_ack is not None:
+            data["ack_ms"] = self.slowest_ack * 1000
         return data
 
 

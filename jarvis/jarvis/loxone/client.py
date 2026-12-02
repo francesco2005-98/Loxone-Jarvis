@@ -122,7 +122,9 @@ class MiniserverClient:
     async def _command_now(self, uuid: str, cmd: str) -> p.Reply:
         if not self.connected or self._ws is None:
             raise NotConnected("Miniserver nicht verbunden")
+        sent = time.monotonic()
         text = await self._request(f"jdev/sps/io/{uuid}/{cmd}")
+        took = time.monotonic() - sent
         reply = p.parse_reply(text)
         if reply is None:
             raise RuntimeError("unerwartete Antwort vom Miniserver")
@@ -131,6 +133,7 @@ class MiniserverClient:
         if trace is not None and reply.ok:
             trace.last_ack = time.monotonic()
             trace.acknowledgements += 1
+            trace.slowest_ack = took if trace.slowest_ack is None else max(trace.slowest_ack, took)
         return reply
 
     # ---------------------------------------------------------------- loop

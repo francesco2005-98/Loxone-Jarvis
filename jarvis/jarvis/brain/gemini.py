@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from ..voice.sentence_output import current_output, split_sentences
+from ..voice.sentence_output import current_output, first_sentences, speakable, split_sentences
 from ..voice.timing import turn_stats
 from ..location import sun_times
 from ..settings import ANREDE_LABELS
@@ -32,6 +32,13 @@ THINKING_HEADROOM = {None: 0, "minimal": 160, "low": 900, "medium": 2500, "high"
 HISTORY_ITEMS = 6
 # A web search that is still running after this long gets one short spoken line first.
 HOLD_AFTER = 1.0
+# Any answer still silent after this long gets "Einen Moment" first, so the wait is not mistaken for a failure.
+HOLD_ANY = 2.5
+# Longest wait for one request. A web search may take longer than a plain answer.
+ANSWER_TIMEOUT = 12.0
+SEARCH_TIMEOUT = 25.0
+# A short answer is at most this many sentences, also when the model writes more.
+MAX_SENTENCES = 3
 # See the [Nachfrage] and [Ausführlich] rules in prompt.RULES.
 FOLLOWUP_TAG = "[Nachfrage]"
 DETAIL_TAG = "[Ausführlich]"
@@ -193,11 +200,15 @@ class Brain:
         client = self._genai()
         started = time.monotonic()
         stats = turn_stats.get()
+        searching = any(getattr(tool, "google_search", None) is not None for tool in (getattr(config, "tools", None) or []))
+        limit = SEARCH_TIMEOUT if searching else ANSWER_TIMEOUT
         try:
             if output is None:
-                response = await client.aio.models.generate_content(model=self.model, contents=contents, config=config)
+                response = await asyncio.wait_for(
+                    client.aio.models.generate_content(model=self.model, contents=contents, config=config), limit)
             else:
-                response = await output.receive(self._receive_stream(client, contents, config, output, grounded))
+                response = await asyncio.wait_for(
+                    output.receive(self._receive_stream(client, contents, config, output, grounded)), limit)
         except errors.APIError as exc:
             self.last_error = f"{exc.code}: {exc.message}"[:200]
             self._note_call(stats, started, self.last_error)
@@ -212,7 +223,8 @@ class Brain:
                 self._note_call(stats, started, self.last_error)
                 raise BrainUnavailable(self.last_error) from exc
             raise
-        self._note_call(stats, started)
+        meta = getattr(response, "usage_metadata", None)
+        self._note_call(stats, started, tokens=int(getattr(meta, "prompt_token_count", 0) or 0))
         self.last_latency_ms = int((time.monotonic() - started) * 1000)
         self.last_error = None
         usage = getattr(response, "usage_metadata", None)
@@ -228,10 +240,11 @@ class Brain:
         )
         return response
 
-    def _note_call(self, stats: dict | None, started: float, error: str | None = None) -> None:
+    def _note_call(self, stats: dict | None, started: float, error: str | None = None, tokens: int = 0) -> None:
         """For the Logs page: how long this sentence waited for Gemini before the first word could be spoken."""
         if stats is None:
             return
+        stats["input_tokens"] = max(int(stats.get("input_tokens") or 0), tokens)
         now = time.monotonic()
         stats["gemini_calls"] = stats.get("gemini_calls", 0) + 1
         stats["gemini_ms"] = stats.get("gemini_ms", 0.0) + (now - started) * 1000
@@ -424,6 +437,8 @@ class Brain:
         system = self.system_for(turn, config_available)
         declarations = self.runner.declarations(config_available)
         output = current_output.get()
+        if output is not None:
+            output.limit = None if turn.detailed else MAX_SENTENCES
         config = self._config(system + (VOICE_RULE if output else ""), declarations, long=turn.detailed)
         contents = list(history[-HISTORY_ITEMS:])
         tags = [tag for tag, on in ((FOLLOWUP_TAG, turn.followup), (DETAIL_TAG, turn.detailed)) if on]
@@ -434,7 +449,11 @@ class Brain:
             if output:
                 output.check()
             if output and step == 0:
-                response = await self.generate(contents, config, output=output)
+                hold = asyncio.get_running_loop().call_later(HOLD_ANY, output.offer_hold, turn.hold)
+                try:
+                    response = await self.generate(contents, config, output=output)
+                finally:
+                    hold.cancel()
             else:
                 response = await self.generate(contents, config)
             if output:
@@ -461,6 +480,7 @@ class Brain:
                 break
             parts = []
             done_already = True
+            before = len(turn.actions)
             for call in calls:
                 args = dict(call.args or {})
                 result = await self.runner.run(call.name, args, turn)
@@ -473,11 +493,22 @@ class Brain:
                 text = turn.final_text
                 contents.append(types.Content(role="model", parts=[types.Part.from_text(text=text)]))
                 break
+            only_control = all(c.name == "control" for c in calls)
+            if done_already and turn.pending is None and only_control and turn.actions:
+                # The house did what was asked. Jarvis says so himself, from what was really sent; asking the
+                # model again only invites it to send the same order a second time.
+                text = self.house.coordinator.confirmation(turn)
+                contents.append(types.Content(role="model", parts=[types.Part.from_text(text=text)]))
+                break
+            if only_control and turn.actions and len(turn.actions) == before and step > 0:
+                # A round that sent nothing new: the model is repeating itself.
+                text = self.house.coordinator.confirmation(turn)
+                break
             if done_already and spoken and turn.pending is None:
-                # Gemini's own sentence fits the conversation. Only a claim the device has not confirmed is replaced.
-                unconfirmed = turn.awaiting_state and all(c.name == "control" for c in calls) and claims_state(spoken)
-                text = (self.house.phrases.pick("switch_ack", turn.lang, anrede=self.house.coordinator._anrede(turn))
-                        if unconfirmed else spoken)
+                # Music, timers, notes: the model's own sentence fits, unless it claims a state nobody reported.
+                text = spoken
+                if turn.awaiting_state and claims_state(spoken) and turn.actions:
+                    text = self.house.coordinator.confirmation(turn)
                 contents.append(types.Content(role="model", parts=[types.Part.from_text(text=text)]))
                 break
             if turn.final_text and len(calls) == 1 and calls[0].name == "web_search":
@@ -493,6 +524,9 @@ class Brain:
                 "Es wurde keine Aktion ausgeführt. Wenn dir etwas fehlt, frag konkret nach."
             )
         text = re.sub(re.escape(SILENT), "", text, flags=re.IGNORECASE).strip()
+        text = speakable(text)
+        if not turn.detailed and not (output and output.sentences):
+            text = first_sentences(text, MAX_SENTENCES)
         if not text:
             if turn.pending:
                 text = turn.pending.question
@@ -549,7 +583,7 @@ class Brain:
         said = "\n\n".join(part for part in (instruction, turn.text) if part)
         contents.append(types.Content(role="user", parts=[types.Part.from_text(text=said)]))
         response = await self.generate(contents, config)
-        return (response.text or "").strip().strip("„“\"")
+        return first_sentences(speakable((response.text or "").strip().strip("„“\"")), MAX_SENTENCES)
 
     async def due_sentence(self, timer: dict, anrede: str | None) -> str:
         """One spoken sentence for a due timer or reminder, in the configured personality."""
@@ -619,7 +653,7 @@ class Brain:
             "in fünf bis sechs gesprochenen Sätzen, verständlich und anschaulich wie ein guter Erklärer, "
             "mit dem Wichtigsten zuerst"
             if turn.detailed
-            else "in höchstens zwei gesprochenen Sätzen"
+            else "in ein bis drei kurzen gesprochenen Sätzen, die Antwort im ersten"
         )
         system = (
             self.house.settings.get("gemini.system_prompt")
@@ -639,7 +673,10 @@ class Brain:
         response = (await self.generate(contents, config, output=output, grounded=True) if output
                     else await self.generate(contents, config))
         turn.search_sources = _source_titles(response)
-        return _whole(response, (response.text or "").strip()) or (
+        answer = speakable(_whole(response, (response.text or "").strip()))
+        if not turn.detailed and not output:
+            answer = first_sentences(answer, MAX_SENTENCES)
+        return answer or (
             "Dazu finde ich leider nichts." if turn.lang == "de" else "I'm afraid I found nothing on that.")
 
 

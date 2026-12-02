@@ -52,7 +52,7 @@ def test_the_board_run_ends_in_one_message(house):
     events = record_events(house)
     coordinator = house.coordinator
 
-    async def transcribe(audio):
+    async def transcribe(audio, area_id=None):
         return audio, Transcript("Licht aus", "de", 0.0, 0.0)
 
     async def handle_text(*args, **kwargs):
@@ -101,7 +101,7 @@ def test_a_new_command_while_thinking_discards_the_old_answer(house):
         from jarvis.voice.coordinator import Run
         from jarvis.voice.vad import Endpointer
 
-        async def transcribe(audio):
+        async def transcribe(audio, area_id=None):
             return audio, Transcript("alt", "de", 0.0, 0.0)
 
         coordinator._transcribe = transcribe
@@ -131,7 +131,7 @@ def test_a_followup_that_starts_with_jarvis_is_a_new_command(house):
     async def say(*a, **k):
         return True
 
-    async def transcribe(audio):
+    async def transcribe(audio, area_id=None):
         return audio, Transcript("Jarvis, Licht aus", "de", 0.0, 0.0)
 
     coordinator.handle_text = handle_text
@@ -170,7 +170,7 @@ def test_the_tail_of_his_own_sentence_is_not_a_new_command(house):
         seen.append("said")
         return True
 
-    async def transcribe(audio):
+    async def transcribe(audio, area_id=None):
         return audio, Transcript("Licht im Wohnzimmer ist an", "de", 0.0, 0.0)
 
     coordinator.handle_text = handle_text
@@ -202,7 +202,7 @@ def test_a_short_blip_does_not_make_him_answer(house):
         said.append(text)
         return True
 
-    async def transcribe(audio):
+    async def transcribe(audio, area_id=None):
         return audio, Transcript("hm na", "de", 0.0, 0.0)
 
     coordinator._transcribe = transcribe
@@ -483,7 +483,7 @@ def test_tv_command_after_board_wake_is_ignored_with_speaker_filter(house):
     house.settings.update({"voice.known_speakers_only": True})
     coordinator._identify = lambda pcm: None
 
-    async def transcribe(audio):
+    async def transcribe(audio, area_id=None):
         return audio, Transcript("Licht aus", "de", 0.0, 0.0)
 
     coordinator._transcribe = transcribe

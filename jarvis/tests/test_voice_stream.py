@@ -66,7 +66,7 @@ def test_voice_delivery_over_gemini_sse(house, channel, length):
         house.brain._genai = lambda: client
         house.piper.prerender = lambda *args: None
 
-        async def transcribe(audio):
+        async def transcribe(audio, area_id=None):
             return audio, transcript
 
         async def say(sentence, lang, areas):
@@ -219,7 +219,7 @@ def test_room_interrupt_closes_a_stalled_gemini_stream(house):
                     closed.set()
             return stream()
 
-        async def transcribe(audio):
+        async def transcribe(audio, area_id=None):
             return audio, Transcript("Erkläre Sterne.", "de", 0.0, 0.0)
 
         async def say(*args):

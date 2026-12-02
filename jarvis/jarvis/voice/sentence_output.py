@@ -9,6 +9,39 @@ _BOUNDARY = re.compile(r'[.!?]+[”»"’)]*(?=\s)')
 _ABBREVIATION = re.compile(r'(?:\b(?:Dr|Prof|Nr|ca|bzw|Mr|Mrs|z|B|d|h|u|a)|\b\d+)\.$', re.I)
 
 
+_LINK = re.compile(r"\[([^\]]+)\]\((?:https?://|www\.)[^)]*\)")
+_URL = re.compile(r"(?:https?://|www\.)\S+")
+_LIST = re.compile(r"(?m)^\s*(?:[-*•–]|\d{1,2}[.)])\s+")
+_HEADING = re.compile(r"(?m)^\s*#{1,6}\s*")
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
+
+
+def speakable(text: str) -> str:
+    """Only what can be said aloud: no Markdown, lists, links or emojis, one line."""
+    if not text:
+        return text
+    text = _LINK.sub(r"\1", text)
+    text = _URL.sub("", text)
+    text = _HEADING.sub("", text)
+    text = _LIST.sub("", text)
+    text = re.sub(r"`{1,3}|\*{1,3}|_{2,}", "", text)
+    text = _EMOJI.sub("", text)
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    # A list item without a full stop would run into the next one when read out.
+    text = " ".join(line if line[-1] in ".!?:;," else line + "." for line in lines)
+    return re.sub(r"\s+([.,!?;:])", r"\1", re.sub(r"\s{2,}", " ", text)).strip()
+
+
+def first_sentences(text: str, limit: int | None) -> str:
+    """The first sentences of an answer; the rest is dropped, never cut in the middle."""
+    if not limit or not text:
+        return text
+    ready, rest = split_sentences(text.strip() + " ")
+    if len(ready) <= limit:
+        return text.strip()
+    return " ".join(ready[:limit])
+
+
 def split_sentences(buffer):
     start = 0
     ready = []
@@ -32,6 +65,8 @@ class SentenceOutput:
         self.reader = None
         self.sentences = []
         self.heard = True
+        # Most sentences spoken for one answer; None for an explanation the speaker asked for.
+        self.limit = None
 
     async def receive(self, coroutine):
         self.reader = asyncio.create_task(coroutine)
@@ -48,7 +83,7 @@ class SentenceOutput:
         return bool(self.sentences) and " ".join(" ".join(self.sentences).split()) == " ".join(reply.split())
 
     def interrupted_reply(self, lang):
-        self.put("Die Antwort wurde unterbrochen." if lang == "de" else "The answer was interrupted.")
+        self.put("Die Antwort wurde unterbrochen." if lang == "de" else "The answer was interrupted.", force=True)
         return " ".join(self.sentences)
 
     def offer_hold(self, callback):
@@ -59,10 +94,12 @@ class SentenceOutput:
         if not self.current():
             raise asyncio.CancelledError
 
-    def put(self, sentence):
+    def put(self, sentence, force=False):
         self.check()
-        sentence = re.sub(r"\[still\]", "", sentence, flags=re.I).strip()
+        sentence = speakable(re.sub(r"\[still\]", "", sentence, flags=re.I)).strip()
         if not sentence:
+            return
+        if self.limit and len(self.sentences) >= self.limit and not force:
             return
         self.sentences.append(sentence)
         self._enqueue(sentence)

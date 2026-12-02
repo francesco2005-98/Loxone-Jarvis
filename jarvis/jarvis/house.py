@@ -32,7 +32,7 @@ from .settings import ANREDE_LABELS, Settings
 from .timers import TimerService
 from .tls import Certificates
 from .brain.phrases import PhraseBook, fill
-from .brain.quick import format_receipt
+from .brain import saying
 from .usage import Usage
 from .voicelog import VoiceLog
 from .voice.coordinator import Coordinator
@@ -135,17 +135,18 @@ class House:
         self._reply_warmup = self.background(self._warm_light_audio(), "light-reply-audio")
 
     async def _warm_light_audio(self) -> None:
+        """The light confirmations people hear most, rendered ahead so they start at once."""
         address = ANREDE_LABELS.get(self.settings.get("house.default_anrede"))
         rooms = sorted({e.room for e in self.catalog.entries(only_allowed=True) if e.group == "light" and e.room})
-        places = ["", "im ganzen Haus", *(f"im {room}" for room in rooms)]
+        places = ["", "im ganzen Haus", *(saying.room_phrase(room) for room in rooms)]
+        tail = f", {address}" if address else ""
         for place in places:
-            for template in self.phrases.variants("switch_ack", "de"):
-                line = format_receipt(fill(template, anrede=address), [place] if place else [])
-                await self._warm_line(line)
-        for place in places:
-            for intent in ("light_off", "light_on"):
-                for template in self.phrases.variants(intent, "de"):
-                    await self._warm_line(fill(template, raum=place, anrede=address))
+            where = f" {place}" if place else ""
+            for verb in ("ein", "aus"):
+                sentence = f"Ich schalte das Licht{where} {verb}"
+                await self._warm_line(f"{sentence}{tail}.")
+                for lead in saying.LEADS["de"]:
+                    await self._warm_line(f"{fill(lead, anrede=address)} {sentence}.")
 
     async def _warm_line(self, line: str) -> None:
         """One sentence for the cache, without taking the processor from a sentence someone is saying.

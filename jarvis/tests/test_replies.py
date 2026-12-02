@@ -4,7 +4,7 @@ import re
 
 from google.genai import types
 
-from jarvis.brain import quick
+from jarvis.brain import quick, saying
 from jarvis.brain.gemini import _whole
 from jarvis.brain.phrases import DEFAULT, fill
 from jarvis.brain.tools import Turn, spoken_action
@@ -43,10 +43,18 @@ def test_switches_are_acknowledged_like_a_butler(setup):
         assert done, sentence
         assert not TECHNICAL.search(replies[sentence]), replies[sentence]
         assert "Sir" in replies[sentence]
-    assert replies["Dimm das Licht auf 30 Prozent"].endswith(" Auf 30 Prozent.")
-    assert replies["Rollos im Wohnzimmer auf 40 Prozent"].endswith(" Im Wohnzimmer auf 40 Prozent.")
-    assert replies["Stell die Heizung auf 21,5 Grad"].endswith(" Auf 21,5 Grad.")
-    assert replies["Heizung im Wohnzimmer auf Automatik"].endswith(" Im Wohnzimmer auf Automatik.")
+    assert "Ich schalte das Deckenlicht ein" in replies["Licht an"]
+    assert "Ich schalte das Deckenlicht im Wohnzimmer aus" in replies["Mach das Licht im Wohnzimmer aus"]
+    assert "Ich dimme das Deckenlicht auf 30 Prozent" in replies["Dimm das Licht auf 30 Prozent"]
+    assert "Das Rollo Terrasse im Wohnzimmer fährt auf 40 Prozent" in replies["Rollos im Wohnzimmer auf 40 Prozent"]
+    assert "Ich stelle die Heizung auf 21,5 Grad" in replies["Stell die Heizung auf 21,5 Grad"]
+    assert "Ich stelle die Heizung im Wohnzimmer auf Automatik" in replies["Heizung im Wohnzimmer auf Automatik"]
+    for reply in replies.values():
+        assert re.fullmatch(r"[A-ZÄÖÜ][^()%]+[.]", reply), reply
+        assert not re.search(r"(?:^|\. )(?:Im|In der|Auf) [A-ZÄÖÜ]\w+\.$", reply), f"no sentence fragment: {reply}"
+    house.settings.update({"brain.confirm_style": "kurz"})
+    short, _ = run(house.coordinator.handle_text(session, area, "Licht aus", "de", None))
+    assert short in [fill(t, anrede="Sir") for t in saying.LEADS["de"]]
 
 
 def test_everyday_sentences_reach_the_right_handler():
@@ -67,7 +75,7 @@ def test_whole_house_lights_switch_without_gemini(setup):
     house.brain._genai = lambda: (_ for _ in ()).throw(AssertionError("Gemini must not be asked"))
     reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, "Mach alle Lichter im ganzen Haus aus", "de", None))
     assert done and sent == [(dimmer.uuid, "off")]
-    assert reply.endswith(" Im ganzen Haus.")
+    assert "Ich schalte das Licht im ganzen Haus aus" in reply
 
 
 def test_readings_are_sentences():

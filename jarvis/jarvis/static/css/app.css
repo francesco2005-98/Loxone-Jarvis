@@ -477,3 +477,9 @@ body.live-menu .live-panel { opacity: 1; transform: none; pointer-events: auto; 
   .logs-step { grid-template-columns: 10px minmax(0, 1fr) auto auto; }
   .logs-step .h { grid-column: 2 / -1; }
 }
+
+/* Microphone diagnosis: what the server last saw from a board */
+.mic-diag { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 0.86em; }
+.mic-diag .label { margin-bottom: 6px; }
+.mic-diag-row { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.mic-diag-row span:last-child { text-align: right; overflow-wrap: anywhere; }

@@ -26,7 +26,7 @@ from .stt import KROKO
 from .vad import FRAME_BYTES, Endpointer, VadConfig, high_pass
 from ..brain.tools import Turn
 from .coordinator import _missed, hold_line
-from .wake import has_words, split_wake
+from .wake import WAKE, has_words, split_wake
 
 if TYPE_CHECKING:
     from ..house import House
@@ -34,6 +34,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 LISTEN_SECONDS = 8.0
+# Seconds of audio after a located "Jarvis" that count as a spoken sentence rather than a pause.
+SPOKEN_AFTER_WAKE_S = 0.8
 MAX_BACKLOG = 2
 PREROLL_FRAMES = 10
 # While a sentence is still running, the start is checked for the wake word,
@@ -135,6 +137,7 @@ class LiveSession:
         self.house = house
         self._send = send
         self._send_lock = asyncio.Lock()
+        self._wake_tail_s = 0.0
         self.station = f"browser-{time.monotonic_ns()}"
         self.session = AreaSession("live")
         self.area = self._resolve_area(None)
@@ -268,7 +271,7 @@ class LiveSession:
             high_pass(pcm, int(house.settings.get("mic.noise_filter"))),
             model=house.settings.get("stt.model"),
             language=house.settings.get("stt.language"),
-            prompt=house.coordinator._stt_prompt(),
+            prompt=house.coordinator._stt_prompt(self.area.id),
         )
 
     def _maybe_early(self) -> None:
@@ -402,12 +405,15 @@ class LiveSession:
     async def _addressed(self, pcm: bytes, speculative=None):
         detector = self.house.wake_detector
         offset = None
+        self._wake_tail_s = 0.0
         if detector.available:
             offset = await asyncio.to_thread(detector.locate, pcm)
             if offset is None:
                 return None, False, ""
         transcript = await speculative if speculative is not None else await self._transcribe(pcm)
         woke, rest = split_wake(transcript.text)
+        if offset is not None:
+            self._wake_tail_s = max(0, len(pcm) - offset) / 32000
         if offset is not None and not woke:
             suffix = await self._transcribe(pcm[offset:])
             return suffix, True, suffix.text if suffix.usable else ""
@@ -488,6 +494,7 @@ class LiveSession:
             if self.phase == "idle":
                 await self._state("idle")
             if self.phase == "listening":
+                self._nothing("Nach dem Weckwort kein verwertbarer Satz, Jarvis hat nachgefragt", transcript.text)
                 await self._play_line(_missed("de"), "de", gen)
                 if self._current(gen):
                     await self._state("listening", time.monotonic() + LISTEN_SECONDS)
@@ -498,10 +505,16 @@ class LiveSession:
         if self.phase == "idle":
             if not woke:
                 mark("rejected", "no_wake")
+                if WAKE.search(transcript.text or ""):
+                    self._nothing("Weckwort erkannt, aber nicht am Satzanfang", transcript.text)
                 await self._state("idle")
                 return
             if not has_words(rest):
                 await self.send({"type": "heard", "text": transcript.text})
+                if self._wake_tail_s >= SPOKEN_AFTER_WAKE_S:
+                    # "Jarvis" was heard and a sentence followed, but nothing usable came of it.
+                    self._nothing("Weckwort erkannt, der Satz danach war nicht verständlich", transcript.text)
+                    await self._play_line(_missed(transcript.lang or "de"), transcript.lang or "de", gen)
                 await self._state("listening", time.monotonic() + LISTEN_SECONDS)
                 return
             text = rest
@@ -511,6 +524,11 @@ class LiveSession:
                 return
             text = rest if woke else transcript.text
         await self._handle(text, transcript.lang, pcm, followup, gen)
+
+    def _nothing(self, reason: str, text: str = "") -> None:
+        """For the Logs page: the tablet heard something, and no answer came of it."""
+        self.house.voicelog.add(voicelog.dropped(source="Live", area=self.area.name, reason=reason, text=text,
+                                                 stt_ms=getattr(self, "_stt_ms", 0)))
 
     def _current(self, gen: int | None) -> bool:
         return gen is None or self._gen == gen
@@ -527,6 +545,7 @@ class LiveSession:
         if not self._current(gen):
             return
         if house.settings.get("voice.known_speakers_only") and person_id is None:
+            self._nothing("Stimme nicht zugeordnet, nur bekannte Stimmen sind erlaubt", text)
             await self._end()
             return
         house.sample.capture(self.area.id, "browser", pcm, voice_trace.get())
@@ -578,6 +597,7 @@ class LiveSession:
         if not reply and not done:
             if followup:
                 house.events.log("voice", f"Live, nicht an Jarvis: „{text}“", "Gespräch beendet")
+                self._nothing("Nicht an Jarvis gerichtet, Gespräch beendet", text)
                 await self._end()
                 return
             await self._play_line(_missed(lang), lang, gen)

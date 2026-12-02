@@ -58,6 +58,8 @@ def build(*, source: str, area: str, text: str, reply: str, actions: list[str], 
         notes.append("Websuche über Gemini")
     if stats.get("gemini_error"):
         notes.append(f"Gemini-Fehler: {str(stats['gemini_error'])[:120]}")
+    if stats.get("input_tokens"):
+        notes.append(f"Größte Anfrage an Gemini: {int(stats['input_tokens']):,} Tokens".replace(",", "."))
     if stats.get("model") and calls:
         notes.append(f"Modell {stats['model']}" + (f", Nachdenken {stats['thinking']}" if stats.get("thinking") else ""))
     if spoken and voice.get("tts", 0) > 250:
@@ -65,7 +67,9 @@ def build(*, source: str, area: str, text: str, reply: str, actions: list[str], 
     if not spoken and reply:
         notes.append("Kein Wiedergabestart gemeldet")
     if switching and switching.get("ack_ms") is not None:
-        notes.append(f"Miniserver-Quittung nach {int(round(switching['ack_ms']))} ms")
+        writes = int(switching.get("writes") or 0)
+        many = f", langsamster von {writes} Befehlen" if writes > 1 else ""
+        notes.append(f"Miniserver-Quittung nach {int(round(switching['ack_ms']))} ms{many}")
     total = int(round(sum(steps.values())))
     slowest = max(steps, key=steps.get) if steps else ""
     return {

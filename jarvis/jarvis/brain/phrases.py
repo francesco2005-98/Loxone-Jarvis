@@ -345,6 +345,7 @@ DEFAULT: dict[str, dict[str, list[str]]] = {
 GENERATE = """Formuliere Bestätigungssätze für einen Sprachassistenten, genau in deinem Stil und deiner Persönlichkeit.
 Jede Situation bekommt 8 kurze Sätze (höchstens 12 Wörter), die gesprochen werden.
 Die 8 Sätze einer Situation müssen sich in der Satzform unterscheiden. Nicht denselben Kernsatz mit anderem Vorspann wiederholen, also nicht mehrfach „Das Licht ist an“ oder „Sehr wohl, das Licht ist an“.
+Kein Satz beginnt mit „Ja“, „Okay“ oder „Klar“, und jeder nennt, worum es geht (Licht, Rollos, Heizung, Uhrzeit …).
 Es sind vollständige, grammatisch richtige Sätze, wie man sie im Raum laut sagen würde: schlicht, höflich, ohne Technikwörter (Auftrag, Befehl, Steuerung, Server), ohne Klammern und ohne Wortspiele, die missverständlich klingen („es brennt“). Jeder Satz muss auch dann stimmen, wenn {raum} oder {, anrede} leer bleibt.
 Platzhalter exakt so übernehmen:
 - {raum}: Ortsangabe wie "im Esszimmer" oder leer. Muss in light_on, light_off, shade_up, shade_down vorkommen.
@@ -386,6 +387,30 @@ def fill(template: str, *, raum: str = "", anrede: str | None = None, wert: Any 
     return _clean(out)
 
 
+# What the written variants of an intent must be about. A model wrote "Ja, {raum}." for "light on".
+_SUBJECT = {
+    "light_on": r"licht|lamp|leucht|beleucht|hell|light|lamp",
+    "light_off": r"licht|lamp|leucht|beleucht|dunkel|light|lamp|dark",
+    "shade_up": r"rollo|jalousie|beschatt|rolll|raffstore|blind|shade|tageslicht|daylight",
+    "shade_down": r"rollo|jalousie|beschatt|rolll|raffstore|blind|shade|schatten",
+    "shade_stop": r"rollo|jalousie|beschatt|rolll|raffstore|blind|shade|halt|stopp|stop",
+    "climate": r"heiz|regler|temperatur|grad|heating|\{wert\}",
+}
+_TECHNICAL = re.compile(r"auftrag|befehl|miniserver|steuerung|übermittel|empfang|request|command", re.I)
+_BARE_LEAD = re.compile(r"^\s*(?:ja|jo|okay|ok|klar|yes|yeah)\b", re.I)
+
+
+def _good(intent: str, text: str) -> bool:
+    """A variant that a listener understands without having seen the order."""
+    if _TECHNICAL.search(text) or _BARE_LEAD.match(text):
+        return False
+    words = re.sub(r"\{[^}]*\}", " ", text).split()
+    if len(words) < 2:
+        return False
+    subject = _SUBJECT.get(intent)
+    return subject is None or re.search(subject, text, re.I) is not None
+
+
 def validate(data: Any) -> dict[str, dict[str, list[str]]]:
     """Keep only well-formed variants; an intent with too few falls back to the defaults."""
     book: dict[str, dict[str, list[str]]] = {}
@@ -402,6 +427,8 @@ def validate(data: Any) -> dict[str, dict[str, list[str]]]:
                     continue
                 stray = re.findall(r"\{[^}]*\}", text)
                 if any(token not in PLACEHOLDERS for token in stray):
+                    continue
+                if not _good(intent, text):
                     continue
                 good.append(text.strip())
             book[lang][intent] = good if len(good) >= MIN_VARIANTS else list(DEFAULT[lang][intent])

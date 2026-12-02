@@ -114,7 +114,7 @@ def test_explanations_get_more_sentences_quick_questions_stay_short(setup):
     run(house.coordinator.handle_text(AreaSession(area.id), area, "Wie funktioniert Quantenphysik?", "de", None))
     first, search = client.models.calls
     assert "[Ausführlich]" not in first["contents"][-1].parts[0].text
-    assert "höchstens zwei" in search["config"].system_instruction
+    assert "ein bis drei kurzen" in search["config"].system_instruction
 
 
 def test_saying_hello_is_the_answer_itself(setup):
@@ -205,7 +205,7 @@ def test_offline_light_uses_main_light(setup):
     house, area, dimmer, gate, sent = setup
     house.secrets.delete("gemini.api_key")
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Kannst du hier mal das Licht an machen", "de", None))
-    assert reply in [fill(t, anrede="Sir") for t in DEFAULT["de"]["switch_ack"]]
+    assert "Ich schalte das Deckenlicht ein" in reply and "Sir" in reply
     assert sent == [(dimmer.uuid, "on")]
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Wer hat gestern gewonnen?", "de", None))
     assert "Licht und Rollos" in reply
@@ -326,7 +326,7 @@ def test_plain_light_command_switches_without_gemini(setup):
     assert done and len(session.history) == 2
     house.settings.update({"house.default_anrede": ""})
     reply, _ = run(house.coordinator.handle_text(session, area, "Licht aus", "de", None))
-    assert reply in [fill(t) for t in DEFAULT["de"]["switch_ack"]] and "Sir" not in reply
+    assert "Ich schalte das Deckenlicht aus" in reply and "Sir" not in reply
     assert sent[-1] == (dimmer.uuid, "off")
 
 
@@ -345,7 +345,7 @@ def test_successful_action_needs_one_gemini_round(setup):
     client = FakeClient([call("control", actions=[{"device": dimmer.short_id, "action": "dim", "value": "30"}], reply="Gedimmt auf 30 Prozent.")])
     house.brain._genai = lambda: client
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Dimm das Deckenlicht auf 30 Prozent", "de", None))
-    assert reply in [fill(t, anrede="Sir") for t in DEFAULT["de"]["switch_ack"]]
+    assert "Ich dimme das Deckenlicht auf 30 Prozent" in reply, "Jarvis words the confirmation from what was sent"
     assert len(client.models.calls) == 1
     assert sent and sent[0][0] == dimmer.uuid
 
@@ -443,7 +443,7 @@ def test_blinds_dimming_and_time_without_gemini(setup):
     house.settings.update({"house.default_anrede": ""})
     session = AreaSession(area.id)
     reply, _ = run(house.coordinator.handle_text(session, area, "Fahr die Rollos im Wohnzimmer runter", "de", None))
-    assert reply.endswith(" Im Wohnzimmer.") and any(reply.startswith(fill(t)) for t in DEFAULT["de"]["switch_ack"])
+    assert "Das Rollo Terrasse im Wohnzimmer fährt herunter" in reply
     assert "(" not in reply, "a spoken receipt has no brackets"
     assert sent[-1][0] == shade.uuid
     reply, _ = run(house.coordinator.handle_text(session, area, "Dimm das Licht im Wohnzimmer auf 30 Prozent", "de", None))

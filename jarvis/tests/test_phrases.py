@@ -132,10 +132,13 @@ def test_warmed_named_switch_answers_use_piper_cache(house, monkeypatch):
         address = ANREDE_LABELS.get(house.settings.get("house.default_anrede"))
         await house._warm_light_audio()
         count = len(posted)
-        lines = [house.phrases.pick("switch_ack", "de", anrede=address) for _ in range(12)]
-        assert len(set(lines)) == 12
+        from jarvis.brain import saying
+        from jarvis.brain.phrases import fill
+
+        lines = {f"Ich schalte das Licht {verb}, {address}." for verb in ("ein", "aus")}
+        lines |= {f"{fill(lead, anrede=address)} Ich schalte das Licht ein." for lead in saying.LEADS["de"]}
         for line in lines:
             assert await house.piper.synthesize(line, "de") == b"cached voice"
-        assert len(posted) == count
+        assert len(posted) == count, "the light confirmations of the own room are already rendered"
 
     run(scenario())

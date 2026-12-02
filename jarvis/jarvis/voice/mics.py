@@ -50,6 +50,8 @@ class Mic:
     services: dict[str, Any] = field(default_factory=dict)
     unsubscribe: Any = None
     level: float = 0.0
+    # What the server last saw from this board: wake-ups since start, the last one, its outcome, the audio.
+    diag: dict = field(default_factory=dict)
 
     def public(self) -> dict:
         return {
@@ -62,6 +64,7 @@ class Mic:
             "firmware": self.firmware,
             "online": self.connected,
             "last_seen": self.last_seen,
+            "diag": dict(self.diag),
         }
 
 
@@ -199,6 +202,7 @@ class MicManager:
             handle_start=handle_start, handle_stop=handle_stop, handle_audio=handle_audio
         )
         mic.connected = True
+        mic.diag["connected_at"] = time.time()
         self._save(mic)
         # The board keeps the wake word switch across reboots. A mute sent while it was
         # offline never arrived, so it is set again on every connect.
