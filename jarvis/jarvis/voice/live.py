@@ -631,7 +631,7 @@ class LiveSession:
             source="Live", area=self.area.name, text=text, reply=reply, actions=done,
             pause_ms=float(house.settings.get("voice.end_silence_ms")), stt_ms=self._stt_ms,
             to_audio_ms=timing.get("transcript_to_audio_ms"), answer_ms=brain_ms,
-            voice={"tts": timing.get("voice")}, stats=stats, switching=switching,
+            voice={"tts": timing.get("voice")}, stats=stats, switching=switching, route=self.session.route,
         ))
         if not self._current(gen):
             return

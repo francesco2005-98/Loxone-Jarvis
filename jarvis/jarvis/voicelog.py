@@ -37,7 +37,8 @@ PATHS = {
 
 
 def build(*, source: str, area: str, text: str, reply: str, actions: list[str], pause_ms: float, stt_ms: float,
-          to_audio_ms: float | None, answer_ms: float, voice: dict | None, stats: dict | None, switching: dict | None = None) -> dict:
+          to_audio_ms: float | None, answer_ms: float, voice: dict | None, stats: dict | None, switching: dict | None = None,
+          route: dict | None = None) -> dict:
     """The stored entry for one answered sentence. All times in milliseconds."""
     stats = stats or {}
     voice = {k: max(0, int(v or 0)) for k, v in (voice or {}).items() if k in ("tts", "upload", "server")}
@@ -52,6 +53,13 @@ def build(*, source: str, area: str, text: str, reply: str, actions: list[str], 
     calls = int(stats.get("gemini_calls") or 0)
     path = "offline" if stats.get("gemini_error") and not reply_from_gemini(stats) else "search" if stats.get("search") else "gemini" if calls else "local"
     notes = []
+    route = {k: v for k, v in (route or {}).items() if k in ("stage", "reason", "intent", "normalized", "confidence")}
+    if route.get("stage"):
+        notes.append(f"Weg: {'Gemini' if route['stage'] == 'gemini' else 'lokal'}, weil {route.get('reason') or 'ohne Angabe'}")
+    if route.get("normalized") and route["normalized"] != (text or "").casefold():
+        notes.append(f"Normalisiert: „{str(route['normalized'])[:160]}“")
+    if route.get("intent"):
+        notes.append("Erkannt: " + ", ".join(f"{k} {v}" for k, v in route["intent"].items()))
     if calls > 1:
         notes.append(f"{calls} Anfragen an Gemini in diesem Satz")
     if stats.get("search"):
@@ -75,7 +83,7 @@ def build(*, source: str, area: str, text: str, reply: str, actions: list[str], 
     return {
         "kind": "turn", "ts": time.time(), "source": source, "area": area, "text": (text or "")[:200], "reply": (reply or "")[:300],
         "actions": [str(a)[:80] for a in (actions or [])[:8]], "path": path, "total_ms": total, "steps": steps,
-        "slowest": slowest, "notes": notes,
+        "slowest": slowest, "notes": notes, "route": route,
     }
 
 

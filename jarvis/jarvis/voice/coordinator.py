@@ -761,6 +761,7 @@ class Coordinator:
                     pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms,
                     to_audio_ms=(began - transcribed) * 1000 if began else None,
                     answer_ms=(resolved - transcribed) * 1000, voice=metrics.get("voice"), stats=stats, switching=switching,
+                    route=session.route,
                 ))
 
             if not reply:
@@ -942,10 +943,14 @@ class Coordinator:
                         (pending.station and pending.station != station) or
                         pending.person_id != person_id):
             session.pending = None
+        session.route = {"text": text[:200]}
         if session.pending is None and session.affair is None and confirm.classify(text) == confirm.Answer.YES:
+            self._routed(session, "lokal", "Ja ohne offene Frage")
             return ("Im Moment ist nichts offen, das ich bestätigen könnte." if lang == "de"
                     else "There is nothing waiting for a yes at the moment."), []
         result = await self._route_text(session, area, text, lang, person_id, origin, followup, hold)
+        if "stage" not in session.route:
+            self._routed(session, "lokal", "Gesprächsablauf: Rückfrage, Bestätigung oder Hinweis")
         if session.pending is not None:
             session.pending.area_id = area.id
             session.pending.station = station
@@ -964,6 +969,16 @@ class Coordinator:
                     return str(exc), result[1]
         return result
 
+    @staticmethod
+    def _routed(session, stage: str, reason: str, command: quick.QuickCommand | None = None, **extra: Any) -> None:
+        """Note how this sentence was routed. Shown per sentence on the Logs page."""
+        session.route.update(stage=stage, reason=reason[:200], **extra)
+        if command is not None:
+            session.route["intent"] = {key: value for key, value in (
+                ("art", command.kind), ("aktion", command.action), ("raum", command.room), ("gerät", command.device),
+                ("wert", command.value if command.value is not None else command.scene), ("umfang", command.scope),
+            ) if value not in (None, "")}
+
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
         if session.pending is None and session.affair is None and self.house.settings.get("brain.quick"):
             lesson = self.routines.lesson(text, area, person_id, self._plan)
@@ -979,10 +994,12 @@ class Coordinator:
                 if steps is None:
                     return "Das lässt sich gerade nicht ausführen. Ein Gerät dafür ist nicht mehr freigegeben.", []
                 reply = await self._run_plan(turn, steps)
+                self._routed(session, "lokal", "eigener Satz des Haushalts")
                 _remember(session, text, reply)
                 return reply, turn.done
             planned = self._schedule(area, text, lang, person_id, origin)
             if planned is not None:
+                self._routed(session, "lokal", "Schaltung zum Vormerken")
                 _remember(session, text, planned[0])
                 return planned
         if _CANCEL_PLANNED.fullmatch(split_wake(text)[1].strip(" .!?").casefold() if split_wake(text)[0] else text.strip(" .!?").casefold()):
@@ -993,6 +1010,7 @@ class Coordinator:
             return ("Das Vorgemerkte ist gestrichen." if count else "Hier ist nichts vorgemerkt."), []
         restriction = quick.restricted_switch_reply(text)
         if restriction:
+            self._routed(session, "lokal", "Verneinung oder Einschränkung erkannt, nichts geschaltet")
             session.reset()
             if self.house.settings.get("brain.quick"):
                 actions = self._lights_with_exception(area, text)
@@ -1125,12 +1143,14 @@ class Coordinator:
                 if request is None:
                     combined = await self._combined(turn, resolved_text)
                     if combined is not None:
+                        self._routed(session, "lokal", "mehrere Befehle in einem Satz")
                         _remember(session, text, combined)
                         return combined, turn.done
         if request is not None:
             if repeat and len(request.actions) != 1:
                 return "Was soll dort geschehen? Nennen Sie mir bitte Gerät und Aktion.", []
             reply = await self._block_request(request, turn)
+            self._routed(session, "lokal", "Projektbaustein, Sprechweise oder Lichtgruppe")
             if turn.done and len(request.actions) == 1 and not request.group:
                 entry, op, value, value2 = request.actions[0]
                 session.last_room, session.room_speaker = entry.room, person_id
@@ -1141,6 +1161,7 @@ class Coordinator:
             return reply, turn.done
         instant = await self._quick(turn, command=command, selected=selected) if command else None
         if instant is not None:
+            self._routed(session, "lokal", "Folgebefehl zum letzten Gerät" if continued else "lokales Muster", command)
             if turn.pending is None and command and (turn.done or command.kind in {"temp", "status"}):
                 session.room_speaker = person_id
                 session.last_room = command.room or (area.rooms[0] if len(area.rooms) == 1 else None)
@@ -1151,6 +1172,8 @@ class Coordinator:
             if turn.done and self._may_suggest(area):
                 session.suggestion = asyncio.ensure_future(self.house.brain.suggest(turn))
             return instant, turn.done
+        self._routed(session, "gemini", turn.miss or ("kein lokales Muster passt" if command is None
+                                                      else "lokal erkannt, aber nicht ausführbar"), command)
         try:
             reply, history = await self.house.brain.answer(turn, session.history)
             session.history = history
@@ -1730,6 +1753,7 @@ class Coordinator:
             read = quick.temperature_reply if command.kind == "temp" else quick.status_reply
             reply = read(self.house, turn.area, command, turn.lang, anrede, book)
             if not reply and self.house.secrets.has("gemini.api_key"):
+                turn.miss = "Zustandsfrage ohne passenden Messwert"
                 return None  # Nothing to read here: Gemini can say so in context, or look up the weather.
             if not reply:
                 return "Dafür liegt mir kein Messwert vor." if turn.lang == "de" else "I have no reading for that."
@@ -1782,9 +1806,11 @@ class Coordinator:
                                        person_id=turn.person_id, lang=turn.lang)
                 return question
             if command.kind == "mood":
+                turn.miss = "Stimmung nicht gefunden"
                 return None  # Free-form scenes can still be planned by Gemini.
             if command.kind == "named" and self.house.secrets.has("gemini.api_key"):
                 # No device of that name. Gemini knows the conversation and the whole device list.
+                turn.miss = f"kein Gerät „{command.device}“ gefunden"
                 return None
             place = command.room.title() if command.room else ""
             if turn.lang != "de":

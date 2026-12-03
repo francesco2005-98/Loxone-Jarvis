@@ -70,6 +70,8 @@ class Turn:
     # What was really sent, as (entry, action, value): the source of the spoken confirmation,
     # and the guard against sending the same order twice in one sentence.
     actions: list = field(default_factory=list)
+    # Why the local path could not finish this sentence, when it hands over to Gemini.
+    miss: str = ""
 
     def completed_reply(self) -> str:
         """What was done, when no better sentence exists (Gemini fell silent or a device refused)."""
