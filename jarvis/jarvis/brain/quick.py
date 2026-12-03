@@ -757,8 +757,14 @@ def _match(a: str, b: str) -> bool:
     return a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)))
 
 
-def _words_of(entry: "Entry") -> list[str]:
-    words = _tokens(" ".join([entry.name, *entry.aliases]))
+def names_of(entry: "Entry", house: "House | None" = None) -> list[str]:
+    """A device's Loxone name, its aliases from the interface and those from aliases.yaml."""
+    extra = house.aliases.device_aliases(entry.name) if house is not None and hasattr(house, "aliases") else []
+    return [entry.name, *entry.aliases, *extra]
+
+
+def _words_of(entry: "Entry", house: "House | None" = None) -> list[str]:
+    words = _tokens(" ".join(names_of(entry, house)))
     if entry.kind == "indirect":
         words.append("indirekt")
     elif entry.kind == "direct":
@@ -766,9 +772,9 @@ def _words_of(entry: "Entry") -> list[str]:
     return words
 
 
-def _score(query: list[str], entry: "Entry") -> float:
+def _score(query: list[str], entry: "Entry", house: "House | None" = None) -> float:
     """How well the spoken words cover a device: strong words count 1, generic light words 0.3."""
-    words = _words_of(entry)
+    words = _words_of(entry, house)
     score = 0.0
     for token in query:
         if any(_match(token, w) for w in words):
@@ -778,13 +784,13 @@ def _score(query: list[str], entry: "Entry") -> float:
     return score
 
 
-def _clear_match(query: list[str], entry: "Entry", rooms: set[str] = frozenset()) -> bool:
+def _clear_match(query: list[str], entry: "Entry", rooms: set[str] = frozenset(), house: "House | None" = None) -> bool:
     """Every spoken word fits, and the sentence names a light, a distinctive part of the name, or all of it.
 
     "Stehlampe" for "Stehlampe Ecke" and "Spot" for "Spots Küche" are enough. A room word alone is not:
     "Küche" must not switch "Spots Küche".
     """
-    words = _words_of(entry)
+    words = _words_of(entry, house)
     strong = [t for t in query if t not in _WEAK]
     if not all(any(_match(t, w) for w in words) for t in strong):
         return False
@@ -792,8 +798,24 @@ def _clear_match(query: list[str], entry: "Entry", rooms: set[str] = frozenset()
         return True
     if any(t not in rooms for t in strong):
         return True
-    names = [w for w in _tokens(" ".join([entry.name, *entry.aliases])) if w not in _WEAK]
+    names = [w for w in _tokens(" ".join(names_of(entry, house))) if w not in _WEAK]
     return all(any(_match(w, t) for t in strong) for w in names)
+
+
+def _pick_named(house: "House", device: str, query: list[str], pool: list["Entry"]) -> tuple[list["Entry"], list["Entry"]]:
+    """(the device, []) for a clear match, ([], candidates) when several fit equally, ([], []) for none."""
+    exact = [e for e in pool if any(name.casefold() == device.casefold() for name in names_of(e, house))]
+    if len(exact) == 1:
+        return exact, []
+    ranked = sorted(((_score(query, e, house), e) for e in pool), key=lambda pair: pair[0], reverse=True)
+    if not ranked or ranked[0][0] < 1.0:
+        return [], []
+    if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 1.0:
+        return [], [e for score, e in ranked if ranked[0][0] - score < 1.0]
+    best = ranked[0][1]
+    if not _clear_match(query, best, _room_tokens(house), house):
+        return [], []
+    return [best], []
 
 
 def _safety_targets(house: "House", area: "Area", command: QuickCommand, group: str) -> tuple[list["Entry"], str | None]:
@@ -893,23 +915,17 @@ def targets(house: "House", area: "Area", command: QuickCommand, *, choices: lis
             if len(pool) > 1 and choices is not None:
                 choices.extend(pool)
             return (pool if len(pool) == 1 else []), room_label
-        if command.room is None and not pool:
-            pool = candidates
-        exact = [e for e in pool if any(name.casefold() == (command.device or "").casefold()
-                                        for name in [e.name, *e.aliases])]
-        if len(exact) == 1:
-            return exact, room_label
-        ranked = sorted(((_score(query, e), e) for e in pool), key=lambda pair: pair[0], reverse=True)
-        if not ranked or ranked[0][0] < 1.0:
-            return [], None
-        if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 1.0:
+        found, ambiguous = _pick_named(house, command.device or "", query, pool)
+        if not found and not ambiguous and command.room is None and pool != candidates:
+            # Nothing of that name in this room: the device may be anywhere in the house ("Arbeitsplatte an").
+            found, ambiguous = _pick_named(house, command.device or "", query, candidates)
+        if ambiguous:
             if choices is not None:
-                choices.extend(e for score, e in ranked if ranked[0][0] - score < 1.0)
+                choices.extend(ambiguous)
             return [], None
-        best = ranked[0][1]
-        if not _clear_match(query, best, _room_tokens(house)):
+        if not found:
             return [], None
-        return [best], room_label or (best.room if command.room else None)
+        return found, room_label or (found[0].room if command.room or found[0].room not in area.rooms else None)
     if command.kind == "kind":
         pool, room_label, resolved = _in_room(house, area, command, candidates)
         chosen = [e for e in pool if e.kind == command.light_kind and e.type != "LightControllerV2"]
@@ -926,10 +942,20 @@ def targets(house: "House", area: "Area", command: QuickCommand, *, choices: lis
                 if wanted and all(any(_match(t, w) for w in _tokens(name)) for t in wanted):
                     found.append((entry, name))
                     break
+        if resolved and not found and command.room is None:
+            # A mood that exists in exactly one other room is meant there ("Szene Kochen").
+            for entry in candidates:
+                if entry.type != "LightControllerV2" or entry in pool:
+                    continue
+                for mood in house.catalog.moods(entry.uuid, house.miniserver.state):
+                    name = str(mood.get("name") or "")
+                    if wanted and all(any(_match(t, w) for w in _tokens(name)) for t in wanted):
+                        found.append((entry, name))
+                        break
         if not resolved or len(found) != 1:
             return [], None
         command.scene = found[0][1]
-        return [found[0][0]], room_label
+        return [found[0][0]], room_label or found[0][0].room
     if command.room is None:
         main = house.catalog.get(area.main_light) if group == "light" and area.main_light else None
         if main is not None and main in candidates:
