@@ -329,6 +329,7 @@ _MISHEARD = {
     "fensta": "Fenster",
     "lamelen": "Lamellen",
     "sakhalo": "Sag Hallo",
+    "ahn": "an",
     "sagallo": "Sag Hallo",
 }
 

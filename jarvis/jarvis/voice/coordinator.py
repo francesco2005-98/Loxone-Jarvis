@@ -1131,9 +1131,10 @@ class Coordinator:
         norm = self.normalized(text)
         session.route["normalized"] = norm
         if command is None:
-            command = quick.parse(command_text)
-            if command is None and command_text == text and norm:
-                command = quick.parse(norm)
+            # The normal form first: "Küchenlicht aus" is the kitchen light, not a device called "Küchenlicht".
+            command = quick.parse(norm) if command_text == text and norm else None
+            if command is None:
+                command = quick.parse(command_text)
         if command is None or (command.room and not selected and not repeat and
                                not self.house.catalog.has_room(command.room)):
             command_text = correct(command_text, self.house)

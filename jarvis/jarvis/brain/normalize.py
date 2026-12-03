@@ -51,7 +51,7 @@ def _numbers(text: str) -> str:
 
 def basic(text: str) -> str:
     """Lower case, no punctuation, no wake word, no filler words, numbers as digits."""
-    text = (text or "").casefold()
+    text = (text or "").lower()  # not casefold: that turns "ß" into "ss" and "schließen" stops matching
     text = re.sub(r"(\d),(\d)", r"\1.\2", text)
     text = text.replace("%", " prozent ").replace("°c", " grad ").replace("°", " grad ")
     text = re.sub(r"[!?;:„“\"',()\[\]]", " ", text)
@@ -80,15 +80,45 @@ _DEVICE_TAILS = ("beleuchtung", "lichter", "licht", "lampen", "lampe", "leuchte"
 
 
 def _stems(room: str) -> set[str]:
-    room = room.casefold()
+    room = room.lower()
     stems = {room, room + "s", room + "n", room.replace(" ", "")}
     if room.endswith("e"):
         stems |= {room + "n", room[:-1]}
     return stems
 
 
+_DEVICE_WORDS = set(_DEVICE_TAILS) | {"lamellen", "spots", "strahler", "heizen"}
+_PREPS = {"im", "in", "der", "dem", "den", "am", "auf", "beim", "ins", "zum", "zur", "vom", "aus"}
+_NEXT_OK = re.compile(r"^(?:an|aus|ein|auf|zu|hoch|runter|herunter|rauf|stopp|heller|dunkler|wärmer|kälter|\d+(?:\.\d+)?|halb)$")
+
+
 def rooms(text: str, room_names: dict[str, str], phrase) -> str:
-    """ "küchenlicht aus" -> "licht in der küche aus". room_names maps spoken names to Loxone rooms."""
+    """ "küchenlicht aus" and "küche licht aus" -> "licht in der küche aus". room_names maps spoken names to rooms."""
+    text = _compounds(text, room_names, phrase)
+    words = text.split(" ")
+    single = {spoken: room for spoken, room in room_names.items() if " " not in spoken}
+    for index, word in enumerate(words):
+        room = single.get(word)
+        if room is None or (index and words[index - 1] in _PREPS):
+            continue
+        after = words[index + 1] if index + 1 < len(words) else ""
+        before = words[index - 1] if index else ""
+        if after in _DEVICE_WORDS and (index + 2 >= len(words) or _NEXT_OK.match(words[index + 2])):
+            # "küche licht aus" -> "licht in der küche aus"
+            words[index], words[index + 1] = after, phrase(room).lower()
+            break
+        if before in _DEVICE_WORDS and (not after or _NEXT_OK.match(after)):
+            # "licht küche an" -> "licht in der küche an"
+            words[index] = phrase(room).lower()
+            break
+        if index == 0 and (not after or _NEXT_OK.match(after) or after in {"1", "ein"}):
+            # "büro auf 21.5 grad", "schlafzimmer 1 grad kälter": the room in front, the order after it.
+            words[index] = phrase(room).lower()
+            break
+    return " ".join(words)
+
+
+def _compounds(text: str, room_names: dict[str, str], phrase) -> str:
     words = text.split(" ")
     for index, word in enumerate(words):
         for tail in _DEVICE_TAILS:
@@ -97,7 +127,7 @@ def rooms(text: str, room_names: dict[str, str], phrase) -> str:
             head = word[: -len(tail)]
             for spoken, room in room_names.items():
                 if " " not in spoken and head in _stems(spoken):
-                    words[index] = f"{tail} {phrase(room).casefold()}"
+                    words[index] = f"{tail} {phrase(room).lower()}"
                     break
             else:
                 continue

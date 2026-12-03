@@ -19,7 +19,7 @@ DEFAULT_FILE = Path(__file__).resolve().parent.parent / "config" / "aliases.yaml
 
 def key(text: str) -> str:
     """How words are compared: lower case, no punctuation, single spaces."""
-    return re.sub(r"\s+", " ", re.sub(r"[^\wäöüß ]+", " ", (text or "").casefold())).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[^\wäöüß ]+", " ", (text or "").lower())).strip()
 
 
 @dataclass
