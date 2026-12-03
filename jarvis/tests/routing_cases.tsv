@@ -1,0 +1,257 @@
+# Routing-Testsatz für benchmarks/routing_eval.py, auf dem Beispielhaus benchmarks/eval_house.py.
+# Gesprochen wird im Bereich "Wohnzimmer" (Hauptlicht: Lichtsteuerung Wohnzimmer, Audio-Zone vorhanden).
+#
+# Spalten (Tabulator): Kategorie <TAB> Erwartung <TAB> Satz
+#   gemini            offene Frage, muss an Gemini, darf nichts schalten
+#   do:<Aktionen>     muss lokal genau diese Aktionen senden, getrennt mit ";", Form "Gerät: aktion [wert]"
+#   ask               muss lokal nachfragen (Antwort mit "?"), darf nichts schalten
+#   say[:Text]        muss lokal antworten, ohne zu schalten; optional muss Text in der Antwort stehen
+#   local             muss lokal bleiben, ohne Prüfung der Einzelheiten (Musik, Timer)
+# Ein Satz mit "+ " am Anfang gehört zum Gespräch der Zeile davor.
+#
+# ---------------------------------------------------------------- Licht, Grundformen
+schalten	do:Lichtsteuerung Wohnzimmer: on	Licht an
+schalten	do:Lichtsteuerung Wohnzimmer: off	Licht aus
+schalten	do:Lichtsteuerung Wohnzimmer: on	Mach das Licht an
+schalten	do:Lichtsteuerung Wohnzimmer: on	Jarvis, Licht an
+schalten	do:Lichtsteuerung Wohnzimmer: off	Licht aus bitte Jarvis
+schalten	do:Lichtsteuerung Wohnzimmer: on	Mach das Licht im Wohnzimmer an
+schalten	do:Lichtsteuerung Wohnzimmer: on	Mach im Wohnzimmer das Licht an
+schalten	do:Lichtsteuerung Wohnzimmer: on	Schalte das Licht im Wohnzimmer ein
+schalten	do:Lichtsteuerung Wohnzimmer: on	Wohnzimmerlicht an
+schalten	do:Lichtsteuerung Wohnzimmer: on	Wohnzimmer Licht an
+schalten	do:Lichtsteuerung Küche: on	Mach das Licht in der Küche an
+schalten	do:Lichtsteuerung Küche: off	Licht in der Küche aus, danke
+schalten	do:Lichtsteuerung Küche: off	Küchenlicht aus
+schalten	do:Lichtsteuerung Küche: on	Licht Küche an
+schalten	do:Lichtsteuerung Küche: off	Küche Licht aus
+schalten	do:Lichtsteuerung Küche: on	Jarvis, könntest du bitte mal das Licht in der Küche anmachen
+schalten	do:Lichtsteuerung Küche: on	Kannst du das Licht in der Küche einschalten?
+schalten	do:Lichtsteuerung Küche: on	Mach mal Licht in der Küche
+schalten	do:Lichtsteuerung Büro: on	Mach mir mal Licht im Büro
+schalten	do:Lichtsteuerung Büro: off	Mach bitte das Licht im Büro aus, ja
+schalten	do:Lichtsteuerung Esszimmer: on	Ich hätte gern Licht im Esszimmer
+schalten	do:Lichtsteuerung Esszimmer: on	Lampe im Esszimmer an
+schalten	do:Lichtsteuerung Flur: off	Beleuchtung im Flur aus
+schalten	do:Lichtsteuerung Flur: on	Schalt mal eben das Licht im Flur an
+schalten	do:Lichtsteuerung Flur: off	Mach doch mal das Licht im Flur aus
+schalten	do:Lichtsteuerung Schlafzimmer: on	Mach die Beleuchtung im Schlafzimmer an
+schalten	do:Lichtsteuerung Schlafzimmer: off	Schlafzimmerlicht aus
+schalten	do:Lichtsteuerung Bad: on	Licht im Bad an
+schalten	do:Lichtsteuerung Bad: on	Badlicht an
+schalten	do:Lichtsteuerung Kinderzimmer: off	Licht im Kinderzimmer ausschalten
+schalten	do:Lichtsteuerung Kinderzimmer: on	Kinderzimmer Licht an bitte
+schalten	do:Lichtsteuerung Küche: on	Licht in der Küche anknipsen
+schalten	do:Lichtsteuerung Küche: off	Knips das Licht in der Küche aus
+schalten	do:Lichtsteuerung Büro: on	Im Büro bitte das Licht anmachen
+schalten	do:Lichtsteuerung Esszimmer: off	Esszimmer: Licht aus
+# ---------------------------------------------------------------- Einzelne Lichtkreise und Geräte
+geraet	do:Stehlampe: on	Stehlampe an
+geraet	do:Stehlampe: off	Mach die Stehlampe aus
+geraet	do:LED Fernseher: on	Mach das Licht am Fernseher an
+geraet	do:LED Fernseher: on	Mach das Licht am Fernseher im Wohnzimmer an
+geraet	do:Arbeitsplatte: on	Arbeitsplatte an
+geraet	do:Arbeitsplatte: on	Licht an der Arbeitsplatte an
+geraet	do:Pendelleuchte: on	Mach die Pendelleuchte im Esszimmer an
+geraet	do:Pendelleuchte: off	Pendelleuchte aus
+geraet	do:Schreibtischlampe: off	Schreibtischlampe aus
+geraet	do:Spiegel: on	Spiegellicht im Bad an
+geraet	do:Nachttisch links: on	Nachttisch links an
+geraet	do:Außenlicht Terrasse: on	Mach das Licht auf der Terrasse an
+geraet	do:Außenlicht Terrasse: off	Terrassenlicht aus
+geraet	do:Gartenstrahler: on	Gartenstrahler an
+geraet	do:WZ Deckenlicht: on	Deckenlicht im Wohnzimmer an
+geraet	do:WZ Deckenlicht: off	Mach das Deckenlicht aus
+geraet	do:Küche Decke: on	Deckenlicht in der Küche an
+# ---------------------------------------------------------------- Dimmen
+dimmen	do:Lichtsteuerung Küche: dim 30	Dimm das Licht in der Küche auf 30 Prozent
+dimmen	do:Lichtsteuerung Esszimmer: dim 20	Dimm das Licht im Esszimmer auf zwanzig Prozent
+dimmen	do:Lichtsteuerung Esszimmer: dim 20	Licht im Esszimmer auf 20 %
+dimmen	do:Lichtsteuerung Esszimmer: dim 50	Esszimmer Licht auf fünfzig
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 40	Licht auf vierzig Prozent
+dimmen	do:WZ Deckenlicht: dim 60	Dimm das Deckenlicht auf 60 Prozent
+dimmen	do:Lichtsteuerung Büro: dim 42	Mach das Licht im Büro etwas heller
+dimmen	do:Lichtsteuerung Büro: dim 18	Mach das Licht im Büro etwas dunkler
+dimmen	do:Lichtsteuerung Esszimmer: dim 52	Im Esszimmer ist es zu dunkel
+dimmen	do:Lichtsteuerung Esszimmer: dim 100	Licht im Esszimmer auf Maximum
+dimmen	do:Lichtsteuerung Wohnzimmer: on	Mehr Licht
+dimmen	do:Pendelleuchte: dim 70	Pendelleuchte auf siebzig Prozent
+# ---------------------------------------------------------------- Jalousien und Rollläden
+schatten	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Rollos runter
+schatten	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Mach die Rollos zu
+schatten	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up	Fahr die Jalousien hoch
+schatten	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Rollläden im Wohnzimmer runter
+schatten	do:Raffstore Küche: up	Fahr die Jalousie in der Küche hoch
+schatten	do:Raffstore Küche: down	Raffstore in der Küche zu
+schatten	do:Rollladen Schlafzimmer: up	Rollladen im Schlafzimmer hoch
+schatten	do:Rollladen Schlafzimmer: down	Lass im Schlafzimmer die Rollläden runter
+schatten	do:Rollladen Schlafzimmer: position 50	Schlafzimmer Rollo auf halb
+schatten	do:Rollladen Kinderzimmer: down	Kinderzimmer Rollladen runter
+schatten	do:Raffstore Büro: up	Fahr im Büro den Raffstore hoch
+schatten	do:Raffstore Büro: slat 30	Lamellen im Büro auf 30 Prozent
+schatten	do:Jalousie Wohnzimmer Süd: position 40;Jalousie Wohnzimmer West: position 40	Rollos auf 40 Prozent
+schatten	do:Jalousie Wohnzimmer Süd: position 20;Jalousie Wohnzimmer West: position 20	Mach die Rollos ein Stück runter
+schatten	do:Jalousie Wohnzimmer Süd: stop;Jalousie Wohnzimmer West: stop	Stopp die Rollos
+schatten	do:Jalousie Wohnzimmer Süd: down	Jalousie Wohnzimmer Süd runter
+schatten	do:Raffstore Küche: down	Kannst du in der Küche die Jalousie runterfahren
+# ---------------------------------------------------------------- Heizung
+heizung	do:Raumregler Wohnzimmer: temperature 22	Stell die Heizung auf 22 Grad
+heizung	do:Raumregler Wohnzimmer: temperature 22	Heizung Wohnzimmer 22 Grad
+heizung	do:Raumregler Bad: temperature 23	Mach im Bad die Heizung auf 23 Grad
+heizung	do:Raumregler Bad: temperature 21	Heizung im Bad auf einundzwanzig Grad
+heizung	do:Raumregler Bad: temperature 24	Mach es im Bad wärmer
+heizung	do:Raumregler Schlafzimmer: temperature 17	Schlafzimmer ein Grad kälter
+heizung	do:Raumregler Wohnzimmer: mode 0	Stell die Heizung auf Automatik
+heizung	do:Raumregler Büro: temperature 21.5	Büro auf einundzwanzig komma fünf Grad
+heizung	do:Raumregler Kinderzimmer: temperature 20	Im Kinderzimmer auf 20 Grad heizen
+# ---------------------------------------------------------------- Fenster, Tore, Alarm, Sonstiges
+sicher	ask	Mach das Garagentor auf
+sicher	ask	Öffne das Hoftor
+sicher	ask	Garage zu
+sicher	ask	Schalte die Alarmanlage scharf
+sonstiges	do:Dachfenster Bad: close	Mach das Dachfenster zu
+sonstiges	do:Dachfenster Bad: close	Schließ das Fenster im Bad
+sonstiges	do:Lüftung Stufe: set 2	Stell die Lüftung auf Stufe 2
+sonstiges	do:Lüftung Stufe: set 3	Lüftung auf drei
+# ---------------------------------------------------------------- Szenen und Stimmungen
+szene	do:Lichtsteuerung Wohnzimmer: scene Kino	Stimmung Kino
+szene	do:Lichtsteuerung Wohnzimmer: scene Kino	Stimmung Kino im Wohnzimmer
+szene	do:Lichtsteuerung Wohnzimmer: scene Kino	Kinomodus
+szene	do:Lichtsteuerung Wohnzimmer: scene Lesen	Lichtstimmung Lesen
+szene	do:Lichtsteuerung Küche: scene Kochen	Szene Kochen in der Küche
+szene	do:Lichtsteuerung Esszimmer: scene Essen	Stimmung Essen im Esszimmer
+szene	do:Lichtsteuerung Wohnzimmer: scene Gemütlich	Mach es gemütlich
+szene	ask	Stimmung Disco
+# ---------------------------------------------------------------- Statusfragen
+status	say:Garagentor	Ist das Garagentor zu?
+status	say:Garagentor	Ist die Garage offen
+status	say:Hoftor	Ist das Hoftor offen?
+status	say:22,8	Wie warm ist es im Bad?
+status	say:21,4	Wie warm ist es im Wohnzimmer
+status	say:21,4	Wie warm ist es hier
+status	say:21,4	Welche Temperatur hat das Wohnzimmer
+status	say:4,5	Wie kalt ist es draußen
+status	say:18,6	Wie ist die Temperatur im Schlafzimmer
+status	say:22,8	Ist es im Bad warm genug
+status	say:offen	Welche Fenster sind offen?
+status	say:offen	Ist noch ein Fenster offen
+status	say:Dachfenster	Ist das Dachfenster offen
+status	say:Küche	Brennt in der Küche noch Licht?
+status	say:Esszimmer	Ist das Licht im Esszimmer an
+status	say:Küche	Ist irgendwo noch Licht an
+status	say:Küche	Hab ich das Licht in der Küche angelassen
+status	say:Esszimmer	Wie hell ist es im Esszimmer
+status	say:23	Läuft die Heizung im Bad
+status	say:23	Auf wie viel Grad steht die Heizung im Bad
+status	say:Hausverbrauch	Wie viel Strom verbrauchen wir gerade
+status	say:Hausverbrauch	Wie hoch ist der Verbrauch
+status	say:Präsenz	Ist jemand im Bad
+status	say:Alarmanlage	Ist die Alarmanlage scharf
+status	say:Rollladen	Sind die Rollos im Schlafzimmer unten
+status	say:Raffstore	Ist der Raffstore in der Küche oben
+status	say:Lüftung	Auf welcher Stufe läuft die Lüftung
+status	say:Uhr	Wie spät ist es
+status	say:Uhr	Wie viel Uhr haben wir
+status	say	Welcher Tag ist heute
+# ---------------------------------------------------------------- Mehrfachbefehle und Umfang
+mehrfach	do:Lichtsteuerung Wohnzimmer: off;Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Licht aus und Rollos runter
+mehrfach	do:Lichtsteuerung Wohnzimmer: on;Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Licht an, Rollos runter
+mehrfach	do:Lichtsteuerung Küche: off;Raffstore Küche: up	Mach das Licht in der Küche aus und die Jalousie hoch
+mehrfach	do:Lichtsteuerung Flur: off;Lichtsteuerung Büro: off	Licht im Flur und im Büro aus
+mehrfach	do:Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Flur: off	Licht in der Küche, im Esszimmer und im Flur aus
+mehrfach	do:Lichtsteuerung Wohnzimmer: off	Mach alle Lichter aus
+mehrfach	do:Lichtsteuerung Wohnzimmer: off	Alles aus
+mehrfach	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Flur: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off	Alle Lichter im ganzen Haus aus
+mehrfach	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down;Raffstore Küche: down;Rollladen Schlafzimmer: down;Rollladen Kinderzimmer: down;Raffstore Büro: down	Mach überall die Rollos runter
+mehrfach	ask	Mach unten alle Lichter aus
+mehrfach	do:Lichtsteuerung Wohnzimmer: off;Raumregler Wohnzimmer: temperature 20	Licht aus und stell die Heizung auf 20 Grad
+# ---------------------------------------------------------------- Gesprächskontext
+kontext	do:Lichtsteuerung Küche: on	Licht in der Küche an
+kontext	do:Lichtsteuerung Küche: dim 72	+ Noch etwas heller
+kontext	do:Lichtsteuerung Küche: off	+ Und wieder aus
+kontext	do:Rollladen Schlafzimmer: up	Rollladen im Schlafzimmer hoch
+kontext	do:Rollladen Schlafzimmer: down	+ Wieder runter
+kontext	do:Raumregler Bad: temperature 22	Stell die Heizung im Bad auf 22 Grad
+kontext	do:Raumregler Bad: temperature 23	+ Noch ein Grad wärmer
+kontext	do:Lichtsteuerung Büro: on	Licht im Büro an
+kontext	do:Lichtsteuerung Büro: dim 30	+ Auf 30 Prozent
+kontext	do:Lichtsteuerung Büro: on	Mach das Licht im Büro an
+kontext	do:Lichtsteuerung Esszimmer: on	+ Und im Esszimmer auch
+# ---------------------------------------------------------------- Typische Verhörer der Spracherkennung
+stt	do:Lichtsteuerung Wohnzimmer: on	Nicht im Wohnzimmer an
+stt	do:Lichtsteuerung Küche: off	Nicht in der Küche aus
+stt	do:Lichtsteuerung Esszimmer: on	Licht im S Zimmer an
+stt	do:Lichtsteuerung Esszimmer: on	Licht im Ess Zimmer an
+stt	do:Lichtsteuerung Schlafzimmer: off	Licht im Schlaf Zimmer aus
+stt	do:Lichtsteuerung Wohnzimmer: on	Lich im Wohnzimmer an
+stt	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Rolos runter
+stt	do:Raumregler Bad: temperature 22	Heizunk im Bad auf 22 Grad
+stt	do:Lichtsteuerung Küche: on	Licht in der Küche ahn
+stt	do:Lichtsteuerung Kinderzimmer: on	Licht im Kinder Zimmer an
+stt	do:Lichtsteuerung Wohnzimmer: off	Jarviz Licht aus
+# ---------------------------------------------------------------- Musik, Timer, Vormerken
+musik	local	Mach die Musik leiser
+musik	local	Lauter
+musik	local	Pause
+musik	local	Lautstärke 30
+timer	say	Stell einen Timer auf zehn Minuten
+timer	say	Erinnere mich in 20 Minuten an die Wäsche
+timer	say	Weck mich um 7 Uhr
+timer	say	Mach das Licht in fünf Minuten aus
+# ---------------------------------------------------------------- Unklar, aber mit Hausbezug: nachfragen statt Gemini
+unklar	ask	Mach das Licht im Keller an
+unklar	ask	Schalte die Kaffeemaschine ein
+unklar	ask	Mach das Nachttischlicht an
+unklar	ask	Mach es an
+unklar	ask	Fahr den Rollladen im Keller runter
+# ---------------------------------------------------------------- Offene Fragen und Grenzfälle: Gemini
+offen	gemini	Wie funktioniert eine Wärmepumpe?
+offen	gemini	Wer hat die Glühbirne erfunden?
+offen	gemini	Erzähl mir einen Witz
+offen	gemini	Wie wird das Wetter morgen?
+offen	gemini	Was ist die Hauptstadt von Frankreich
+offen	gemini	Warum ist der Himmel blau
+offen	gemini	Wie warm war es gestern in Berlin
+offen	gemini	Wie viel Strom verbraucht ein Kühlschrank im Jahr
+offen	gemini	Erklär mir, wie Rollläden funktionieren
+offen	gemini	Was bedeutet Licht an der Ampel bei Gelb
+offen	gemini	Was ist ein Raffstore
+offen	gemini	Wann wurde Loxone gegründet
+offen	gemini	Schreib mir ein Gedicht über das Licht
+offen	gemini	Wie lange braucht Licht von der Sonne zur Erde
+offen	gemini	Spielt Bayern heute
+offen	gemini	Warum geht das Licht in meinem Auto nicht aus
+offen	gemini	Wie mache ich Pfannkuchen
+offen	gemini	Was kann ich heute Abend kochen
+offen	gemini	Ist es gesund, bei offenem Fenster zu schlafen
+offen	gemini	Wie viel Grad hat die Sonne
+offen	gemini	Wie öffnet man ein Garagentor bei Stromausfall
+offen	gemini	Wie viel kostet ein neues Garagentor
+offen	gemini	Sind Raffstores besser als Rollläden
+offen	gemini	Wie hell ist der Mond
+offen	gemini	Welche Fenster sind am besten gegen Lärm
+offen	gemini	Wie stelle ich eine Heizung richtig ein
+offen	gemini	Was ist ein Lichtschalter
+offen	gemini	Erklär mir, wie eine Alarmanlage funktioniert
+offen	gemini	Mach mir einen Vorschlag fürs Abendessen
+offen	gemini	Schalte mal einen Gang runter
+offen	gemini	Was ist der Unterschied zwischen LED und Halogen
+offen	gemini	Wie warm sollte ein Schlafzimmer sein
+offen	gemini	Wie viel Licht braucht eine Zimmerpflanze
+offen	gemini	Ist es schlimm, wenn das Licht die ganze Nacht an bleibt
+offen	gemini	Wer singt das Lied Licht und Schatten
+offen	gemini	Was heißt Licht auf Englisch
+offen	gemini	Übersetze Rollladen ins Englische
+offen	gemini	Wie heißt die Küche in Italien
+offen	gemini	Was ist eine Lichtsteuerung
+offen	gemini	Warum ist es im Winter dunkel
+offen	gemini	Wie kalt ist es am Nordpol
+offen	gemini	Wie spät ist es in New York
+offen	gemini	Welcher Tag war gestern
+offen	gemini	Hast du gut geschlafen
+offen	gemini	Was hältst du von Smart Homes
+offen	gemini	Kannst du mir helfen, einen Brief zu schreiben
+offen	gemini	Wie oft sollte man lüften
+offen	gemini	Wie viel Energie spart ein Raffstore
+offen	gemini	Mach dir keine Sorgen
+offen	gemini	Wie geht es dir
