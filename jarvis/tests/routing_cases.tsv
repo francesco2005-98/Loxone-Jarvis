@@ -70,9 +70,11 @@ dimmen	do:Lichtsteuerung Esszimmer: dim 20	Licht im Esszimmer auf 20 %
 dimmen	do:Lichtsteuerung Esszimmer: dim 50	Esszimmer Licht auf fünfzig
 dimmen	do:Lichtsteuerung Wohnzimmer: dim 40	Licht auf vierzig Prozent
 dimmen	do:WZ Deckenlicht: dim 60	Dimm das Deckenlicht auf 60 Prozent
-dimmen	do:Lichtsteuerung Büro: dim 42	Mach das Licht im Büro etwas heller
-dimmen	do:Lichtsteuerung Büro: dim 18	Mach das Licht im Büro etwas dunkler
-dimmen	do:Lichtsteuerung Esszimmer: dim 52	Im Esszimmer ist es zu dunkel
+dimmen	do:Lichtsteuerung Büro: dim 45	Mach das Licht im Büro etwas heller
+dimmen	do:Lichtsteuerung Büro: dim 15	Mach das Licht im Büro etwas dunkler
+dimmen	do:Lichtsteuerung Esszimmer: dim 55	Im Esszimmer ist es zu dunkel
+dimmen	do:Lichtsteuerung Esszimmer: dim 80	Mach das Licht im Esszimmer viel heller
+dimmen	do:Lichtsteuerung Esszimmer: dim 5	Viel dunkler im Esszimmer
 dimmen	do:Lichtsteuerung Esszimmer: dim 100	Licht im Esszimmer auf Maximum
 dimmen	do:Lichtsteuerung Wohnzimmer: on	Mehr Licht
 dimmen	do:Pendelleuchte: dim 70	Pendelleuchte auf siebzig Prozent
@@ -167,7 +169,8 @@ mehrfach	ask	Mach unten alle Lichter aus
 mehrfach	do:Lichtsteuerung Wohnzimmer: off;Raumregler Wohnzimmer: temperature 20	Licht aus und stell die Heizung auf 20 Grad
 # ---------------------------------------------------------------- Gesprächskontext
 kontext	do:Lichtsteuerung Küche: on	Licht in der Küche an
-kontext	do:Lichtsteuerung Küche: dim 72	+ Noch etwas heller
+kontext	do:Lichtsteuerung Küche: dim 75	+ Noch etwas heller
+kontext	do:Lichtsteuerung Küche: dim 90	+ Noch heller
 kontext	do:Lichtsteuerung Küche: off	+ Und wieder aus
 kontext	do:Rollladen Schlafzimmer: up	Rollladen im Schlafzimmer hoch
 kontext	do:Rollladen Schlafzimmer: down	+ Wieder runter

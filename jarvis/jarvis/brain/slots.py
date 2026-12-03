@@ -176,14 +176,15 @@ def understand(text: str, house: "House", area: "Area", room_names: dict[str, st
 # ----------------------------------------------------------------------------- orders
 def _action(words: list[str], groups: set[str], value, unit) -> tuple[str | None, object]:
     word_set = set(words)
+    step = quick.BIG_STEP if word_set & {"viel", "deutlich", "wesentlich", "viel zu"} else quick.STEP
     if word_set & {"heller", "mehr"} and "licht" in " ".join(words) or "heller" in word_set:
-        return "brighter", 12
+        return "brighter", step
     if word_set & {"dunkler", "weniger"}:
-        return "brighter", -12
+        return "brighter", -step
     if "zu" in word_set and ("dunkel" in word_set):
-        return "brighter", 12
+        return "brighter", step
     if "zu" in word_set and ("hell" in word_set):
-        return "brighter", -12
+        return "brighter", -step
     if word_set & {"wärmer", "kälter", "kühler"}:
         amount = value if unit == "grad" and value is not None else 1.0
         return "warmer", amount if "wärmer" in word_set else -amount

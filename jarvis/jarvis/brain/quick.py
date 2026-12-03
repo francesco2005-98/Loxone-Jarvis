@@ -204,6 +204,9 @@ _TAIL = {
     "setzen": ("stell", ""), "regeln": ("stell", ""), "aktivieren": ("aktiviere", ""), "starten": ("starte", ""),
     "kippen": ("kipp", ""), "anheben": ("fahr", "hoch"), "löschen": ("mach", "aus"),
 }
+# "Heller" or "noch dunkler" changes the brightness by STEP percentage points, "viel heller" by BIG_STEP.
+STEP = 15
+BIG_STEP = 40
 _WHOLE_HOUSE = {"ganzen haus", "gesamten haus", "haus", "ganzen gebäude"}
 _REMARK = re.compile(
     r"^(?:(?:es|ich|wir|du|ihr|hier|da|mir|uns) (?:ist|bin|sind|bist|seid|war|wird|wurde)\b"
@@ -476,7 +479,7 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             return QuickCommand("temp", room, groups.get("prep"), "temp", device="outside" if groups.get("outside") else None)
         if kind == "rel":
             degree = (groups.get("degree") or "").strip()
-            delta = 25 if degree in {"deutlich", "viel"} else 12
+            delta = BIG_STEP if degree in {"deutlich", "viel"} else STEP
             # "Dimm das Licht" and "zu hell" ask for less, "zu dunkel" and "mehr Licht" for more.
             if groups["rel"] in {"dunkler", "runter", "weniger", "hell", ""}:
                 delta = -delta
@@ -649,7 +652,7 @@ def followup(text: str, groups: set[str]) -> QuickCommand | None:
         return QuickCommand("stop" if state in {"stopp", "anhalten"} else "up" if state in _UP else "down", None, None, "shade")
     match = _FOLLOW_REL.match(words)
     if match and "light" in groups:
-        delta = 25 if (match["degree"] or "").strip() in {"deutlich", "viel"} else 12
+        delta = BIG_STEP if (match["degree"] or "").strip() in {"deutlich", "viel"} else STEP
         return QuickCommand("rel", None, None, "dim", -delta if match["rel"] == "dunkler" else delta)
     match = _FOLLOW_LEVEL.match(words)
     if match and len(groups & {"light", "shading"}) == 1:

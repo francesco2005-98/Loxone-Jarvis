@@ -74,11 +74,15 @@ def test_brightness_without_a_number(home):
     assert sent[-1] == (spots, "on"), "nothing to brighten yet, so the light comes on"
     house.miniserver.values["s-dp"] = 40
     say("Es ist zu dunkel")
-    assert sent[-1] == (spots, "52")
+    assert sent[-1] == (spots, "55")
     say("Zu hell")
-    assert sent[-1] == (spots, "28")
+    assert sent[-1] == (spots, "25")
     say("Dimm das Licht etwas")
-    assert sent[-1] == (spots, "28")
+    assert sent[-1] == (spots, "25")
+    say("Viel dunkler")
+    assert sent[-1] == (spots, "5"), "40 points down, but dunkler never switches off"
+    say("Viel heller")
+    assert sent[-1] == (spots, "80")
     say("Licht auf Maximum")
     assert sent[-1] == (spots, "100")
     assert quick.parse("Dimm das Licht im Wohnzimmer auf 30 Prozent").value == 30

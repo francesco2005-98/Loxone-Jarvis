@@ -156,6 +156,9 @@ def build(structure_file: str | None = None):
         # A room controller reports its new target, so "noch ein Grad wärmer" builds on the last order.
         if uuid.startswith("irc-") and cmd.startswith("setComfortTemperature/"):
             house.miniserver.values[f"s-{uuid}-t"] = float(cmd.split("/", 1)[1])
+        # A dimmed light controller reports its new level, so a second "noch heller" builds on the first.
+        if uuid.startswith("lc-") and uuid.endswith("/masterValue") and cmd.replace(".", "", 1).isdigit():
+            house.miniserver.values[f"s-{uuid[3:].split('/')[0]}-mv"] = float(cmd)
         # A light controller that is switched on reports full brightness, so "etwas dunkler" has a level to start from.
         if uuid.startswith("lc-") and "/" not in uuid and cmd in {"plus", "on"} and not house.miniserver.values.get(f"s-{uuid[3:]}-mv"):
             house.miniserver.values[f"s-{uuid[3:]}-mv"] = 100

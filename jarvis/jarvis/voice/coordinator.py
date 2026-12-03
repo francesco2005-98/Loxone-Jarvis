@@ -55,6 +55,8 @@ SAID_MEMORY_S = 20.0
 # Recognition normally answers within a second. Past this the turn is given up, said and logged.
 STT_TIMEOUT = 30
 _EARLY_READINGS = {"time", "date", "timer_left", "status", "temp"}
+# The lowest level "dunkler" dims a light to; switching off is "Licht aus".
+MIN_DIM = 5
 # Silence that ends a complete local order (see _fast_order). The full pause is voice.end_silence_ms.
 FAST_END_MS = 400
 _FAST_KINDS = {"light", "dim", "named", "kind", "shade", "mood", "climate", "color", "white", "slat", "music"}
@@ -1926,7 +1928,10 @@ class Coordinator:
                 command = replace(command, kind="light", action="on", value=None)
                 action, value = "on", None
             else:
-                levels = [max(0, min(100, int(level + (command.value or 0)))) for level in current if level is not None]
+                delta = command.value or 0
+                # "Dunkler" dims, it never switches off: the light stays at MIN_DIM at least. "Licht aus" switches off.
+                floor = 0 if shade else MIN_DIM
+                levels = [max(min(floor, level), min(100, int(level + delta))) for level in current if level is not None]
                 command.action = "position" if shade else "dim"
                 command.value = levels[0]
                 value = str(levels[0])

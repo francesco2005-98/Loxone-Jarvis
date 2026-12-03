@@ -15,7 +15,7 @@ geraet	do:Gartenstrahler: off	Gartenstrahler wieder aus
 geraet	do:Spiegel: off	Spiegel im Bad aus
 dimmen	ask	Küche auf 25 Prozent
 dimmen	do:Lichtsteuerung Schlafzimmer: dim 10	Licht im Schlafzimmer auf zehn Prozent dimmen
-dimmen	do:Lichtsteuerung Esszimmer: dim 28	Im Esszimmer ist es zu hell
+dimmen	do:Lichtsteuerung Esszimmer: dim 25	Im Esszimmer ist es zu hell
 schatten	do:Rollladen Kinderzimmer: up	Rollo im Kinderzimmer bitte hoch
 schatten	do:Raffstore Büro: down	Im Arbeitszimmer den Raffstore runterlassen
 schatten	do:Raffstore Küche: position 70	Raffstore Küche auf 70 Prozent
@@ -36,7 +36,8 @@ status	say:20,2	Welche Temperatur hat es im Kinderzimmer
 mehrfach	do:Lichtsteuerung Bad: off;Lichtsteuerung Flur: off	Licht im Bad und im Flur ausschalten
 mehrfach	do:Lichtsteuerung Schlafzimmer: off;Rollladen Schlafzimmer: down	Im Schlafzimmer das Licht aus und den Rollladen runter
 kontext	do:Lichtsteuerung Bad: on	Licht im Bad an
-kontext	do:Lichtsteuerung Bad: dim 88	+ Etwas dunkler bitte
+kontext	do:Lichtsteuerung Bad: dim 85	+ Etwas dunkler bitte
+kontext	do:Lichtsteuerung Bad: dim 45	+ Viel dunkler
 unklar	ask	Mach das Licht im Dachboden an
 unklar	ask	Schalte den Ventilator ein
 unklar	ask	Mach die Nachttischlampe an

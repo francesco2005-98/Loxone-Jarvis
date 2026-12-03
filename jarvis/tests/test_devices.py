@@ -195,8 +195,8 @@ def test_kroko_wording_is_understood():
     assert quick.parse("Alle Lichter aus").scope == "all"
     assert quick.parse("Licht überall an").scope == "house"
     assert quick.parse("Dimm das Licht auf die Hälfte").value == 50
-    assert quick.parse("Mach das Licht etwas dunkler").action == "rel" and quick.parse("Mach das Licht etwas dunkler").value == -12
-    assert quick.parse("Mach das Licht deutlich heller").value == 25
+    assert quick.parse("Mach das Licht etwas dunkler").action == "rel" and quick.parse("Mach das Licht etwas dunkler").value == -15
+    assert quick.parse("Mach das Licht deutlich heller").value == 40
     assert quick.parse("Halt die Rollos im Wohnzimmer").action == "stop"
     assert quick.parse("Fahr die Rollos auf 40 Prozent").action == "position" and quick.parse("Fahr die Rollos auf 40 Prozent").value == 40
     assert quick.parse("Rollos halb zu").value == 50
@@ -249,7 +249,7 @@ def test_kroko_wording_is_understood():
     assert quick.parse("Zieh die Jalousien hoch").action == "up"
     assert quick.parse("Stell das Licht auf Blau").scene == "blau"
     assert quick.parse("Licht auf 40 Prozent dimmen").value == 40
-    assert quick.parse("Kannst du das Licht etwas heller machen").value == 12
+    assert quick.parse("Kannst du das Licht etwas heller machen").value == 15
     assert quick.parse("Halt die Musik an").action == "pause"
     assert quick.parse("Spiel weiter").action == "play"
     assert quick.parse("Mach lauter").action == "louder"
