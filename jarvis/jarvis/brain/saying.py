@@ -34,7 +34,8 @@ _GENDER = {
 _MODES = {"0": "Automatik", "1": "Heizen", "2": "Kühlen", "3": "Manuell"}
 _ACCUSATIVE = {"m": "den", "f": "die", "n": "das", "p": "die"}
 _NOMINATIVE = {"m": "der", "f": "die", "n": "das", "p": "die"}
-_GENERIC_LIGHT = {"licht", "lichter", "beleuchtung", "lampe", "lampen", "leuchte", "leuchten", "hauptlicht"}
+_GENERIC_LIGHT = {"licht", "lichter", "beleuchtung", "lampe", "lampen", "leuchte", "leuchten", "hauptlicht",
+                  "lichtsteuerung", "steuerung", "lichtbaustein", "lichtkreis", "lichtkreise"}
 _LIGHT_WORDS = {"licht", "lichter", "lampe", "lampen", "leuchte", "leuchten", "beleuchtung", "strahler", "spot", "spots"}
 # A Loxone name like "M34" or "L3" tells a listener nothing.
 _CODE = re.compile(r"^(?:[A-Za-zÄÖÜ]{0,3}[-_ ]?\d+[a-z]?|[A-Z]{1,3})$")
@@ -241,7 +242,8 @@ def confirmation(actions: Iterable[tuple["Entry", str, Any]], *, lang: str, anre
             return fill(lead_template, anrede=anrede)
         if len(unique) > 3:
             parts.append("ich kümmere mich um den Rest" if key == "de" else "and the rest")
-        joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + (" und " if key == "de" else " and ") + _lower_first(parts[-1])
+        rest = [_lower_first(part) for part in parts[1:]]
+        joined = parts[0] if not rest else ", ".join([parts[0], *rest[:-1]]) + (" und " if key == "de" else " and ") + rest[-1]
         sentence = joined
     if random.random() < 0.5:
         return f"{fill(lead_template, anrede=anrede)} {sentence}."

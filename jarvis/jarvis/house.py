@@ -33,6 +33,7 @@ from .timers import TimerService
 from .tls import Certificates
 from .brain.phrases import PhraseBook, fill
 from .brain import saying
+from .brain.aliases import Aliases
 from .usage import Usage
 from .voicelog import VoiceLog
 from .voice.coordinator import Coordinator
@@ -92,6 +93,7 @@ class House:
         self.live_sessions: set = set()
         self.certs = Certificates(config.data_dir / "tls")
         self.phrases = PhraseBook(config.data_dir / "phrases.json")
+        self.aliases = Aliases(config.data_dir)
         self._reply_warmup: asyncio.Task | None = None
         self.rain = RainReminder(self)
         self.started_at = time.time()

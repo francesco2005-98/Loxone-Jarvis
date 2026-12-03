@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from ..areas import Area
 from ..loxone.catalog import ACTIONS, ActionError
 from ..brain import confirm, fallback, quick, when
-from ..brain import affair, block_voice, saying
+from ..brain import affair, block_voice, normalize, saying
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.scenes import SceneNames
 from ..brain.routines import SPLIT, Routines
@@ -404,6 +404,17 @@ class Coordinator:
         if entries:
             revision = (self.house.catalog.revision, self.house.areas.revision)
             self._prepared[area.id] = (command, revision, entries, room)
+
+    def room_names(self) -> dict[str, str]:
+        """Every way the household names a room (Loxone, areas, aliases.yaml) -> the room."""
+        rooms = list(getattr(self.house.catalog.structure, "rooms", {}).values())
+        for area in self.house.areas.list():
+            rooms += area.rooms
+        return self.house.aliases.room_names(rooms)
+
+    def normalized(self, text: str) -> str:
+        """The order in its normal form: see brain/normalize.py."""
+        return normalize.rooms(normalize.basic(text), self.room_names(), saying.room_phrase)
 
     def _fast_order(self, text: str, session: AreaSession | None, area: Area | None) -> bool:
         """A whole order for one clear target, so a short pause cannot be the middle of the sentence.
@@ -1117,8 +1128,12 @@ class Coordinator:
             if found is not None:
                 command, selected = found
                 continued = True
+        norm = self.normalized(text)
+        session.route["normalized"] = norm
         if command is None:
             command = quick.parse(command_text)
+            if command is None and command_text == text and norm:
+                command = quick.parse(norm)
         if command is None or (command.room and not selected and not repeat and
                                not self.house.catalog.has_room(command.room)):
             command_text = correct(command_text, self.house)

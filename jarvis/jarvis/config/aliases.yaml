@@ -1,0 +1,42 @@
+# Eigene Wörter für Jarvis. Diese Datei darfst du frei erweitern.
+#
+# Jarvis kennt Räume und Geräte schon automatisch aus Loxone. Hier ergänzt du nur, wie ihr sie
+# tatsächlich nennt. Zwei Orte, beide werden gelesen:
+#   1. diese Datei im Repository (jarvis/jarvis/config/aliases.yaml), gilt nach dem nächsten Deploy
+#   2. /data/aliases.yaml im Datenvolume von Jarvis, gilt sofort nach dem Speichern, überschreibt 1.
+# Groß- und Kleinschreibung spielt keine Rolle.
+
+# Andere Namen für Räume. Links der Raumname aus Loxone, rechts, wie ihr ihn sagt.
+rooms:
+  Wohnzimmer: [WZ, Wohnraum, Stube]
+  Esszimmer: [Essbereich, Essplatz, EZ]
+  Schlafzimmer: [SZ, Elternschlafzimmer]
+  Kinderzimmer: [KiZi, Kinderzimmer]
+  Badezimmer: [Bad]
+  Bad: [Badezimmer]
+  Küche: [Kochbereich]
+  Arbeitszimmer: [Büro]
+  Büro: [Arbeitszimmer, Office]
+  Gäste-WC: [Gästeklo, Gästetoilette, WC]
+  Terrasse: [Außenbereich Terrasse]
+
+# Stockwerke und Gruppen: "Mach unten alle Lichter aus". Links das gesprochene Wort, rechts die
+# Loxone-Räume. Solange hier nichts steht, fragt Jarvis nach, welche Räume gemeint sind.
+floors:
+  # unten: [Wohnzimmer, Küche, Esszimmer, Flur]
+  # oben: [Schlafzimmer, Kinderzimmer, Bad]
+  # draußen: [Terrasse, Garten]
+
+# Weitere Sprechweisen für einzelne Geräte (zusätzlich zu den Sprechweisen auf der Loxone-Seite).
+# Links der Gerätename aus Loxone, rechts die Sprechweisen.
+devices:
+  # WZ Deckenlicht: [Deckenlampe, Hauptlicht Wohnzimmer]
+  # LED Fernseher: [Fernsehlicht, Licht hinter dem Fernseher]
+
+# Wörter für Gerätearten. Jarvis kennt die üblichen schon; ergänze eure eigenen.
+types:
+  light: [Licht, Lichter, Lampe, Lampen, Leuchte, Leuchten, Beleuchtung, Strahler, Spots, Funzel, Birne]
+  shading: [Rollo, Rollos, Rollladen, Rollläden, Rolladen, Rolläden, Jalousie, Jalousien, Raffstore, Raffstores, Beschattung, Markise]
+  climate: [Heizung, Temperatur, Raumregler, Thermostat, Klima, Fußbodenheizung]
+  window: [Fenster, Dachfenster, Oberlicht]
+  gate: [Tor, Garagentor, Garage, Einfahrt, Hoftor, Gartentor]
