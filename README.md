@@ -47,6 +47,38 @@ Zusammengesetzte Namen werden zerlegt: „Wandlampe“ findet die „Wandleuchte
 - **Wecker und Timer:** „Weck mich um 7 Uhr“ meint das nächste Mal sieben Uhr morgens. „10 Minuten Timer“, „Noch 5 Minuten dazu“.
 - **Musik und Farbe:** „Lautstärke 30“, „Viel lauter“, „Licht in Blau“, „Mach das Licht wärmer“ (Farblicht im Raum), „Kinomodus“.
 
+### Lokal oder Gemini: wie Jarvis entscheidet
+
+Jeder Satz wird zuerst normalisiert: Füllwörter („bitte“, „mal“, „danke“), das Weckwort, Zahlwörter („zwanzig Prozent“ → 20), Raum-Komposita („Küchenlicht“ → Licht in der Küche) und Räume ohne „im“ („Küche Licht aus“). Dann versucht Jarvis zwei lokale Stufen:
+
+1. **Satzmuster** für die üblichen Befehle, exakt und schnell.
+2. **Slot-Erkennung** für alles andere: Aktion, Geräteart, Raum, Gerätename und Wert in beliebiger Reihenfolge („Mach im Bad die Heizung auf 23 Grad“, „Pendelleuchte auf siebzig Prozent“, „Brennt in der Küche noch Licht?“). Ein Gerätename wird zuerst im eigenen Raum gesucht, dann im ganzen Haus.
+
+Hat ein Satz Hausbezug, aber kein eindeutiges Ziel, fragt Jarvis nach, statt Gemini zu fragen: unbekannter Raum („im Keller“), unbekanntes Gerät, zwei gleich gut passende Geräte, unbekannte Stimmung, ein nicht eingerichtetes Stockwerk („unten“) oder „Küche auf 25 Prozent“ (Licht oder Beschattung?). Nur Sätze ohne Hausbezug gehen an Gemini. Sätze mit Wörtern einer offenen Frage („warum“, „gestern“, „kostet“, „funktioniert“ …) werden nie als Befehl gelesen, denn ein falsch geschaltetes Gerät ist schlimmer als ein Umweg über Gemini. Fehler des Miniservers werden angesagt (nicht erreichbar, nicht bestätigt, abgelehnt) und nie an Gemini weitergereicht.
+
+Unter **Logs** steht bei jedem Satz, welchen Weg er genommen hat und warum, der normalisierte Text und die erkannten Slots.
+
+### Eigene Räume, Geräte und Synonyme
+
+Räume und Geräte liest Jarvis automatisch aus Loxone. Wie ihr sie nennt, ergänzt ihr an zwei Stellen:
+
+- **Sprechweisen pro Gerät:** auf der Loxone-Seite in der Geräteliste.
+- **Die Datei `jarvis/jarvis/config/aliases.yaml`:** Raum-Aliase („WZ“, „Stube“ → Wohnzimmer), Stockwerke („unten: [Wohnzimmer, Küche, Flur]“), weitere Gerätenamen und Wörter für Gerätearten. Nach dem Bearbeiten im Repository gilt sie mit dem nächsten Deploy. Wer lieber direkt am Server arbeitet, legt dieselbe Struktur als `aliases.yaml` ins Datenvolume (`/data/aliases.yaml`); sie wird beim nächsten Satz gelesen und überschreibt die Datei im Repository. Ein Tippfehler in der Datei hält Jarvis nicht an, er steht im Log.
+
+Neue Befehlsformen brauchen meist keinen Code: Die Slot-Erkennung versteht neue Gerätenamen und Wortstellungen von selbst. Fehlt ein Wort für eine Geräteart oder einen Raum, gehört es in `aliases.yaml`. Für feste Abläufe gibt es die eigenen Sätze (siehe unten).
+
+### Erkennung prüfen
+
+`jarvis/tests/routing_cases.tsv` enthält 232 gelabelte Sätze (182 Hausbefehle, 50 offene Fragen), `jarvis/tests/routing_holdout.tsv` 69 weitere zur Gegenprobe. Die Auswertung läuft gegen ein simuliertes Haus und schaltet nichts:
+
+```bash
+cd jarvis
+python -m benchmarks.routing_eval
+python -m benchmarks.routing_eval --cases tests/routing_holdout.tsv
+```
+
+Sie zeigt den lokalen Anteil, die exakte Trefferquote (richtige Geräte, Aktionen und Werte), falsch geschaltete Geräte und offene Fragen, die lokal beantwortet wurden. Eigene Sätze ergänzt ihr im selben Format; mit `--structure` lässt sich eine eigene LoxAPP3-Struktur statt des Beispielhauses verwenden. Die Zielwerte (mindestens 90 % lokal, keine Fehlschaltung, unter 2 % Fehlrouting) prüft auch die Testsuite.
+
 ### Eigene Sätze des Haushalts
 
 „Merke dir: Guten Morgen bedeutet Rollos hoch und Licht an.“ Jarvis nennt die Geräte, die er darunter versteht, und fragt nach. Nach „Ja“ führt „Guten Morgen“ in diesem Bereich genau diese Befehle sofort aus, auch nach einem Neustart. Erlaubt sind nur eindeutige Sofortbefehle für freigegebenes Licht, Rollos, Lamellen, Stimmungen und Heizung, nie Tor, Alarm oder Fenster. Ein Satz, der schon ein Befehl ist, lässt sich nicht umdeuten. Ist ein Gerät später nicht mehr freigegeben, führt Jarvis den ganzen Satz nicht aus. „Vergiss den Satz Guten Morgen“ entfernt ihn.
