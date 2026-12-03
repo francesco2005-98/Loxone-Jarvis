@@ -1,0 +1,4404 @@
+{
+ "summary": {
+  "faelle": 232,
+  "smart_home": 182,
+  "lokal_prozent": 100.0,
+  "richtig_prozent": 100.0,
+  "falsch_geschaltet": 0,
+  "offene_fragen": 50,
+  "fehlgeleitet_prozent": 0.0,
+  "lokal_ms_mittel": 1.18,
+  "lokal_ms_p95": 2.38,
+  "gemini_pfad_ms_mittel": 2.94,
+  "kategorien": {
+   "dimmen": "12/12",
+   "geraet": "17/17",
+   "heizung": "9/9",
+   "kontext": "11/11",
+   "mehrfach": "11/11",
+   "musik": "4/4",
+   "offen": "50/50",
+   "schalten": "35/35",
+   "schatten": "17/17",
+   "sicher": "4/4",
+   "sonstiges": "4/4",
+   "status": "30/30",
+   "stt": "11/11",
+   "szene": "8/8",
+   "timer": "4/4",
+   "unklar": "5/5"
+  }
+ },
+ "faelle": [
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Licht an",
+   "route": "local",
+   "reply": "Ich schalte das Licht ein, Sir.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 18.313478999971267,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Wohnzimmer: off",
+   "text": "Licht aus",
+   "route": "local",
+   "reply": "Sehr wohl, Sir. Ich schalte das Licht aus.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: off"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 1.5898619999461516,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Mach das Licht an",
+   "route": "local",
+   "reply": "Natürlich, Sir. Ich schalte das Licht ein.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 1.122498999848176,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Jarvis, Licht an",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Ich schalte das Licht ein.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 0.9106210000027204,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Wohnzimmer: off",
+   "text": "Licht aus bitte Jarvis",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich schalte das Licht aus.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: off"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 1.2027989998841804,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Mach das Licht im Wohnzimmer an",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich schalte das Licht im Wohnzimmer ein.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 1.0670019998997304,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Mach im Wohnzimmer das Licht an",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Wohnzimmer ein, Sir.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 0.9799639999528154,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Schalte das Licht im Wohnzimmer ein",
+   "route": "local",
+   "reply": "Gern, Sir. Ich schalte das Licht im Wohnzimmer ein.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 1.0624720000578236,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Wohnzimmerlicht an",
+   "route": "local",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht im Wohnzimmer ein.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 0.9114059998864832,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Wohnzimmer Licht an",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Wohnzimmer ein, Sir.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 0.7046850000733684,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Küche: on",
+   "text": "Mach das Licht in der Küche an",
+   "route": "local",
+   "reply": "Ich schalte das Licht in der Küche ein, Sir.",
+   "done": [
+    "Lichtsteuerung Küche: on"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "plus"
+    ]
+   ],
+   "ms": 0.9212580000621529,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Küche: off",
+   "text": "Licht in der Küche aus, danke",
+   "route": "local",
+   "reply": "Ich schalte das Licht in der Küche aus, Sir.",
+   "done": [
+    "Lichtsteuerung Küche: off"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 3.1673240000600345,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Küche: off",
+   "text": "Küchenlicht aus",
+   "route": "local",
+   "reply": "Ich schalte das Licht in der Küche aus, Sir.",
+   "done": [
+    "Lichtsteuerung Küche: off"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 0.8599059999596648,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Küche: on",
+   "text": "Licht Küche an",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich schalte das Licht in der Küche ein.",
+   "done": [
+    "Lichtsteuerung Küche: on"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "plus"
+    ]
+   ],
+   "ms": 0.9481529998538463,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Küche: off",
+   "text": "Küche Licht aus",
+   "route": "local",
+   "reply": "Ich schalte das Licht in der Küche aus, Sir.",
+   "done": [
+    "Lichtsteuerung Küche: off"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 0.7520149999891146,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Küche: on",
+   "text": "Jarvis, könntest du bitte mal das Licht in der Küche anmachen",
+   "route": "local",
+   "reply": "Gern, Sir. Ich schalte das Licht in der Küche ein.",
+   "done": [
+    "Lichtsteuerung Küche: on"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "plus"
+    ]
+   ],
+   "ms": 0.9292539998568827,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Küche: on",
+   "text": "Kannst du das Licht in der Küche einschalten?",
+   "route": "local",
+   "reply": "Sehr wohl, Sir. Ich schalte das Licht in der Küche ein.",
+   "done": [
+    "Lichtsteuerung Küche: on"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "plus"
+    ]
+   ],
+   "ms": 0.8951749998686864,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Küche: on",
+   "text": "Mach mal Licht in der Küche",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Ich schalte das Licht in der Küche ein.",
+   "done": [
+    "Lichtsteuerung Küche: on"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "plus"
+    ]
+   ],
+   "ms": 0.8297459999084822,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Büro: on",
+   "text": "Mach mir mal Licht im Büro",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Büro ein, Sir.",
+   "done": [
+    "Lichtsteuerung Büro: on"
+   ],
+   "sent": [
+    [
+     "lc-buero",
+     "plus"
+    ]
+   ],
+   "ms": 0.8882009999524598,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Büro: off",
+   "text": "Mach bitte das Licht im Büro aus, ja",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Büro aus, Sir.",
+   "done": [
+    "Lichtsteuerung Büro: off"
+   ],
+   "sent": [
+    [
+     "lc-buero",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 1.6012260000479728,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Esszimmer: on",
+   "text": "Ich hätte gern Licht im Esszimmer",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Esszimmer ein, Sir.",
+   "done": [
+    "Lichtsteuerung Esszimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-ess",
+     "plus"
+    ]
+   ],
+   "ms": 1.1341750000610773,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Esszimmer: on",
+   "text": "Lampe im Esszimmer an",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Esszimmer ein, Sir.",
+   "done": [
+    "Lichtsteuerung Esszimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-ess",
+     "plus"
+    ]
+   ],
+   "ms": 0.8164659998328716,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Flur: off",
+   "text": "Beleuchtung im Flur aus",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Flur aus, Sir.",
+   "done": [
+    "Lichtsteuerung Flur: off"
+   ],
+   "sent": [
+    [
+     "lc-flur",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 0.7963699999891105,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Flur: on",
+   "text": "Schalt mal eben das Licht im Flur an",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Flur ein, Sir.",
+   "done": [
+    "Lichtsteuerung Flur: on"
+   ],
+   "sent": [
+    [
+     "lc-flur",
+     "plus"
+    ]
+   ],
+   "ms": 0.8648319999338128,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Flur: off",
+   "text": "Mach doch mal das Licht im Flur aus",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Flur aus, Sir.",
+   "done": [
+    "Lichtsteuerung Flur: off"
+   ],
+   "sent": [
+    [
+     "lc-flur",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 0.8270020000509248,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Schlafzimmer: on",
+   "text": "Mach die Beleuchtung im Schlafzimmer an",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Schlafzimmer ein, Sir.",
+   "done": [
+    "Lichtsteuerung Schlafzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-schlaf",
+     "plus"
+    ]
+   ],
+   "ms": 0.8445579999261099,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Schlafzimmer: off",
+   "text": "Schlafzimmerlicht aus",
+   "route": "local",
+   "reply": "Natürlich, Sir. Ich schalte das Licht im Schlafzimmer aus.",
+   "done": [
+    "Lichtsteuerung Schlafzimmer: off"
+   ],
+   "sent": [
+    [
+     "lc-schlaf",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 0.8122429999275482,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Bad: on",
+   "text": "Licht im Bad an",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Ich schalte das Licht im Bad ein.",
+   "done": [
+    "Lichtsteuerung Bad: on"
+   ],
+   "sent": [
+    [
+     "lc-bad",
+     "plus"
+    ]
+   ],
+   "ms": 0.8644029999231861,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Bad: on",
+   "text": "Badlicht an",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Bad ein, Sir.",
+   "done": [
+    "Lichtsteuerung Bad: on"
+   ],
+   "sent": [
+    [
+     "lc-bad",
+     "plus"
+    ]
+   ],
+   "ms": 1.1933329999465059,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Kinderzimmer: off",
+   "text": "Licht im Kinderzimmer ausschalten",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Kinderzimmer aus, Sir.",
+   "done": [
+    "Lichtsteuerung Kinderzimmer: off"
+   ],
+   "sent": [
+    [
+     "lc-kind",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 1.023739000174828,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Kinderzimmer: on",
+   "text": "Kinderzimmer Licht an bitte",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Kinderzimmer ein, Sir.",
+   "done": [
+    "Lichtsteuerung Kinderzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-kind",
+     "plus"
+    ]
+   ],
+   "ms": 0.8780840000781609,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Küche: on",
+   "text": "Licht in der Küche anknipsen",
+   "route": "local",
+   "reply": "Gern, Sir. Ich schalte das Licht in der Küche ein.",
+   "done": [
+    "Lichtsteuerung Küche: on"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "plus"
+    ]
+   ],
+   "ms": 0.8234090000769356,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Küche: off",
+   "text": "Knips das Licht in der Küche aus",
+   "route": "local",
+   "reply": "Natürlich, Sir. Ich schalte das Licht in der Küche aus.",
+   "done": [
+    "Lichtsteuerung Küche: off"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 1.7145689998869784,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Büro: on",
+   "text": "Im Büro bitte das Licht anmachen",
+   "route": "local",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht im Büro ein.",
+   "done": [
+    "Lichtsteuerung Büro: on"
+   ],
+   "sent": [
+    [
+     "lc-buero",
+     "plus"
+    ]
+   ],
+   "ms": 1.3482680001288827,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Esszimmer: off",
+   "text": "Esszimmer: Licht aus",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Ich schalte das Licht im Esszimmer aus.",
+   "done": [
+    "Lichtsteuerung Esszimmer: off"
+   ],
+   "sent": [
+    [
+     "lc-ess",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 1.1741679998067411,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Stehlampe: on",
+   "text": "Stehlampe an",
+   "route": "local",
+   "reply": "Ich schalte die Stehlampe ein, Sir.",
+   "done": [
+    "Stehlampe: on"
+   ],
+   "sent": [
+    [
+     "lc-wz-2",
+     "on"
+    ]
+   ],
+   "ms": 1.3379530000747764,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Stehlampe: off",
+   "text": "Mach die Stehlampe aus",
+   "route": "local",
+   "reply": "Ich schalte die Stehlampe aus, Sir.",
+   "done": [
+    "Stehlampe: off"
+   ],
+   "sent": [
+    [
+     "lc-wz-2",
+     "off"
+    ]
+   ],
+   "ms": 1.0414119999495597,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:LED Fernseher: on",
+   "text": "Mach das Licht am Fernseher an",
+   "route": "local",
+   "reply": "Ich schalte das Licht LED Fernseher ein, Sir.",
+   "done": [
+    "LED Fernseher: on"
+   ],
+   "sent": [
+    [
+     "lc-wz-3",
+     "on"
+    ]
+   ],
+   "ms": 2.5597080000352435,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Gerät über Namen"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:LED Fernseher: on",
+   "text": "Mach das Licht am Fernseher im Wohnzimmer an",
+   "route": "local",
+   "reply": "Ich schalte das Licht LED Fernseher im Wohnzimmer ein, Sir.",
+   "done": [
+    "LED Fernseher: on"
+   ],
+   "sent": [
+    [
+     "lc-wz-3",
+     "on"
+    ]
+   ],
+   "ms": 1.1033329999463604,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Arbeitsplatte: on",
+   "text": "Arbeitsplatte an",
+   "route": "local",
+   "reply": "Ich schalte das Licht Arbeitsplatte in der Küche ein, Sir.",
+   "done": [
+    "Arbeitsplatte: on"
+   ],
+   "sent": [
+    [
+     "lc-kue-1",
+     "on"
+    ]
+   ],
+   "ms": 1.0263669998948899,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Arbeitsplatte: on",
+   "text": "Licht an der Arbeitsplatte an",
+   "route": "local",
+   "reply": "Ich schalte das Licht Arbeitsplatte in der Küche ein, Sir.",
+   "done": [
+    "Arbeitsplatte: on"
+   ],
+   "sent": [
+    [
+     "lc-kue-1",
+     "on"
+    ]
+   ],
+   "ms": 1.3783750000584405,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Pendelleuchte: on",
+   "text": "Mach die Pendelleuchte im Esszimmer an",
+   "route": "local",
+   "reply": "Ich schalte die Pendelleuchte im Esszimmer ein, Sir.",
+   "done": [
+    "Pendelleuchte: on"
+   ],
+   "sent": [
+    [
+     "lc-ess-1",
+     "on"
+    ]
+   ],
+   "ms": 1.0699459999159444,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Pendelleuchte: off",
+   "text": "Pendelleuchte aus",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich schalte die Pendelleuchte im Esszimmer aus.",
+   "done": [
+    "Pendelleuchte: off"
+   ],
+   "sent": [
+    [
+     "lc-ess-1",
+     "off"
+    ]
+   ],
+   "ms": 1.0986089998823445,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Schreibtischlampe: off",
+   "text": "Schreibtischlampe aus",
+   "route": "local",
+   "reply": "Ich schalte die Schreibtischlampe im Büro aus, Sir.",
+   "done": [
+    "Schreibtischlampe: off"
+   ],
+   "sent": [
+    [
+     "lc-buero-1",
+     "off"
+    ]
+   ],
+   "ms": 1.1588929999106767,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Spiegel: on",
+   "text": "Spiegellicht im Bad an",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich schalte das Licht Spiegel im Bad ein.",
+   "done": [
+    "Spiegel: on"
+   ],
+   "sent": [
+    [
+     "lc-bad-1",
+     "on"
+    ]
+   ],
+   "ms": 1.1583020000216493,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Nachttisch links: on",
+   "text": "Nachttisch links an",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Ich schalte das Licht Nachttisch links im Schlafzimmer ein.",
+   "done": [
+    "Nachttisch links: on"
+   ],
+   "sent": [
+    [
+     "lc-schlaf-1",
+     "on"
+    ]
+   ],
+   "ms": 1.2803919998987112,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Außenlicht Terrasse: on",
+   "text": "Mach das Licht auf der Terrasse an",
+   "route": "local",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das Außenlicht auf der Terrasse ein.",
+   "done": [
+    "Außenlicht Terrasse: on"
+   ],
+   "sent": [
+    [
+     "sw-terr",
+     "on"
+    ]
+   ],
+   "ms": 0.9993569999551255,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Außenlicht Terrasse: off",
+   "text": "Terrassenlicht aus",
+   "route": "local",
+   "reply": "Ich schalte das Außenlicht auf der Terrasse aus, Sir.",
+   "done": [
+    "Außenlicht Terrasse: off"
+   ],
+   "sent": [
+    [
+     "sw-terr",
+     "off"
+    ]
+   ],
+   "ms": 0.8764540000356646,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Gartenstrahler: on",
+   "text": "Gartenstrahler an",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich schalte den Gartenstrahler im Garten ein.",
+   "done": [
+    "Gartenstrahler: on"
+   ],
+   "sent": [
+    [
+     "sw-garten",
+     "on"
+    ]
+   ],
+   "ms": 0.9838569999374158,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:WZ Deckenlicht: on",
+   "text": "Deckenlicht im Wohnzimmer an",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich schalte das WZ Deckenlicht im Wohnzimmer ein.",
+   "done": [
+    "WZ Deckenlicht: on"
+   ],
+   "sent": [
+    [
+     "lc-wz-1",
+     "on"
+    ]
+   ],
+   "ms": 0.9887119999802962,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:WZ Deckenlicht: off",
+   "text": "Mach das Deckenlicht aus",
+   "route": "local",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das WZ Deckenlicht aus.",
+   "done": [
+    "WZ Deckenlicht: off"
+   ],
+   "sent": [
+    [
+     "lc-wz-1",
+     "off"
+    ]
+   ],
+   "ms": 1.0995220000040717,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "geraet",
+   "expect": "do:Küche Decke: on",
+   "text": "Deckenlicht in der Küche an",
+   "route": "local",
+   "reply": "Ich schalte das Licht Decke in der Küche ein, Sir.",
+   "done": [
+    "Küche Decke: on"
+   ],
+   "sent": [
+    [
+     "lc-kue-2",
+     "on"
+    ]
+   ],
+   "ms": 1.0122020000835619,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Lichtsteuerung Küche: dim 30",
+   "text": "Dimm das Licht in der Küche auf 30 Prozent",
+   "route": "local",
+   "reply": "Ich dimme das Licht in der Küche auf 30 Prozent, Sir.",
+   "done": [
+    "Lichtsteuerung Küche: dim 30"
+   ],
+   "sent": [
+    [
+     "lc-kue/masterValue",
+     "30"
+    ]
+   ],
+   "ms": 0.9516510001503775,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Lichtsteuerung Esszimmer: dim 20",
+   "text": "Dimm das Licht im Esszimmer auf zwanzig Prozent",
+   "route": "local",
+   "reply": "Ich dimme das Licht im Esszimmer auf 20 Prozent, Sir.",
+   "done": [
+    "Lichtsteuerung Esszimmer: dim 20"
+   ],
+   "sent": [
+    [
+     "lc-ess/masterValue",
+     "20"
+    ]
+   ],
+   "ms": 0.959428999976808,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Lichtsteuerung Esszimmer: dim 20",
+   "text": "Licht im Esszimmer auf 20 %",
+   "route": "local",
+   "reply": "Sehr wohl, Sir. Ich dimme das Licht im Esszimmer auf 20 Prozent.",
+   "done": [
+    "Lichtsteuerung Esszimmer: dim 20"
+   ],
+   "sent": [
+    [
+     "lc-ess/masterValue",
+     "20"
+    ]
+   ],
+   "ms": 0.93199499997354,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Lichtsteuerung Esszimmer: dim 50",
+   "text": "Esszimmer Licht auf fünfzig",
+   "route": "local",
+   "reply": "Wie Sie wünschen, Sir. Ich dimme das Licht im Esszimmer auf 50 Prozent.",
+   "done": [
+    "Lichtsteuerung Esszimmer: dim 50"
+   ],
+   "sent": [
+    [
+     "lc-ess/masterValue",
+     "50"
+    ]
+   ],
+   "ms": 0.8756229999562493,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Lichtsteuerung Wohnzimmer: dim 40",
+   "text": "Licht auf vierzig Prozent",
+   "route": "local",
+   "reply": "Ich dimme das Licht auf 40 Prozent, Sir.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: dim 40"
+   ],
+   "sent": [
+    [
+     "lc-wz/masterValue",
+     "40"
+    ]
+   ],
+   "ms": 1.0778600001231098,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:WZ Deckenlicht: dim 60",
+   "text": "Dimm das Deckenlicht auf 60 Prozent",
+   "route": "local",
+   "reply": "Gern, Sir. Ich dimme das WZ Deckenlicht auf 60 Prozent.",
+   "done": [
+    "WZ Deckenlicht: dim 60"
+   ],
+   "sent": [
+    [
+     "lc-wz-1",
+     "60"
+    ]
+   ],
+   "ms": 1.015627000015229,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Lichtsteuerung Büro: dim 42",
+   "text": "Mach das Licht im Büro etwas heller",
+   "route": "local",
+   "reply": "Natürlich, Sir. Ich dimme das Licht im Büro auf 42 Prozent.",
+   "done": [
+    "Lichtsteuerung Büro: dim 42"
+   ],
+   "sent": [
+    [
+     "lc-buero/masterValue",
+     "42"
+    ]
+   ],
+   "ms": 0.9680170001047372,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Lichtsteuerung Büro: dim 18",
+   "text": "Mach das Licht im Büro etwas dunkler",
+   "route": "local",
+   "reply": "Wie Sie wünschen, Sir. Ich dimme das Licht im Büro auf 18 Prozent.",
+   "done": [
+    "Lichtsteuerung Büro: dim 18"
+   ],
+   "sent": [
+    [
+     "lc-buero/masterValue",
+     "18"
+    ]
+   ],
+   "ms": 0.9188860001358989,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Lichtsteuerung Esszimmer: dim 52",
+   "text": "Im Esszimmer ist es zu dunkel",
+   "route": "local",
+   "reply": "Wie Sie wünschen, Sir. Ich dimme das Licht im Esszimmer auf 52 Prozent.",
+   "done": [
+    "Lichtsteuerung Esszimmer: dim 52"
+   ],
+   "sent": [
+    [
+     "lc-ess/masterValue",
+     "52"
+    ]
+   ],
+   "ms": 1.740877999964141,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: light über Slots"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Lichtsteuerung Esszimmer: dim 100",
+   "text": "Licht im Esszimmer auf Maximum",
+   "route": "local",
+   "reply": "Ich dimme das Licht im Esszimmer auf 100 Prozent, Sir.",
+   "done": [
+    "Lichtsteuerung Esszimmer: dim 100"
+   ],
+   "sent": [
+    [
+     "lc-ess/masterValue",
+     "100"
+    ]
+   ],
+   "ms": 0.8604779998222511,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Mehr Licht",
+   "route": "local",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht ein.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 0.7977239999945596,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Pendelleuchte: dim 70",
+   "text": "Pendelleuchte auf siebzig Prozent",
+   "route": "local",
+   "reply": "Ich dimme die Pendelleuchte im Esszimmer auf 70 Prozent, Sir.",
+   "done": [
+    "Pendelleuchte: dim 70"
+   ],
+   "sent": [
+    [
+     "lc-ess-1",
+     "70"
+    ]
+   ],
+   "ms": 1.9600819998686347,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Gerät über Namen"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down",
+   "text": "Rollos runter",
+   "route": "local",
+   "reply": "Die Rollos im Wohnzimmer fahren herunter, Sir.",
+   "done": [
+    "Jalousie Wohnzimmer Süd: down",
+    "Jalousie Wohnzimmer West: down"
+   ],
+   "sent": [
+    [
+     "jal-wzs",
+     "FullDown"
+    ],
+    [
+     "jal-wzw",
+     "FullDown"
+    ]
+   ],
+   "ms": 1.0520030000407132,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down",
+   "text": "Mach die Rollos zu",
+   "route": "local",
+   "reply": "Gern, Sir. Die Rollos im Wohnzimmer fahren herunter.",
+   "done": [
+    "Jalousie Wohnzimmer Süd: down",
+    "Jalousie Wohnzimmer West: down"
+   ],
+   "sent": [
+    [
+     "jal-wzs",
+     "FullDown"
+    ],
+    [
+     "jal-wzw",
+     "FullDown"
+    ]
+   ],
+   "ms": 1.1397789999136876,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up",
+   "text": "Fahr die Jalousien hoch",
+   "route": "local",
+   "reply": "Die Rollos im Wohnzimmer fahren hoch, Sir.",
+   "done": [
+    "Jalousie Wohnzimmer Süd: up",
+    "Jalousie Wohnzimmer West: up"
+   ],
+   "sent": [
+    [
+     "jal-wzs",
+     "FullUp"
+    ],
+    [
+     "jal-wzw",
+     "FullUp"
+    ]
+   ],
+   "ms": 1.0644889998729923,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down",
+   "text": "Rollläden im Wohnzimmer runter",
+   "route": "local",
+   "reply": "Gern, Sir. Die Rollos im Wohnzimmer fahren herunter.",
+   "done": [
+    "Jalousie Wohnzimmer Süd: down",
+    "Jalousie Wohnzimmer West: down"
+   ],
+   "sent": [
+    [
+     "jal-wzs",
+     "FullDown"
+    ],
+    [
+     "jal-wzw",
+     "FullDown"
+    ]
+   ],
+   "ms": 1.1541720000423084,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Raffstore Küche: up",
+   "text": "Fahr die Jalousie in der Küche hoch",
+   "route": "local",
+   "reply": "Der Raffstore in der Küche fährt hoch, Sir.",
+   "done": [
+    "Raffstore Küche: up"
+   ],
+   "sent": [
+    [
+     "jal-kue",
+     "FullUp"
+    ]
+   ],
+   "ms": 0.9297219999098161,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Raffstore Küche: down",
+   "text": "Raffstore in der Küche zu",
+   "route": "local",
+   "reply": "Der Raffstore in der Küche fährt herunter, Sir.",
+   "done": [
+    "Raffstore Küche: down"
+   ],
+   "sent": [
+    [
+     "jal-kue",
+     "FullDown"
+    ]
+   ],
+   "ms": 0.821092000023782,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Rollladen Schlafzimmer: up",
+   "text": "Rollladen im Schlafzimmer hoch",
+   "route": "local",
+   "reply": "Gern, Sir. Der Rollladen im Schlafzimmer fährt hoch.",
+   "done": [
+    "Rollladen Schlafzimmer: up"
+   ],
+   "sent": [
+    [
+     "jal-schlaf",
+     "FullUp"
+    ]
+   ],
+   "ms": 0.7945800000470626,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Rollladen Schlafzimmer: down",
+   "text": "Lass im Schlafzimmer die Rollläden runter",
+   "route": "local",
+   "reply": "Der Rollladen im Schlafzimmer fährt herunter, Sir.",
+   "done": [
+    "Rollladen Schlafzimmer: down"
+   ],
+   "sent": [
+    [
+     "jal-schlaf",
+     "FullDown"
+    ]
+   ],
+   "ms": 0.7845000000088476,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Rollladen Schlafzimmer: position 50",
+   "text": "Schlafzimmer Rollo auf halb",
+   "route": "local",
+   "reply": "Sofort, Sir. Der Rollladen im Schlafzimmer fährt auf 50 Prozent.",
+   "done": [
+    "Rollladen Schlafzimmer: position 50"
+   ],
+   "sent": [
+    [
+     "jal-schlaf",
+     "manualPosition/50"
+    ]
+   ],
+   "ms": 0.8576909999646887,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Rollladen Kinderzimmer: down",
+   "text": "Kinderzimmer Rollladen runter",
+   "route": "local",
+   "reply": "Der Rollladen im Kinderzimmer fährt herunter, Sir.",
+   "done": [
+    "Rollladen Kinderzimmer: down"
+   ],
+   "sent": [
+    [
+     "jal-kind",
+     "FullDown"
+    ]
+   ],
+   "ms": 0.86744300006103,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Raffstore Büro: up",
+   "text": "Fahr im Büro den Raffstore hoch",
+   "route": "local",
+   "reply": "Sofort, Sir. Der Raffstore im Büro fährt hoch.",
+   "done": [
+    "Raffstore Büro: up"
+   ],
+   "sent": [
+    [
+     "jal-buero",
+     "FullUp"
+    ]
+   ],
+   "ms": 0.927749999846128,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Raffstore Büro: slat 30",
+   "text": "Lamellen im Büro auf 30 Prozent",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Ich stelle die Lamellen im Büro auf 30 Prozent.",
+   "done": [
+    "Raffstore Büro: slat 30"
+   ],
+   "sent": [
+    [
+     "jal-buero",
+     "manualLamelle/30"
+    ]
+   ],
+   "ms": 1.7870929998480278,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Lamellen über Slots"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Jalousie Wohnzimmer Süd: position 40;Jalousie Wohnzimmer West: position 40",
+   "text": "Rollos auf 40 Prozent",
+   "route": "local",
+   "reply": "Die Rollos im Wohnzimmer fahren auf 40 Prozent, Sir.",
+   "done": [
+    "Jalousie Wohnzimmer Süd: position 40",
+    "Jalousie Wohnzimmer West: position 40"
+   ],
+   "sent": [
+    [
+     "jal-wzs",
+     "manualPosition/40"
+    ],
+    [
+     "jal-wzw",
+     "manualPosition/40"
+    ]
+   ],
+   "ms": 1.0816019998856063,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Jalousie Wohnzimmer Süd: position 20;Jalousie Wohnzimmer West: position 20",
+   "text": "Mach die Rollos ein Stück runter",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Die Rollos im Wohnzimmer fahren auf 20 Prozent.",
+   "done": [
+    "Jalousie Wohnzimmer Süd: position 20",
+    "Jalousie Wohnzimmer West: position 20"
+   ],
+   "sent": [
+    [
+     "jal-wzs",
+     "manualPosition/20"
+    ],
+    [
+     "jal-wzw",
+     "manualPosition/20"
+    ]
+   ],
+   "ms": 1.1467540000467125,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Jalousie Wohnzimmer Süd: stop;Jalousie Wohnzimmer West: stop",
+   "text": "Stopp die Rollos",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich halte die Jalousie Süd an und Ich halte die Jalousie West an.",
+   "done": [
+    "Jalousie Wohnzimmer Süd: stop",
+    "Jalousie Wohnzimmer West: stop"
+   ],
+   "sent": [
+    [
+     "jal-wzs",
+     "stop"
+    ],
+    [
+     "jal-wzw",
+     "stop"
+    ]
+   ],
+   "ms": 1.1311949999708304,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Jalousie Wohnzimmer Süd: down",
+   "text": "Jalousie Wohnzimmer Süd runter",
+   "route": "local",
+   "reply": "Wie Sie wünschen, Sir. Die Jalousie Süd im Wohnzimmer fährt herunter.",
+   "done": [
+    "Jalousie Wohnzimmer Süd: down"
+   ],
+   "sent": [
+    [
+     "jal-wzs",
+     "FullDown"
+    ]
+   ],
+   "ms": 1.7944920000445563,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Gerät über Namen"
+  },
+  {
+   "category": "schatten",
+   "expect": "do:Raffstore Küche: down",
+   "text": "Kannst du in der Küche die Jalousie runterfahren",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Der Raffstore in der Küche fährt herunter.",
+   "done": [
+    "Raffstore Küche: down"
+   ],
+   "sent": [
+    [
+     "jal-kue",
+     "FullDown"
+    ]
+   ],
+   "ms": 0.8827480000945798,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "heizung",
+   "expect": "do:Raumregler Wohnzimmer: temperature 22",
+   "text": "Stell die Heizung auf 22 Grad",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Ich stelle die Heizung auf 22 Grad.",
+   "done": [
+    "Raumregler Wohnzimmer: temperature 22.0"
+   ],
+   "sent": [
+    [
+     "irc-wz",
+     "setComfortTemperature/22.0"
+    ]
+   ],
+   "ms": 0.8812149999357644,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "heizung",
+   "expect": "do:Raumregler Wohnzimmer: temperature 22",
+   "text": "Heizung Wohnzimmer 22 Grad",
+   "route": "local",
+   "reply": "Ich stelle die Heizung im Wohnzimmer auf 22 Grad, Sir.",
+   "done": [
+    "Raumregler Wohnzimmer: temperature 22.0"
+   ],
+   "sent": [
+    [
+     "irc-wz",
+     "setComfortTemperature/22.0"
+    ]
+   ],
+   "ms": 1.579097000103502,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: climate über Slots"
+  },
+  {
+   "category": "heizung",
+   "expect": "do:Raumregler Bad: temperature 23",
+   "text": "Mach im Bad die Heizung auf 23 Grad",
+   "route": "local",
+   "reply": "Ich stelle die Heizung im Bad auf 23 Grad, Sir.",
+   "done": [
+    "Raumregler Bad: temperature 23.0"
+   ],
+   "sent": [
+    [
+     "irc-bad",
+     "setComfortTemperature/23.0"
+    ]
+   ],
+   "ms": 2.0746070001678163,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: climate über Slots"
+  },
+  {
+   "category": "heizung",
+   "expect": "do:Raumregler Bad: temperature 21",
+   "text": "Heizung im Bad auf einundzwanzig Grad",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich stelle die Heizung im Bad auf 21 Grad.",
+   "done": [
+    "Raumregler Bad: temperature 21.0"
+   ],
+   "sent": [
+    [
+     "irc-bad",
+     "setComfortTemperature/21.0"
+    ]
+   ],
+   "ms": 0.965364999956364,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "heizung",
+   "expect": "do:Raumregler Bad: temperature 24",
+   "text": "Mach es im Bad wärmer",
+   "route": "local",
+   "reply": "Gern, Sir. Ich stelle die Heizung im Bad auf 24 Grad.",
+   "done": [
+    "Raumregler Bad: temperature 24.0"
+   ],
+   "sent": [
+    [
+     "irc-bad",
+     "setComfortTemperature/24.0"
+    ]
+   ],
+   "ms": 0.9316099999523431,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "heizung",
+   "expect": "do:Raumregler Schlafzimmer: temperature 17",
+   "text": "Schlafzimmer ein Grad kälter",
+   "route": "local",
+   "reply": "Ich stelle die Heizung im Schlafzimmer auf 17 Grad, Sir.",
+   "done": [
+    "Raumregler Schlafzimmer: temperature 17.0"
+   ],
+   "sent": [
+    [
+     "irc-schlaf",
+     "setComfortTemperature/17.0"
+    ]
+   ],
+   "ms": 1.7983570000978943,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Heizung relativ"
+  },
+  {
+   "category": "heizung",
+   "expect": "do:Raumregler Wohnzimmer: mode 0",
+   "text": "Stell die Heizung auf Automatik",
+   "route": "local",
+   "reply": "Ich stelle die Heizung auf Automatik, Sir.",
+   "done": [
+    "Raumregler Wohnzimmer: mode 0"
+   ],
+   "sent": [
+    [
+     "irc-wz",
+     "setOperatingMode/0"
+    ]
+   ],
+   "ms": 1.2341019998984848,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "heizung",
+   "expect": "do:Raumregler Büro: temperature 21.5",
+   "text": "Büro auf einundzwanzig komma fünf Grad",
+   "route": "local",
+   "reply": "Gern, Sir. Ich stelle die Heizung im Büro auf 21,5 Grad.",
+   "done": [
+    "Raumregler Büro: temperature 21.5"
+   ],
+   "sent": [
+    [
+     "irc-buero",
+     "setComfortTemperature/21.5"
+    ]
+   ],
+   "ms": 1.994466000041939,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: climate über Slots"
+  },
+  {
+   "category": "heizung",
+   "expect": "do:Raumregler Kinderzimmer: temperature 20",
+   "text": "Im Kinderzimmer auf 20 Grad heizen",
+   "route": "local",
+   "reply": "Ich stelle die Heizung im Kinderzimmer auf 20 Grad, Sir.",
+   "done": [
+    "Raumregler Kinderzimmer: temperature 20.0"
+   ],
+   "sent": [
+    [
+     "irc-kind",
+     "setComfortTemperature/20.0"
+    ]
+   ],
+   "ms": 1.6149279999808641,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: climate über Slots"
+  },
+  {
+   "category": "sicher",
+   "expect": "ask",
+   "text": "Mach das Garagentor auf",
+   "route": "local",
+   "reply": "Soll ich Garagentor öffnen, Sir?",
+   "done": [],
+   "sent": [],
+   "ms": 0.45075000002725574,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "sicher",
+   "expect": "ask",
+   "text": "Öffne das Hoftor",
+   "route": "local",
+   "reply": "Ich würde Hoftor öffnen, Sir. Einverstanden?",
+   "done": [],
+   "sent": [],
+   "ms": 0.856610000028013,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Gerät über Namen"
+  },
+  {
+   "category": "sicher",
+   "expect": "ask",
+   "text": "Garage zu",
+   "route": "local",
+   "reply": "Darf ich Garagentor schließen, Sir?",
+   "done": [],
+   "sent": [],
+   "ms": 0.3403589998924872,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "sicher",
+   "expect": "ask",
+   "text": "Schalte die Alarmanlage scharf",
+   "route": "local",
+   "reply": "Zur Sicherheit, Sir: Soll ich Alarmanlage scharf schalten?",
+   "done": [],
+   "sent": [],
+   "ms": 0.25647099982961663,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "sonstiges",
+   "expect": "do:Dachfenster Bad: close",
+   "text": "Mach das Dachfenster zu",
+   "route": "local",
+   "reply": "Das Dachfenster im Bad fährt zu, Sir.",
+   "done": [
+    "Dachfenster Bad: close"
+   ],
+   "sent": [
+    [
+     "win-dach",
+     "fullclose"
+    ]
+   ],
+   "ms": 1.513381999984631,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Gerät über Namen"
+  },
+  {
+   "category": "sonstiges",
+   "expect": "do:Dachfenster Bad: close",
+   "text": "Schließ das Fenster im Bad",
+   "route": "local",
+   "reply": "Das Dachfenster im Bad fährt zu, Sir.",
+   "done": [
+    "Dachfenster Bad: close"
+   ],
+   "sent": [
+    [
+     "win-dach",
+     "fullclose"
+    ]
+   ],
+   "ms": 0.8950820001700777,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "sonstiges",
+   "expect": "do:Lüftung Stufe: set 2",
+   "text": "Stell die Lüftung auf Stufe 2",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Ich stelle die Lüftung Stufe im Büro auf 2.",
+   "done": [
+    "Lüftung Stufe: set 2.0"
+   ],
+   "sent": [
+    [
+     "sld-lueft",
+     "2"
+    ]
+   ],
+   "ms": 1.8967910000355914,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Wertbaustein über Namen"
+  },
+  {
+   "category": "sonstiges",
+   "expect": "do:Lüftung Stufe: set 3",
+   "text": "Lüftung auf drei",
+   "route": "local",
+   "reply": "Ich stelle die Lüftung Stufe im Büro auf 3, Sir.",
+   "done": [
+    "Lüftung Stufe: set 3.0"
+   ],
+   "sent": [
+    [
+     "sld-lueft",
+     "3"
+    ]
+   ],
+   "ms": 1.8855590001294331,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Wertbaustein über Namen"
+  },
+  {
+   "category": "szene",
+   "expect": "do:Lichtsteuerung Wohnzimmer: scene Kino",
+   "text": "Stimmung Kino",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich aktiviere die Stimmung Kino.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: scene Kino"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/2"
+    ]
+   ],
+   "ms": 0.8055959999637707,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "szene",
+   "expect": "do:Lichtsteuerung Wohnzimmer: scene Kino",
+   "text": "Stimmung Kino im Wohnzimmer",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich aktiviere die Stimmung Kino im Wohnzimmer.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: scene Kino"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/2"
+    ]
+   ],
+   "ms": 0.8729539999876579,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "szene",
+   "expect": "do:Lichtsteuerung Wohnzimmer: scene Kino",
+   "text": "Kinomodus",
+   "route": "local",
+   "reply": "Ich aktiviere die Stimmung Kino, Sir.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: scene Kino"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/2"
+    ]
+   ],
+   "ms": 0.8267169998816826,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "szene",
+   "expect": "do:Lichtsteuerung Wohnzimmer: scene Lesen",
+   "text": "Lichtstimmung Lesen",
+   "route": "local",
+   "reply": "Ich aktiviere die Stimmung Lesen, Sir.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: scene Lesen"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/3"
+    ]
+   ],
+   "ms": 0.8574419998694793,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "szene",
+   "expect": "do:Lichtsteuerung Küche: scene Kochen",
+   "text": "Szene Kochen in der Küche",
+   "route": "local",
+   "reply": "Ich aktiviere die Stimmung Kochen in der Küche, Sir.",
+   "done": [
+    "Lichtsteuerung Küche: scene Kochen"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "changeTo/1"
+    ]
+   ],
+   "ms": 0.8902729998681025,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "szene",
+   "expect": "do:Lichtsteuerung Esszimmer: scene Essen",
+   "text": "Stimmung Essen im Esszimmer",
+   "route": "local",
+   "reply": "Sehr wohl, Sir. Ich aktiviere die Stimmung Essen im Esszimmer.",
+   "done": [
+    "Lichtsteuerung Esszimmer: scene Essen"
+   ],
+   "sent": [
+    [
+     "lc-ess",
+     "changeTo/1"
+    ]
+   ],
+   "ms": 0.8381560000998434,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "szene",
+   "expect": "do:Lichtsteuerung Wohnzimmer: scene Gemütlich",
+   "text": "Mach es gemütlich",
+   "route": "local",
+   "reply": "Ich aktiviere die Stimmung Gemütlich, Sir.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: scene Gemütlich"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/4"
+    ]
+   ],
+   "ms": 0.9146689999397495,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "szene",
+   "expect": "ask",
+   "text": "Stimmung Disco",
+   "route": "local",
+   "reply": "Die Stimmung „Disco“ kenne ich hier nicht. Verfügbar sind: Hell, Kino, Lesen, Gemütlich. Welche soll es sein?",
+   "done": [],
+   "sent": [],
+   "ms": 0.7104110000000219,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Rückfrage, Stimmung „disco“ nicht gefunden"
+  },
+  {
+   "category": "status",
+   "expect": "say:Garagentor",
+   "text": "Ist das Garagentor zu?",
+   "route": "local",
+   "reply": "Soweit ich sehe, Sir: Garagentor ist geschlossen.",
+   "done": [],
+   "sent": [],
+   "ms": 0.4204759998174268,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Garagentor",
+   "text": "Ist die Garage offen",
+   "route": "local",
+   "reply": "Derzeit gilt, Sir: Garagentor ist geschlossen.",
+   "done": [],
+   "sent": [],
+   "ms": 0.27918299997509166,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Hoftor",
+   "text": "Ist das Hoftor offen?",
+   "route": "local",
+   "reply": "Hoftor ist offen.",
+   "done": [],
+   "sent": [],
+   "ms": 1.218098999970607,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Zustand eines Geräts"
+  },
+  {
+   "category": "status",
+   "expect": "say:22,8",
+   "text": "Wie warm ist es im Bad?",
+   "route": "local",
+   "reply": "Gerade sind es 22,8 Grad im Bad, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 0.30369999990398355,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:21,4",
+   "text": "Wie warm ist es im Wohnzimmer",
+   "route": "local",
+   "reply": "Die Temperatur im Wohnzimmer liegt bei 21,4 Grad, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 0.3235829999539419,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:21,4",
+   "text": "Wie warm ist es hier",
+   "route": "local",
+   "reply": "Es sind 21,4 Grad, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 0.24747699990257388,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:21,4",
+   "text": "Welche Temperatur hat das Wohnzimmer",
+   "route": "local",
+   "reply": "Ich messe 21,4 Grad im Wohnzimmer, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 1.6406699999151897,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Raumtemperatur"
+  },
+  {
+   "category": "status",
+   "expect": "say:4,5",
+   "text": "Wie kalt ist es draußen",
+   "route": "local",
+   "reply": "4,5 Grad draußen, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 0.32466099992234376,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:18,6",
+   "text": "Wie ist die Temperatur im Schlafzimmer",
+   "route": "local",
+   "reply": "Aktuell 18,6 Grad im Schlafzimmer, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 0.27952499999628344,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:22,8",
+   "text": "Ist es im Bad warm genug",
+   "route": "local",
+   "reply": "Gerade sind es 22,8 Grad im Bad, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 1.2692939999396913,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Raumtemperatur"
+  },
+  {
+   "category": "status",
+   "expect": "say:offen",
+   "text": "Welche Fenster sind offen?",
+   "route": "local",
+   "reply": "Offen ist: Dachfenster Bad im Bad; Fenster und Türen: 1 offen, 1 gekippt, 14 zu, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 0.28523899982246803,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:offen",
+   "text": "Ist noch ein Fenster offen",
+   "route": "local",
+   "reply": "Im Moment, Sir: offen ist: Dachfenster Bad im Bad; Fenster und Türen: 1 offen, 1 gekippt, 14 zu.",
+   "done": [],
+   "sent": [],
+   "ms": 0.2605189999940194,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Dachfenster",
+   "text": "Ist das Dachfenster offen",
+   "route": "local",
+   "reply": "Dachfenster Bad ist 30 Prozent offen.",
+   "done": [],
+   "sent": [],
+   "ms": 1.4451950000875513,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Zustand eines Geräts"
+  },
+  {
+   "category": "status",
+   "expect": "say:Küche",
+   "text": "Brennt in der Küche noch Licht?",
+   "route": "local",
+   "reply": "Aktuell, Sir: Lichtsteuerung Küche: Szene Hell.",
+   "done": [],
+   "sent": [],
+   "ms": 1.3241040001048532,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Licht"
+  },
+  {
+   "category": "status",
+   "expect": "say:Esszimmer",
+   "text": "Ist das Licht im Esszimmer an",
+   "route": "local",
+   "reply": "Soweit ich sehe, Sir: Lichtsteuerung Esszimmer: Szene Hell.",
+   "done": [],
+   "sent": [],
+   "ms": 0.4173679999439628,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Küche",
+   "text": "Ist irgendwo noch Licht an",
+   "route": "local",
+   "reply": "Derzeit gilt, Sir: an sind noch: Schreibtischlampe im Büro, Lichtsteuerung Esszimmer im Esszimmer, Lichtsteuerung Küche im Küche.",
+   "done": [],
+   "sent": [],
+   "ms": 0.3261880001446116,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Küche",
+   "text": "Hab ich das Licht in der Küche angelassen",
+   "route": "local",
+   "reply": "Lichtsteuerung Küche: Szene Hell, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 1.510745999894425,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Licht"
+  },
+  {
+   "category": "status",
+   "expect": "say:Esszimmer",
+   "text": "Wie hell ist es im Esszimmer",
+   "route": "local",
+   "reply": "Im Moment, Sir: Lichtsteuerung Esszimmer: Szene Hell.",
+   "done": [],
+   "sent": [],
+   "ms": 1.1081499999363587,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Licht"
+  },
+  {
+   "category": "status",
+   "expect": "say:23",
+   "text": "Läuft die Heizung im Bad",
+   "route": "local",
+   "reply": "Aktuell, Sir: Raumregler Bad: ist 22.8 °C, Soll 23.0 °C.",
+   "done": [],
+   "sent": [],
+   "ms": 0.30718300013177213,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:23",
+   "text": "Auf wie viel Grad steht die Heizung im Bad",
+   "route": "local",
+   "reply": "Soweit ich sehe, Sir: die Heizung im Bad steht auf 23 Grad.",
+   "done": [],
+   "sent": [],
+   "ms": 0.3266789999543107,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Hausverbrauch",
+   "text": "Wie viel Strom verbrauchen wir gerade",
+   "route": "local",
+   "reply": "Derzeit gilt, Sir: Hausverbrauch: aktuell 1.82kW, gesamt 5123kWh.",
+   "done": [],
+   "sent": [],
+   "ms": 0.27607000015450467,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Hausverbrauch",
+   "text": "Wie hoch ist der Verbrauch",
+   "route": "local",
+   "reply": "Hausverbrauch: aktuell 1.82kW, gesamt 5123kWh, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 0.24506299996573944,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Präsenz",
+   "text": "Ist jemand im Bad",
+   "route": "local",
+   "reply": "Im Moment, Sir: Präsenz Bad: Anwesenheit erkannt.",
+   "done": [],
+   "sent": [],
+   "ms": 0.22979000004852423,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Alarmanlage",
+   "text": "Ist die Alarmanlage scharf",
+   "route": "local",
+   "reply": "Aktuell, Sir: Alarmanlage ist unscharf.",
+   "done": [],
+   "sent": [],
+   "ms": 0.2340600001389248,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Rollladen",
+   "text": "Sind die Rollos im Schlafzimmer unten",
+   "route": "local",
+   "reply": "Soweit ich sehe, Sir: Rollladen Schlafzimmer ist ganz zu.",
+   "done": [],
+   "sent": [],
+   "ms": 0.2548630000092089,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Raffstore",
+   "text": "Ist der Raffstore in der Küche oben",
+   "route": "local",
+   "reply": "Raffstore Küche ist ganz zu.",
+   "done": [],
+   "sent": [],
+   "ms": 1.0195939998993708,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Zustand eines Geräts"
+  },
+  {
+   "category": "status",
+   "expect": "say:Lüftung",
+   "text": "Auf welcher Stufe läuft die Lüftung",
+   "route": "local",
+   "reply": "Lüftung Stufe: 1.",
+   "done": [],
+   "sent": [],
+   "ms": 1.6259989999980462,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: Zustand eines Geräts"
+  },
+  {
+   "category": "status",
+   "expect": "say:Uhr",
+   "text": "Wie spät ist es",
+   "route": "local",
+   "reply": "Wir haben 10 Uhr 56, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 0.4604579999067937,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say:Uhr",
+   "text": "Wie viel Uhr haben wir",
+   "route": "local",
+   "reply": "Es ist 10 Uhr 56, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 0.3222980001282849,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "status",
+   "expect": "say",
+   "text": "Welcher Tag ist heute",
+   "route": "local",
+   "reply": "Donnerstag, der 3. Dezember, Sir.",
+   "done": [],
+   "sent": [],
+   "ms": 0.2395950000391167,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "mehrfach",
+   "expect": "do:Lichtsteuerung Wohnzimmer: off;Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down",
+   "text": "Licht aus und Rollos runter",
+   "route": "local",
+   "reply": "Sehr wohl, Sir. Ich schalte das Licht aus, die Jalousie Süd fährt herunter und die Jalousie West fährt herunter.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: off",
+    "Jalousie Wohnzimmer Süd: down",
+    "Jalousie Wohnzimmer West: down"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/778"
+    ],
+    [
+     "jal-wzs",
+     "FullDown"
+    ],
+    [
+     "jal-wzw",
+     "FullDown"
+    ]
+   ],
+   "ms": 3.346377999832839,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "mehrere Befehle in einem Satz"
+  },
+  {
+   "category": "mehrfach",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on;Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down",
+   "text": "Licht an, Rollos runter",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich schalte das Licht ein, die Jalousie Süd fährt herunter und die Jalousie West fährt herunter.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on",
+    "Jalousie Wohnzimmer Süd: down",
+    "Jalousie Wohnzimmer West: down"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ],
+    [
+     "jal-wzs",
+     "FullDown"
+    ],
+    [
+     "jal-wzw",
+     "FullDown"
+    ]
+   ],
+   "ms": 2.931271999841556,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "mehrere Befehle in einem Satz"
+  },
+  {
+   "category": "mehrfach",
+   "expect": "do:Lichtsteuerung Küche: off;Raffstore Küche: up",
+   "text": "Mach das Licht in der Küche aus und die Jalousie hoch",
+   "route": "local",
+   "reply": "Ich schalte das Licht in der Küche aus und der Raffstore in der Küche fährt hoch, Sir.",
+   "done": [
+    "Lichtsteuerung Küche: off",
+    "Raffstore Küche: up"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "changeTo/778"
+    ],
+    [
+     "jal-kue",
+     "FullUp"
+    ]
+   ],
+   "ms": 2.9154119999930117,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "mehrere Befehle in einem Satz"
+  },
+  {
+   "category": "mehrfach",
+   "expect": "do:Lichtsteuerung Flur: off;Lichtsteuerung Büro: off",
+   "text": "Licht im Flur und im Büro aus",
+   "route": "local",
+   "reply": "Ich schalte das Licht im ganzen Haus aus, Sir.",
+   "done": [
+    "Lichtsteuerung Flur: off",
+    "Lichtsteuerung Büro: off"
+   ],
+   "sent": [
+    [
+     "lc-flur",
+     "changeTo/778"
+    ],
+    [
+     "lc-buero",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 2.466003999870736,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "mehrere Befehle in einem Satz"
+  },
+  {
+   "category": "mehrfach",
+   "expect": "do:Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Flur: off",
+   "text": "Licht in der Küche, im Esszimmer und im Flur aus",
+   "route": "local",
+   "reply": "Gern, Sir. Ich schalte das Licht im ganzen Haus aus.",
+   "done": [
+    "Lichtsteuerung Küche: off",
+    "Lichtsteuerung Esszimmer: off",
+    "Lichtsteuerung Flur: off"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "changeTo/778"
+    ],
+    [
+     "lc-ess",
+     "changeTo/778"
+    ],
+    [
+     "lc-flur",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 3.1215770000017073,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "mehrere Befehle in einem Satz"
+  },
+  {
+   "category": "mehrfach",
+   "expect": "do:Lichtsteuerung Wohnzimmer: off",
+   "text": "Mach alle Lichter aus",
+   "route": "local",
+   "reply": "Gern, Sir. Ich schalte das Licht aus.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: off"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 0.8300649999455345,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "mehrfach",
+   "expect": "do:Lichtsteuerung Wohnzimmer: off",
+   "text": "Alles aus",
+   "route": "local",
+   "reply": "Sehr wohl, Sir. Ich schalte das Licht aus.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: off"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 1.7916469998908724,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Slot-Erkennung: light über Slots"
+  },
+  {
+   "category": "mehrfach",
+   "expect": "do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Flur: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off",
+   "text": "Alle Lichter im ganzen Haus aus",
+   "route": "local",
+   "reply": "Sehr wohl, Sir. Ich schalte das Licht im ganzen Haus aus.",
+   "done": [
+    "Lichtsteuerung Bad: off",
+    "Lichtsteuerung Büro: off",
+    "Lichtsteuerung Esszimmer: off",
+    "Lichtsteuerung Flur: off",
+    "Gartenstrahler: off",
+    "Lichtsteuerung Kinderzimmer: off",
+    "Lichtsteuerung Küche: off",
+    "Lichtsteuerung Schlafzimmer: off",
+    "Außenlicht Terrasse: off",
+    "Lichtsteuerung Wohnzimmer: off"
+   ],
+   "sent": [
+    [
+     "lc-bad",
+     "changeTo/778"
+    ],
+    [
+     "lc-buero",
+     "changeTo/778"
+    ],
+    [
+     "lc-ess",
+     "changeTo/778"
+    ],
+    [
+     "lc-flur",
+     "changeTo/778"
+    ],
+    [
+     "sw-garten",
+     "off"
+    ],
+    [
+     "lc-kind",
+     "changeTo/778"
+    ],
+    [
+     "lc-kue",
+     "changeTo/778"
+    ],
+    [
+     "lc-schlaf",
+     "changeTo/778"
+    ],
+    [
+     "sw-terr",
+     "off"
+    ],
+    [
+     "lc-wz",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 3.8775750001605047,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "mehrfach",
+   "expect": "do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down;Raffstore Küche: down;Rollladen Schlafzimmer: down;Rollladen Kinderzimmer: down;Raffstore Büro: down",
+   "text": "Mach überall die Rollos runter",
+   "route": "local",
+   "reply": "Die Rollos im ganzen Haus fahren herunter, Sir.",
+   "done": [
+    "Raffstore Büro: down",
+    "Rollladen Kinderzimmer: down",
+    "Raffstore Küche: down",
+    "Rollladen Schlafzimmer: down",
+    "Jalousie Wohnzimmer Süd: down",
+    "Jalousie Wohnzimmer West: down"
+   ],
+   "sent": [
+    [
+     "jal-buero",
+     "FullDown"
+    ],
+    [
+     "jal-kind",
+     "FullDown"
+    ],
+    [
+     "jal-kue",
+     "FullDown"
+    ],
+    [
+     "jal-schlaf",
+     "FullDown"
+    ],
+    [
+     "jal-wzs",
+     "FullDown"
+    ],
+    [
+     "jal-wzw",
+     "FullDown"
+    ]
+   ],
+   "ms": 2.3765949999869918,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "mehrfach",
+   "expect": "ask",
+   "text": "Mach unten alle Lichter aus",
+   "route": "local",
+   "reply": "Welche Räume gehören zu „unten“? Das lässt sich in der Datei aliases.yaml festlegen.",
+   "done": [],
+   "sent": [],
+   "ms": 1.7753609999999753,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Rückfrage, Stockwerk „unten“ ist nicht eingerichtet"
+  },
+  {
+   "category": "mehrfach",
+   "expect": "do:Lichtsteuerung Wohnzimmer: off;Raumregler Wohnzimmer: temperature 20",
+   "text": "Licht aus und stell die Heizung auf 20 Grad",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Ich schalte das Licht aus und Ich stelle die Heizung auf 20 Grad.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: off",
+    "Raumregler Wohnzimmer: temperature 20.0"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/778"
+    ],
+    [
+     "irc-wz",
+     "setComfortTemperature/20.0"
+    ]
+   ],
+   "ms": 3.0564269998194504,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "mehrere Befehle in einem Satz"
+  },
+  {
+   "category": "kontext",
+   "expect": "do:Lichtsteuerung Küche: on",
+   "text": "Licht in der Küche an",
+   "route": "local",
+   "reply": "Ich schalte das Licht in der Küche ein, Sir.",
+   "done": [
+    "Lichtsteuerung Küche: on"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "plus"
+    ]
+   ],
+   "ms": 0.814468000044144,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "kontext",
+   "expect": "do:Lichtsteuerung Küche: dim 72",
+   "text": "Noch etwas heller",
+   "route": "local",
+   "reply": "Wie Sie wünschen, Sir. Ich dimme das Licht in der Küche auf 72 Prozent.",
+   "done": [
+    "Lichtsteuerung Küche: dim 72"
+   ],
+   "sent": [
+    [
+     "lc-kue/masterValue",
+     "72"
+    ]
+   ],
+   "ms": 1.0357290000229114,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Folgebefehl zum letzten Gerät"
+  },
+  {
+   "category": "kontext",
+   "expect": "do:Lichtsteuerung Küche: off",
+   "text": "Und wieder aus",
+   "route": "local",
+   "reply": "Ich schalte das Licht in der Küche aus, Sir.",
+   "done": [
+    "Lichtsteuerung Küche: off"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 0.6968640000195592,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Folgebefehl zum letzten Gerät"
+  },
+  {
+   "category": "kontext",
+   "expect": "do:Rollladen Schlafzimmer: up",
+   "text": "Rollladen im Schlafzimmer hoch",
+   "route": "local",
+   "reply": "Der Rollladen im Schlafzimmer fährt hoch, Sir.",
+   "done": [
+    "Rollladen Schlafzimmer: up"
+   ],
+   "sent": [
+    [
+     "jal-schlaf",
+     "FullUp"
+    ]
+   ],
+   "ms": 1.718085999982577,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "kontext",
+   "expect": "do:Rollladen Schlafzimmer: down",
+   "text": "Wieder runter",
+   "route": "local",
+   "reply": "Der Rollladen im Schlafzimmer fährt herunter, Sir.",
+   "done": [
+    "Rollladen Schlafzimmer: down"
+   ],
+   "sent": [
+    [
+     "jal-schlaf",
+     "FullDown"
+    ]
+   ],
+   "ms": 0.6984299998293864,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Folgebefehl zum letzten Gerät"
+  },
+  {
+   "category": "kontext",
+   "expect": "do:Raumregler Bad: temperature 22",
+   "text": "Stell die Heizung im Bad auf 22 Grad",
+   "route": "local",
+   "reply": "Ich stelle die Heizung im Bad auf 22 Grad, Sir.",
+   "done": [
+    "Raumregler Bad: temperature 22.0"
+   ],
+   "sent": [
+    [
+     "irc-bad",
+     "setComfortTemperature/22.0"
+    ]
+   ],
+   "ms": 0.9233499999936612,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "kontext",
+   "expect": "do:Raumregler Bad: temperature 23",
+   "text": "Noch ein Grad wärmer",
+   "route": "local",
+   "reply": "Gern, Sir. Ich stelle die Heizung im Bad auf 23 Grad.",
+   "done": [
+    "Raumregler Bad: temperature 23.0"
+   ],
+   "sent": [
+    [
+     "irc-bad",
+     "setComfortTemperature/23.0"
+    ]
+   ],
+   "ms": 0.7749970000077155,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Folgebefehl zum letzten Gerät"
+  },
+  {
+   "category": "kontext",
+   "expect": "do:Lichtsteuerung Büro: on",
+   "text": "Licht im Büro an",
+   "route": "local",
+   "reply": "Natürlich, Sir. Ich schalte das Licht im Büro ein.",
+   "done": [
+    "Lichtsteuerung Büro: on"
+   ],
+   "sent": [
+    [
+     "lc-buero",
+     "plus"
+    ]
+   ],
+   "ms": 0.7560510000530485,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "kontext",
+   "expect": "do:Lichtsteuerung Büro: dim 30",
+   "text": "Auf 30 Prozent",
+   "route": "local",
+   "reply": "Ich dimme das Licht im Büro auf 30 Prozent, Sir.",
+   "done": [
+    "Lichtsteuerung Büro: dim 30"
+   ],
+   "sent": [
+    [
+     "lc-buero/masterValue",
+     "30"
+    ]
+   ],
+   "ms": 1.1611659999744006,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Folgebefehl zum letzten Gerät"
+  },
+  {
+   "category": "kontext",
+   "expect": "do:Lichtsteuerung Büro: on",
+   "text": "Mach das Licht im Büro an",
+   "route": "local",
+   "reply": "Gern, Sir. Ich schalte das Licht im Büro ein.",
+   "done": [
+    "Lichtsteuerung Büro: on"
+   ],
+   "sent": [
+    [
+     "lc-buero",
+     "plus"
+    ]
+   ],
+   "ms": 0.9584770000401477,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "kontext",
+   "expect": "do:Lichtsteuerung Esszimmer: on",
+   "text": "Und im Esszimmer auch",
+   "route": "local",
+   "reply": "Sofort, Sir. Ich schalte das Licht im Esszimmer ein.",
+   "done": [
+    "Lichtsteuerung Esszimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-ess",
+     "plus"
+    ]
+   ],
+   "ms": 0.8602850000443141,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "stt",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Nicht im Wohnzimmer an",
+   "route": "local",
+   "reply": "Sehr wohl, Sir. Ich schalte das Licht im Wohnzimmer ein.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 1.1406680000618508,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "stt",
+   "expect": "do:Lichtsteuerung Küche: off",
+   "text": "Nicht in der Küche aus",
+   "route": "local",
+   "reply": "Ich schalte das Licht in der Küche aus, Sir.",
+   "done": [
+    "Lichtsteuerung Küche: off"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 0.9065430001555796,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "stt",
+   "expect": "do:Lichtsteuerung Esszimmer: on",
+   "text": "Licht im S Zimmer an",
+   "route": "local",
+   "reply": "Natürlich, Sir. Ich schalte das Licht im Esszimmer ein.",
+   "done": [
+    "Lichtsteuerung Esszimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-ess",
+     "plus"
+    ]
+   ],
+   "ms": 1.2582849999489554,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "stt",
+   "expect": "do:Lichtsteuerung Esszimmer: on",
+   "text": "Licht im Ess Zimmer an",
+   "route": "local",
+   "reply": "Gern, Sir. Ich schalte das Licht im Esszimmer ein.",
+   "done": [
+    "Lichtsteuerung Esszimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-ess",
+     "plus"
+    ]
+   ],
+   "ms": 1.3554029999340855,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "stt",
+   "expect": "do:Lichtsteuerung Schlafzimmer: off",
+   "text": "Licht im Schlaf Zimmer aus",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Schlafzimmer aus, Sir.",
+   "done": [
+    "Lichtsteuerung Schlafzimmer: off"
+   ],
+   "sent": [
+    [
+     "lc-schlaf",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 1.2530500000593747,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "stt",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Lich im Wohnzimmer an",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Wohnzimmer ein, Sir.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 0.7923299999674782,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "stt",
+   "expect": "do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down",
+   "text": "Rolos runter",
+   "route": "local",
+   "reply": "Die Rollos im Wohnzimmer fahren herunter, Sir.",
+   "done": [
+    "Jalousie Wohnzimmer Süd: down",
+    "Jalousie Wohnzimmer West: down"
+   ],
+   "sent": [
+    [
+     "jal-wzs",
+     "FullDown"
+    ],
+    [
+     "jal-wzw",
+     "FullDown"
+    ]
+   ],
+   "ms": 1.0894340000504599,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "stt",
+   "expect": "do:Raumregler Bad: temperature 22",
+   "text": "Heizunk im Bad auf 22 Grad",
+   "route": "local",
+   "reply": "Ich stelle die Heizung im Bad auf 22 Grad, Sir.",
+   "done": [
+    "Raumregler Bad: temperature 22.0"
+   ],
+   "sent": [
+    [
+     "irc-bad",
+     "setComfortTemperature/22.0"
+    ]
+   ],
+   "ms": 0.8960319999005151,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "stt",
+   "expect": "do:Lichtsteuerung Küche: on",
+   "text": "Licht in der Küche ahn",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Ich schalte das Licht in der Küche ein.",
+   "done": [
+    "Lichtsteuerung Küche: on"
+   ],
+   "sent": [
+    [
+     "lc-kue",
+     "plus"
+    ]
+   ],
+   "ms": 0.8071839999956865,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "stt",
+   "expect": "do:Lichtsteuerung Kinderzimmer: on",
+   "text": "Licht im Kinder Zimmer an",
+   "route": "local",
+   "reply": "Sehr wohl, Sir. Ich schalte das Licht im Kinderzimmer ein.",
+   "done": [
+    "Lichtsteuerung Kinderzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-kind",
+     "plus"
+    ]
+   ],
+   "ms": 1.2472260000322422,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "stt",
+   "expect": "do:Lichtsteuerung Wohnzimmer: off",
+   "text": "Jarviz Licht aus",
+   "route": "local",
+   "reply": "Ich schalte das Licht aus, Sir.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: off"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "changeTo/778"
+    ]
+   ],
+   "ms": 0.829176000024745,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "musik",
+   "expect": "local",
+   "text": "Mach die Musik leiser",
+   "route": "local",
+   "reply": "Gern, Sir. leiser.",
+   "done": [
+    "Musik quieter"
+   ],
+   "sent": [
+    [
+     "zone-wz",
+     "volDown"
+    ]
+   ],
+   "ms": 0.3812439999819617,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "musik",
+   "expect": "local",
+   "text": "Lauter",
+   "route": "local",
+   "reply": "Erledigt, Sir. lauter.",
+   "done": [
+    "Musik louder"
+   ],
+   "sent": [
+    [
+     "zone-wz",
+     "volUp"
+    ]
+   ],
+   "ms": 0.21944100012660783,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "musik",
+   "expect": "local",
+   "text": "Pause",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. pausiert.",
+   "done": [
+    "Musik pause"
+   ],
+   "sent": [
+    [
+     "zone-wz",
+     "pause"
+    ]
+   ],
+   "ms": 0.18784999997478735,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "musik",
+   "expect": "local",
+   "text": "Lautstärke 30",
+   "route": "local",
+   "reply": "Kommt sofort, Sir: auf 30 Prozent.",
+   "done": [
+    "Musik volume"
+   ],
+   "sent": [
+    [
+     "zone-wz",
+     "volume/30"
+    ]
+   ],
+   "ms": 0.21032799986642203,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "timer",
+   "expect": "say",
+   "text": "Stell einen Timer auf zehn Minuten",
+   "route": "local",
+   "reply": "Timer auf 10 Minuten gestellt, Sir.",
+   "done": [
+    "timer Timer"
+   ],
+   "sent": [],
+   "ms": 1.3143049998234346,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "timer",
+   "expect": "say",
+   "text": "Erinnere mich in 20 Minuten an die Wäsche",
+   "route": "local",
+   "reply": "Ich denke daran, Sir, in 20 Minuten.",
+   "done": [
+    "reminder Wäsche"
+   ],
+   "sent": [],
+   "ms": 1.0516849999930855,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "timer",
+   "expect": "say",
+   "text": "Weck mich um 7 Uhr",
+   "route": "local",
+   "reply": "Sehr wohl, Sir, ich wecke Sie morgen um 7 Uhr.",
+   "done": [
+    "timer Wecker"
+   ],
+   "sent": [],
+   "ms": 1.0497430000668828,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "timer",
+   "expect": "say",
+   "text": "Mach das Licht in fünf Minuten aus",
+   "route": "local",
+   "reply": "Sofort, Sir. In 5 Minuten schalte ich das Licht aus.",
+   "done": [
+    "Vorgemerkt in 5 Minuten: Mach das licht aus"
+   ],
+   "sent": [],
+   "ms": 1.0029840000242984,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Schaltung zum Vormerken"
+  },
+  {
+   "category": "unklar",
+   "expect": "ask",
+   "text": "Mach das Licht im Keller an",
+   "route": "local",
+   "reply": "Einen Raum „Keller“ kenne ich nicht. Welchen Raum meinen Sie?",
+   "done": [],
+   "sent": [],
+   "ms": 1.7621839999719668,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Rückfrage, unbekannter Raum „Keller“"
+  },
+  {
+   "category": "unklar",
+   "expect": "ask",
+   "text": "Schalte die Kaffeemaschine ein",
+   "route": "local",
+   "reply": "Ein Gerät „Kaffeemaschine“ finde ich nicht. Welches Gerät meinen Sie?",
+   "done": [],
+   "sent": [],
+   "ms": 1.9304479999391333,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Rückfrage, kein Gerät „Kaffeemaschine“"
+  },
+  {
+   "category": "unklar",
+   "expect": "ask",
+   "text": "Mach das Nachttischlicht an",
+   "route": "local",
+   "reply": "Welches Gerät ist gemeint: Nachttisch links, Nachttisch rechts?",
+   "done": [],
+   "sent": [],
+   "ms": 1.1599370000112685,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "unklar",
+   "expect": "ask",
+   "text": "Mach es an",
+   "route": "local",
+   "reply": "Welches Gerät ist gemeint, und in welchem Raum?",
+   "done": [],
+   "sent": [],
+   "ms": 0.03622300005190482,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Gesprächsablauf: Rückfrage, Bestätigung oder Hinweis"
+  },
+  {
+   "category": "unklar",
+   "expect": "ask",
+   "text": "Fahr den Rollladen im Keller runter",
+   "route": "local",
+   "reply": "Einen Raum „Keller“ kenne ich nicht. Welchen Raum meinen Sie?",
+   "done": [],
+   "sent": [],
+   "ms": 1.263788999949611,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "Rückfrage, unbekannter Raum „Keller“"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie funktioniert eine Wärmepumpe?",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 19.075731000157248,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wer hat die Glühbirne erfunden?",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.5492810000287136,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Erzähl mir einen Witz",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.354288000105953,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie wird das Wetter morgen?",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.3528079998413887,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Was ist die Hauptstadt von Frankreich",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.53083699999479,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Warum ist der Himmel blau",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.3422439999194467,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie warm war es gestern in Berlin",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.3552779998681217,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie viel Strom verbraucht ein Kühlschrank im Jahr",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.7155979998951807,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Erklär mir, wie Rollläden funktionieren",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.431895000199802,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Was bedeutet Licht an der Ampel bei Gelb",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.7472509998460737,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Was ist ein Raffstore",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 1.867477000132567,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wann wurde Loxone gegründet",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.3868630000833946,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Schreib mir ein Gedicht über das Licht",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.6328169999487727,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie lange braucht Licht von der Sonne zur Erde",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.8980199999750766,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Spielt Bayern heute",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.1723120000842755,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Warum geht das Licht in meinem Auto nicht aus",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 3.0322750001232635,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie mache ich Pfannkuchen",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.2510539999984758,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Was kann ich heute Abend kochen",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.360257999953319,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Ist es gesund, bei offenem Fenster zu schlafen",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.6650330000848044,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie viel Grad hat die Sonne",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.2235219998947287,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie öffnet man ein Garagentor bei Stromausfall",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.3037870000734983,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie viel kostet ein neues Garagentor",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.257530999941082,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Sind Raffstores besser als Rollläden",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.308736000031786,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie hell ist der Mond",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.0989570000438107,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Welche Fenster sind am besten gegen Lärm",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.5582069999927626,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie stelle ich eine Heizung richtig ein",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.7679770000759163,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Was ist ein Lichtschalter",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.0028230001116754,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Erklär mir, wie eine Alarmanlage funktioniert",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.398741999968479,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Mach mir einen Vorschlag fürs Abendessen",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.5616009997975198,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Schalte mal einen Gang runter",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 4.455589999906806,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Was ist der Unterschied zwischen LED und Halogen",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 8.48850800002765,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie warm sollte ein Schlafzimmer sein",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.4326710001787433,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie viel Licht braucht eine Zimmerpflanze",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.6891210000030696,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Ist es schlimm, wenn das Licht die ganze Nacht an bleibt",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 3.4102209999673505,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wer singt das Lied Licht und Schatten",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.9005029998643295,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Was heißt Licht auf Englisch",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.461207999886028,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Übersetze Rollladen ins Englische",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.003435000005993,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie heißt die Küche in Italien",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.114161999998032,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Was ist eine Lichtsteuerung",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 1.954943999862735,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Warum ist es im Winter dunkel",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.3285079998913716,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie kalt ist es am Nordpol",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.4111220000122557,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokal erkannt, aber nicht ausführbar"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie spät ist es in New York",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.262014000052659,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Welcher Tag war gestern",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.2012529998391983,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Hast du gut geschlafen",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 1.9827250000616914,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Was hältst du von Smart Homes",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.553559000034511,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Kannst du mir helfen, einen Brief zu schreiben",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 3.9247019999493205,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie oft sollte man lüften",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.4682270000084827,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie viel Energie spart ein Raffstore",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 2.736897999966459,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Mach dir keine Sorgen",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 1.8973609999193286,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  },
+  {
+   "category": "offen",
+   "expect": "gemini",
+   "text": "Wie geht es dir",
+   "route": "gemini",
+   "reply": "Das beantworte ich gern.",
+   "done": [],
+   "sent": [],
+   "ms": 1.9573509998735972,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "kein lokales Muster passt"
+  }
+ ]
+}

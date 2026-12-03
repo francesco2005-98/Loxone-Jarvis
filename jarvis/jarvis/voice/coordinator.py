@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from ..areas import Area
 from ..loxone.catalog import ACTIONS, ActionError
 from ..brain import confirm, fallback, quick, when
-from ..brain import affair, block_voice, normalize, saying
+from ..brain import affair, block_voice, normalize, saying, slots
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.scenes import SceneNames
 from ..brain.routines import SPLIT, Routines
@@ -404,6 +404,10 @@ class Coordinator:
         if entries:
             revision = (self.house.catalog.revision, self.house.areas.revision)
             self._prepared[area.id] = (command, revision, entries, room)
+
+    def _known_room(self, room: str) -> bool:
+        return (self.house.catalog.has_room(room) or self.house.areas.find(room, exact=True) is not None
+                or normalize.basic(room) in self.room_names())
 
     def room_names(self) -> dict[str, str]:
         """Every way the household names a room (Loxone, areas, aliases.yaml) -> the room."""
@@ -1175,9 +1179,27 @@ class Coordinator:
             session.pending = turn.pending
             _remember(session, text, reply)
             return reply, turn.done
-        instant = await self._quick(turn, command=command, selected=selected) if command else None
+        # A "room" the house does not have ("am Fernseher", "im Keller") is left to the slot stage.
+        unknown_room = bool(command and command.room and selected is None and not repeat and not self._known_room(command.room))
+        instant = await self._quick(turn, command=command, selected=selected) if command and not unknown_room else None
+        source = "Folgebefehl zum letzten Gerät" if continued else "lokales Muster"
+        if instant is None and selected is None and not repeat and request is None and self.house.settings.get("brain.quick"):
+            understood = slots.understand(norm, self.house, area, self.room_names())
+            if understood is not None and understood.question:
+                if understood.choices and understood.command is not None:
+                    session.pending = Pending("choose", understood.question, person_id=person_id, lang=lang,
+                                              state={"ids": [e.short_id for e in understood.choices], "command": understood.command})
+                self._routed(session, "lokal", f"Rückfrage, {understood.reason}", understood.command)
+                _remember(session, text, understood.question)
+                return understood.question, []
+            if understood is not None and understood.command is not None:
+                turn.miss = ""
+                instant = await self._quick(turn, command=understood.command, selected=understood.entries)
+                if instant is not None:
+                    command, source = understood.command, f"Slot-Erkennung: {understood.reason}"
+                    command_text = norm
         if instant is not None:
-            self._routed(session, "lokal", "Folgebefehl zum letzten Gerät" if continued else "lokales Muster", command)
+            self._routed(session, "lokal", source, command)
             if turn.pending is None and command and (turn.done or command.kind in {"temp", "status"}):
                 session.room_speaker = person_id
                 session.last_room = command.room or (area.rooms[0] if len(area.rooms) == 1 else None)
@@ -1614,19 +1636,41 @@ class Coordinator:
         """Every part as a plain command with its devices, or None when one of them is not clear, safe or enabled."""
         catalog = self.house.catalog
         planned = []
+        last_room = None
         for part in parts:
-            command = quick.parse(part)
-            if command is None or command.kind not in quick.SCHEDULABLE or command.action in {"rel", "warmer"}:
-                return None
+            norm = self.normalized(part)
+            named = [room for spoken, room in self.room_names().items() if re.search(rf"\b{re.escape(spoken)}\b", norm)]
+            if named:
+                last_room = named[0]
+            inherited = False
+            if not named and last_room:
+                # "Licht in der Küche aus und die Jalousie hoch": the second part is in the kitchen too.
+                norm, inherited = f"{saying.room_phrase(last_room).lower()} {norm}", True
             if block_voice.resolve(catalog, area, part) is not None:
                 return None
-            if command.room and not catalog.has_room(command.room) and self.house.areas.find(command.room, exact=True) is None:
+            found = self._resolve_part(area, None if inherited else part, norm)
+            if found is None:
                 return None
-            entries, _ = quick.targets(self.house, area, command)
-            if not entries:
-                return None
-            planned.append((command, entries))
+            planned.append(found)
         return planned or None
+
+    def _resolve_part(self, area: Area, part: str | None, norm: str):
+        """One plain, safe order with its devices: the sentence patterns first, then the slot stage.
+
+        part is the raw text, or None when the room was carried over and only the normal form is right."""
+        catalog = self.house.catalog
+        command = quick.parse(norm) or (quick.parse(part) if part else None)
+        if command is not None and command.kind in quick.SCHEDULABLE and command.action not in {"rel", "warmer"}:
+            if not command.room or catalog.has_room(command.room) or self.house.areas.find(command.room, exact=True):
+                entries, _ = quick.targets(self.house, area, command)
+                if entries:
+                    return command, entries
+        understood = slots.understand(norm, self.house, area, self.room_names())
+        if (understood is None or understood.command is None or not understood.entries or understood.question
+                or understood.command.kind not in quick.SCHEDULABLE | {"named"} or understood.command.action in {"rel", "warmer"}
+                or any(e.critical for e in understood.entries)):
+            return None
+        return understood.command, understood.entries
 
     async def _run_plan(self, turn: Turn, planned) -> str:
         for command, entries in planned:

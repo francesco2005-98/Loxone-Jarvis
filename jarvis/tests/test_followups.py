@@ -68,16 +68,15 @@ def test_a_follow_up_needs_something_to_follow(setup):
     assert quick.followup("Wieder aus", {"shading"}) is None
 
 
-def test_an_unknown_name_goes_to_gemini_instead_of_a_refusal(setup):
+def test_an_unknown_device_is_asked_about_locally(setup):
+    """A switching order for a device the house does not have is asked about, not sent to Gemini."""
     house, area, dimmer, gate, sent = setup
-    client = FakeClient([text("Eine Kaffeemaschine ist hier nicht eingerichtet, Sir.")])
+    client = FakeClient([])
     house.brain._genai = lambda: client
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Mach die Kaffeemaschine an", "de", None))
-    assert reply.startswith("Eine Kaffeemaschine") and len(client.models.calls) == 1
-    client = FakeClient([call("control", actions=[{"device": dimmer.short_id, "action": "off"}], reply="Ich schalte alles aus.")])
-    house.brain._genai = lambda: client
+    assert "Kaffeemaschine" in reply and reply.endswith("?") and not client.models.calls and sent == []
     reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, "Alles aus", "de", None))
-    assert done and sent == [(dimmer.uuid, "off")]
+    assert done and sent == [(dimmer.uuid, "off")] and not client.models.calls, "every light of this area, locally"
     # Without Gemini the local answer stays.
     house.secrets.delete("gemini.api_key")
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Mach die Kaffeemaschine an", "de", None))
