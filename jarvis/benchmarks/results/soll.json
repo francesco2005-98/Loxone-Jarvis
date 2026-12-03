@@ -7,9 +7,9 @@
   "falsch_geschaltet": 0,
   "offene_fragen": 50,
   "fehlgeleitet_prozent": 0.0,
-  "lokal_ms_mittel": 1.18,
-  "lokal_ms_p95": 2.38,
-  "gemini_pfad_ms_mittel": 2.94,
+  "lokal_ms_mittel": 1.07,
+  "lokal_ms_p95": 2.21,
+  "gemini_pfad_ms_mittel": 2.5,
   "kategorien": {
    "dimmen": "12/12",
    "geraet": "17/17",
@@ -35,7 +35,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: on",
    "text": "Licht an",
    "route": "local",
-   "reply": "Ich schalte das Licht ein, Sir.",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht ein.",
    "done": [
     "Lichtsteuerung Wohnzimmer: on"
    ],
@@ -45,7 +45,7 @@
      "plus"
     ]
    ],
-   "ms": 18.313478999971267,
+   "ms": 17.483271999935823,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -56,7 +56,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: off",
    "text": "Licht aus",
    "route": "local",
-   "reply": "Sehr wohl, Sir. Ich schalte das Licht aus.",
+   "reply": "Ich schalte das Licht aus, Sir.",
    "done": [
     "Lichtsteuerung Wohnzimmer: off"
    ],
@@ -66,7 +66,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 1.5898619999461516,
+   "ms": 1.0600369998883252,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -77,7 +77,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: on",
    "text": "Mach das Licht an",
    "route": "local",
-   "reply": "Natürlich, Sir. Ich schalte das Licht ein.",
+   "reply": "Gern, Sir. Ich schalte das Licht ein.",
    "done": [
     "Lichtsteuerung Wohnzimmer: on"
    ],
@@ -87,7 +87,7 @@
      "plus"
     ]
    ],
-   "ms": 1.122498999848176,
+   "ms": 0.7449739998719451,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -98,7 +98,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: on",
    "text": "Jarvis, Licht an",
    "route": "local",
-   "reply": "Selbstverständlich, Sir. Ich schalte das Licht ein.",
+   "reply": "Ich schalte das Licht ein, Sir.",
    "done": [
     "Lichtsteuerung Wohnzimmer: on"
    ],
@@ -108,7 +108,7 @@
      "plus"
     ]
    ],
-   "ms": 0.9106210000027204,
+   "ms": 1.8643729999894276,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -119,7 +119,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: off",
    "text": "Licht aus bitte Jarvis",
    "route": "local",
-   "reply": "Sofort, Sir. Ich schalte das Licht aus.",
+   "reply": "Ich schalte das Licht aus, Sir.",
    "done": [
     "Lichtsteuerung Wohnzimmer: off"
    ],
@@ -129,7 +129,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 1.2027989998841804,
+   "ms": 1.1347909999130934,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -139,27 +139,6 @@
    "category": "schalten",
    "expect": "do:Lichtsteuerung Wohnzimmer: on",
    "text": "Mach das Licht im Wohnzimmer an",
-   "route": "local",
-   "reply": "Sofort, Sir. Ich schalte das Licht im Wohnzimmer ein.",
-   "done": [
-    "Lichtsteuerung Wohnzimmer: on"
-   ],
-   "sent": [
-    [
-     "lc-wz",
-     "plus"
-    ]
-   ],
-   "ms": 1.0670019998997304,
-   "ok": true,
-   "wrong_switch": false,
-   "why": "",
-   "reason": "lokales Muster"
-  },
-  {
-   "category": "schalten",
-   "expect": "do:Lichtsteuerung Wohnzimmer: on",
-   "text": "Mach im Wohnzimmer das Licht an",
    "route": "local",
    "reply": "Ich schalte das Licht im Wohnzimmer ein, Sir.",
    "done": [
@@ -171,7 +150,7 @@
      "plus"
     ]
    ],
-   "ms": 0.9799639999528154,
+   "ms": 0.9838139999374107,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -180,7 +159,7 @@
   {
    "category": "schalten",
    "expect": "do:Lichtsteuerung Wohnzimmer: on",
-   "text": "Schalte das Licht im Wohnzimmer ein",
+   "text": "Mach im Wohnzimmer das Licht an",
    "route": "local",
    "reply": "Gern, Sir. Ich schalte das Licht im Wohnzimmer ein.",
    "done": [
@@ -192,7 +171,28 @@
      "plus"
     ]
    ],
-   "ms": 1.0624720000578236,
+   "ms": 0.8894319998944411,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Wohnzimmer: on",
+   "text": "Schalte das Licht im Wohnzimmer ein",
+   "route": "local",
+   "reply": "Ich schalte das Licht im Wohnzimmer ein, Sir.",
+   "done": [
+    "Lichtsteuerung Wohnzimmer: on"
+   ],
+   "sent": [
+    [
+     "lc-wz",
+     "plus"
+    ]
+   ],
+   "ms": 0.9187649998239067,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -203,7 +203,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: on",
    "text": "Wohnzimmerlicht an",
    "route": "local",
-   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht im Wohnzimmer ein.",
+   "reply": "Ich schalte das Licht im Wohnzimmer ein, Sir.",
    "done": [
     "Lichtsteuerung Wohnzimmer: on"
    ],
@@ -213,7 +213,7 @@
      "plus"
     ]
    ],
-   "ms": 0.9114059998864832,
+   "ms": 0.7660450000912533,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -234,7 +234,7 @@
      "plus"
     ]
    ],
-   "ms": 0.7046850000733684,
+   "ms": 0.7454199999301636,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -245,7 +245,7 @@
    "expect": "do:Lichtsteuerung Küche: on",
    "text": "Mach das Licht in der Küche an",
    "route": "local",
-   "reply": "Ich schalte das Licht in der Küche ein, Sir.",
+   "reply": "Sofort, Sir. Ich schalte das Licht in der Küche ein.",
    "done": [
     "Lichtsteuerung Küche: on"
    ],
@@ -255,7 +255,7 @@
      "plus"
     ]
    ],
-   "ms": 0.9212580000621529,
+   "ms": 0.8084670000698679,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -266,7 +266,7 @@
    "expect": "do:Lichtsteuerung Küche: off",
    "text": "Licht in der Küche aus, danke",
    "route": "local",
-   "reply": "Ich schalte das Licht in der Küche aus, Sir.",
+   "reply": "Gern, Sir. Ich schalte das Licht in der Küche aus.",
    "done": [
     "Lichtsteuerung Küche: off"
    ],
@@ -276,7 +276,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 3.1673240000600345,
+   "ms": 2.780815000051007,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -297,7 +297,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 0.8599059999596648,
+   "ms": 0.688898000134941,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -308,7 +308,7 @@
    "expect": "do:Lichtsteuerung Küche: on",
    "text": "Licht Küche an",
    "route": "local",
-   "reply": "Sofort, Sir. Ich schalte das Licht in der Küche ein.",
+   "reply": "Ich schalte das Licht in der Küche ein, Sir.",
    "done": [
     "Lichtsteuerung Küche: on"
    ],
@@ -318,7 +318,7 @@
      "plus"
     ]
    ],
-   "ms": 0.9481529998538463,
+   "ms": 0.7314990000395483,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -339,7 +339,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 0.7520149999891146,
+   "ms": 0.6468520000453282,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -350,7 +350,7 @@
    "expect": "do:Lichtsteuerung Küche: on",
    "text": "Jarvis, könntest du bitte mal das Licht in der Küche anmachen",
    "route": "local",
-   "reply": "Gern, Sir. Ich schalte das Licht in der Küche ein.",
+   "reply": "Ich schalte das Licht in der Küche ein, Sir.",
    "done": [
     "Lichtsteuerung Küche: on"
    ],
@@ -360,7 +360,7 @@
      "plus"
     ]
    ],
-   "ms": 0.9292539998568827,
+   "ms": 0.9252820000256179,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -371,7 +371,7 @@
    "expect": "do:Lichtsteuerung Küche: on",
    "text": "Kannst du das Licht in der Küche einschalten?",
    "route": "local",
-   "reply": "Sehr wohl, Sir. Ich schalte das Licht in der Küche ein.",
+   "reply": "Ich schalte das Licht in der Küche ein, Sir.",
    "done": [
     "Lichtsteuerung Küche: on"
    ],
@@ -381,7 +381,7 @@
      "plus"
     ]
    ],
-   "ms": 0.8951749998686864,
+   "ms": 0.7838550000087707,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -392,7 +392,7 @@
    "expect": "do:Lichtsteuerung Küche: on",
    "text": "Mach mal Licht in der Küche",
    "route": "local",
-   "reply": "Selbstverständlich, Sir. Ich schalte das Licht in der Küche ein.",
+   "reply": "Sofort, Sir. Ich schalte das Licht in der Küche ein.",
    "done": [
     "Lichtsteuerung Küche: on"
    ],
@@ -402,7 +402,7 @@
      "plus"
     ]
    ],
-   "ms": 0.8297459999084822,
+   "ms": 0.6848090001767559,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -413,7 +413,7 @@
    "expect": "do:Lichtsteuerung Büro: on",
    "text": "Mach mir mal Licht im Büro",
    "route": "local",
-   "reply": "Ich schalte das Licht im Büro ein, Sir.",
+   "reply": "Sofort, Sir. Ich schalte das Licht im Büro ein.",
    "done": [
     "Lichtsteuerung Büro: on"
    ],
@@ -423,7 +423,7 @@
      "plus"
     ]
    ],
-   "ms": 0.8882009999524598,
+   "ms": 0.737315000151284,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -444,7 +444,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 1.6012260000479728,
+   "ms": 1.5031790001103218,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -455,7 +455,7 @@
    "expect": "do:Lichtsteuerung Esszimmer: on",
    "text": "Ich hätte gern Licht im Esszimmer",
    "route": "local",
-   "reply": "Ich schalte das Licht im Esszimmer ein, Sir.",
+   "reply": "Gern, Sir. Ich schalte das Licht im Esszimmer ein.",
    "done": [
     "Lichtsteuerung Esszimmer: on"
    ],
@@ -465,7 +465,7 @@
      "plus"
     ]
    ],
-   "ms": 1.1341750000610773,
+   "ms": 0.8411160001742246,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -486,7 +486,7 @@
      "plus"
     ]
    ],
-   "ms": 0.8164659998328716,
+   "ms": 0.6564740001522296,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -497,7 +497,7 @@
    "expect": "do:Lichtsteuerung Flur: off",
    "text": "Beleuchtung im Flur aus",
    "route": "local",
-   "reply": "Ich schalte das Licht im Flur aus, Sir.",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht im Flur aus.",
    "done": [
     "Lichtsteuerung Flur: off"
    ],
@@ -507,7 +507,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 0.7963699999891105,
+   "ms": 0.705751999930726,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -528,7 +528,7 @@
      "plus"
     ]
    ],
-   "ms": 0.8648319999338128,
+   "ms": 1.4798779998272948,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -549,7 +549,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 0.8270020000509248,
+   "ms": 0.7100139998783561,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -560,7 +560,7 @@
    "expect": "do:Lichtsteuerung Schlafzimmer: on",
    "text": "Mach die Beleuchtung im Schlafzimmer an",
    "route": "local",
-   "reply": "Ich schalte das Licht im Schlafzimmer ein, Sir.",
+   "reply": "Sehr wohl, Sir. Ich schalte das Licht im Schlafzimmer ein.",
    "done": [
     "Lichtsteuerung Schlafzimmer: on"
    ],
@@ -570,7 +570,7 @@
      "plus"
     ]
    ],
-   "ms": 0.8445579999261099,
+   "ms": 0.7751709999865852,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -581,7 +581,7 @@
    "expect": "do:Lichtsteuerung Schlafzimmer: off",
    "text": "Schlafzimmerlicht aus",
    "route": "local",
-   "reply": "Natürlich, Sir. Ich schalte das Licht im Schlafzimmer aus.",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht im Schlafzimmer aus.",
    "done": [
     "Lichtsteuerung Schlafzimmer: off"
    ],
@@ -591,7 +591,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 0.8122429999275482,
+   "ms": 0.7571700000426063,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -601,27 +601,6 @@
    "category": "schalten",
    "expect": "do:Lichtsteuerung Bad: on",
    "text": "Licht im Bad an",
-   "route": "local",
-   "reply": "Selbstverständlich, Sir. Ich schalte das Licht im Bad ein.",
-   "done": [
-    "Lichtsteuerung Bad: on"
-   ],
-   "sent": [
-    [
-     "lc-bad",
-     "plus"
-    ]
-   ],
-   "ms": 0.8644029999231861,
-   "ok": true,
-   "wrong_switch": false,
-   "why": "",
-   "reason": "lokales Muster"
-  },
-  {
-   "category": "schalten",
-   "expect": "do:Lichtsteuerung Bad: on",
-   "text": "Badlicht an",
    "route": "local",
    "reply": "Ich schalte das Licht im Bad ein, Sir.",
    "done": [
@@ -633,7 +612,28 @@
      "plus"
     ]
    ],
-   "ms": 1.1933329999465059,
+   "ms": 0.7907610001893772,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "schalten",
+   "expect": "do:Lichtsteuerung Bad: on",
+   "text": "Badlicht an",
+   "route": "local",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht im Bad ein.",
+   "done": [
+    "Lichtsteuerung Bad: on"
+   ],
+   "sent": [
+    [
+     "lc-bad",
+     "plus"
+    ]
+   ],
+   "ms": 0.6530020000354853,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -654,7 +654,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 1.023739000174828,
+   "ms": 0.7626780000009603,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -665,7 +665,7 @@
    "expect": "do:Lichtsteuerung Kinderzimmer: on",
    "text": "Kinderzimmer Licht an bitte",
    "route": "local",
-   "reply": "Ich schalte das Licht im Kinderzimmer ein, Sir.",
+   "reply": "Sofort, Sir. Ich schalte das Licht im Kinderzimmer ein.",
    "done": [
     "Lichtsteuerung Kinderzimmer: on"
    ],
@@ -675,7 +675,7 @@
      "plus"
     ]
    ],
-   "ms": 0.8780840000781609,
+   "ms": 0.6957289999718341,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -686,7 +686,7 @@
    "expect": "do:Lichtsteuerung Küche: on",
    "text": "Licht in der Küche anknipsen",
    "route": "local",
-   "reply": "Gern, Sir. Ich schalte das Licht in der Küche ein.",
+   "reply": "Natürlich, Sir. Ich schalte das Licht in der Küche ein.",
    "done": [
     "Lichtsteuerung Küche: on"
    ],
@@ -696,7 +696,7 @@
      "plus"
     ]
    ],
-   "ms": 0.8234090000769356,
+   "ms": 0.7286510001449642,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -707,7 +707,7 @@
    "expect": "do:Lichtsteuerung Küche: off",
    "text": "Knips das Licht in der Küche aus",
    "route": "local",
-   "reply": "Natürlich, Sir. Ich schalte das Licht in der Küche aus.",
+   "reply": "Ich schalte das Licht in der Küche aus, Sir.",
    "done": [
     "Lichtsteuerung Küche: off"
    ],
@@ -717,7 +717,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 1.7145689998869784,
+   "ms": 0.8192759999019472,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -728,7 +728,7 @@
    "expect": "do:Lichtsteuerung Büro: on",
    "text": "Im Büro bitte das Licht anmachen",
    "route": "local",
-   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht im Büro ein.",
+   "reply": "Gern, Sir. Ich schalte das Licht im Büro ein.",
    "done": [
     "Lichtsteuerung Büro: on"
    ],
@@ -738,7 +738,7 @@
      "plus"
     ]
    ],
-   "ms": 1.3482680001288827,
+   "ms": 0.6759840000540862,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -749,7 +749,7 @@
    "expect": "do:Lichtsteuerung Esszimmer: off",
    "text": "Esszimmer: Licht aus",
    "route": "local",
-   "reply": "Selbstverständlich, Sir. Ich schalte das Licht im Esszimmer aus.",
+   "reply": "Sofort, Sir. Ich schalte das Licht im Esszimmer aus.",
    "done": [
     "Lichtsteuerung Esszimmer: off"
    ],
@@ -759,7 +759,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 1.1741679998067411,
+   "ms": 0.6980200000725745,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -770,7 +770,7 @@
    "expect": "do:Stehlampe: on",
    "text": "Stehlampe an",
    "route": "local",
-   "reply": "Ich schalte die Stehlampe ein, Sir.",
+   "reply": "Gern, Sir. Ich schalte die Stehlampe ein.",
    "done": [
     "Stehlampe: on"
    ],
@@ -780,7 +780,7 @@
      "on"
     ]
    ],
-   "ms": 1.3379530000747764,
+   "ms": 0.847051999926407,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -801,7 +801,7 @@
      "off"
     ]
    ],
-   "ms": 1.0414119999495597,
+   "ms": 0.7375769998816395,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -812,7 +812,7 @@
    "expect": "do:LED Fernseher: on",
    "text": "Mach das Licht am Fernseher an",
    "route": "local",
-   "reply": "Ich schalte das Licht LED Fernseher ein, Sir.",
+   "reply": "Sehr wohl, Sir. Ich schalte das Licht LED Fernseher ein.",
    "done": [
     "LED Fernseher: on"
    ],
@@ -822,7 +822,7 @@
      "on"
     ]
    ],
-   "ms": 2.5597080000352435,
+   "ms": 2.3003090000202064,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -843,7 +843,7 @@
      "on"
     ]
    ],
-   "ms": 1.1033329999463604,
+   "ms": 0.9233140001470019,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -864,7 +864,7 @@
      "on"
     ]
    ],
-   "ms": 1.0263669998948899,
+   "ms": 0.8044700000482408,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -885,7 +885,7 @@
      "on"
     ]
    ],
-   "ms": 1.3783750000584405,
+   "ms": 1.0150580001209164,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -906,7 +906,7 @@
      "on"
     ]
    ],
-   "ms": 1.0699459999159444,
+   "ms": 0.911682999912955,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -917,7 +917,7 @@
    "expect": "do:Pendelleuchte: off",
    "text": "Pendelleuchte aus",
    "route": "local",
-   "reply": "Sofort, Sir. Ich schalte die Pendelleuchte im Esszimmer aus.",
+   "reply": "Natürlich, Sir. Ich schalte die Pendelleuchte im Esszimmer aus.",
    "done": [
     "Pendelleuchte: off"
    ],
@@ -927,7 +927,7 @@
      "off"
     ]
    ],
-   "ms": 1.0986089998823445,
+   "ms": 0.8963319999111263,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -938,7 +938,7 @@
    "expect": "do:Schreibtischlampe: off",
    "text": "Schreibtischlampe aus",
    "route": "local",
-   "reply": "Ich schalte die Schreibtischlampe im Büro aus, Sir.",
+   "reply": "Gern, Sir. Ich schalte die Schreibtischlampe im Büro aus.",
    "done": [
     "Schreibtischlampe: off"
    ],
@@ -948,7 +948,7 @@
      "off"
     ]
    ],
-   "ms": 1.1588929999106767,
+   "ms": 0.8372540000891604,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -959,7 +959,7 @@
    "expect": "do:Spiegel: on",
    "text": "Spiegellicht im Bad an",
    "route": "local",
-   "reply": "Sofort, Sir. Ich schalte das Licht Spiegel im Bad ein.",
+   "reply": "Ich schalte das Licht Spiegel im Bad ein, Sir.",
    "done": [
     "Spiegel: on"
    ],
@@ -969,7 +969,7 @@
      "on"
     ]
    ],
-   "ms": 1.1583020000216493,
+   "ms": 0.8124579999275738,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -990,7 +990,7 @@
      "on"
     ]
    ],
-   "ms": 1.2803919998987112,
+   "ms": 0.8720879998236342,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1001,7 +1001,7 @@
    "expect": "do:Außenlicht Terrasse: on",
    "text": "Mach das Licht auf der Terrasse an",
    "route": "local",
-   "reply": "Wie Sie wünschen, Sir. Ich schalte das Außenlicht auf der Terrasse ein.",
+   "reply": "Sofort, Sir. Ich schalte das Außenlicht auf der Terrasse ein.",
    "done": [
     "Außenlicht Terrasse: on"
    ],
@@ -1011,7 +1011,7 @@
      "on"
     ]
    ],
-   "ms": 0.9993569999551255,
+   "ms": 0.9037590000389173,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1022,7 +1022,7 @@
    "expect": "do:Außenlicht Terrasse: off",
    "text": "Terrassenlicht aus",
    "route": "local",
-   "reply": "Ich schalte das Außenlicht auf der Terrasse aus, Sir.",
+   "reply": "Selbstverständlich, Sir. Ich schalte das Außenlicht auf der Terrasse aus.",
    "done": [
     "Außenlicht Terrasse: off"
    ],
@@ -1032,7 +1032,7 @@
      "off"
     ]
    ],
-   "ms": 0.8764540000356646,
+   "ms": 0.7319490000554651,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1043,7 +1043,7 @@
    "expect": "do:Gartenstrahler: on",
    "text": "Gartenstrahler an",
    "route": "local",
-   "reply": "Sofort, Sir. Ich schalte den Gartenstrahler im Garten ein.",
+   "reply": "Gern, Sir. Ich schalte den Gartenstrahler im Garten ein.",
    "done": [
     "Gartenstrahler: on"
    ],
@@ -1053,7 +1053,7 @@
      "on"
     ]
    ],
-   "ms": 0.9838569999374158,
+   "ms": 0.7909430000836437,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1064,7 +1064,7 @@
    "expect": "do:WZ Deckenlicht: on",
    "text": "Deckenlicht im Wohnzimmer an",
    "route": "local",
-   "reply": "Sofort, Sir. Ich schalte das WZ Deckenlicht im Wohnzimmer ein.",
+   "reply": "Ich schalte das WZ Deckenlicht im Wohnzimmer ein, Sir.",
    "done": [
     "WZ Deckenlicht: on"
    ],
@@ -1074,7 +1074,7 @@
      "on"
     ]
    ],
-   "ms": 0.9887119999802962,
+   "ms": 0.8811659999992116,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1085,7 +1085,7 @@
    "expect": "do:WZ Deckenlicht: off",
    "text": "Mach das Deckenlicht aus",
    "route": "local",
-   "reply": "Wie Sie wünschen, Sir. Ich schalte das WZ Deckenlicht aus.",
+   "reply": "Ich schalte das WZ Deckenlicht aus, Sir.",
    "done": [
     "WZ Deckenlicht: off"
    ],
@@ -1095,7 +1095,7 @@
      "off"
     ]
    ],
-   "ms": 1.0995220000040717,
+   "ms": 0.8453230000213807,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1116,7 +1116,7 @@
      "on"
     ]
    ],
-   "ms": 1.0122020000835619,
+   "ms": 0.8555609999802982,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1127,7 +1127,7 @@
    "expect": "do:Lichtsteuerung Küche: dim 30",
    "text": "Dimm das Licht in der Küche auf 30 Prozent",
    "route": "local",
-   "reply": "Ich dimme das Licht in der Küche auf 30 Prozent, Sir.",
+   "reply": "Sofort, Sir. Ich dimme das Licht in der Küche auf 30 Prozent.",
    "done": [
     "Lichtsteuerung Küche: dim 30"
    ],
@@ -1137,7 +1137,7 @@
      "30"
     ]
    ],
-   "ms": 0.9516510001503775,
+   "ms": 0.8686660000876145,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1147,6 +1147,27 @@
    "category": "dimmen",
    "expect": "do:Lichtsteuerung Esszimmer: dim 20",
    "text": "Dimm das Licht im Esszimmer auf zwanzig Prozent",
+   "route": "local",
+   "reply": "Selbstverständlich, Sir. Ich dimme das Licht im Esszimmer auf 20 Prozent.",
+   "done": [
+    "Lichtsteuerung Esszimmer: dim 20"
+   ],
+   "sent": [
+    [
+     "lc-ess/masterValue",
+     "20"
+    ]
+   ],
+   "ms": 0.7479559999410412,
+   "ok": true,
+   "wrong_switch": false,
+   "why": "",
+   "reason": "lokales Muster"
+  },
+  {
+   "category": "dimmen",
+   "expect": "do:Lichtsteuerung Esszimmer: dim 20",
+   "text": "Licht im Esszimmer auf 20 %",
    "route": "local",
    "reply": "Ich dimme das Licht im Esszimmer auf 20 Prozent, Sir.",
    "done": [
@@ -1158,28 +1179,7 @@
      "20"
     ]
    ],
-   "ms": 0.959428999976808,
-   "ok": true,
-   "wrong_switch": false,
-   "why": "",
-   "reason": "lokales Muster"
-  },
-  {
-   "category": "dimmen",
-   "expect": "do:Lichtsteuerung Esszimmer: dim 20",
-   "text": "Licht im Esszimmer auf 20 %",
-   "route": "local",
-   "reply": "Sehr wohl, Sir. Ich dimme das Licht im Esszimmer auf 20 Prozent.",
-   "done": [
-    "Lichtsteuerung Esszimmer: dim 20"
-   ],
-   "sent": [
-    [
-     "lc-ess/masterValue",
-     "20"
-    ]
-   ],
-   "ms": 0.93199499997354,
+   "ms": 0.7582299999739917,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1200,7 +1200,7 @@
      "50"
     ]
    ],
-   "ms": 0.8756229999562493,
+   "ms": 0.6992620001256,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1211,7 +1211,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: dim 40",
    "text": "Licht auf vierzig Prozent",
    "route": "local",
-   "reply": "Ich dimme das Licht auf 40 Prozent, Sir.",
+   "reply": "Natürlich, Sir. Ich dimme das Licht auf 40 Prozent.",
    "done": [
     "Lichtsteuerung Wohnzimmer: dim 40"
    ],
@@ -1221,7 +1221,7 @@
      "40"
     ]
    ],
-   "ms": 1.0778600001231098,
+   "ms": 0.6484959999397688,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1232,7 +1232,7 @@
    "expect": "do:WZ Deckenlicht: dim 60",
    "text": "Dimm das Deckenlicht auf 60 Prozent",
    "route": "local",
-   "reply": "Gern, Sir. Ich dimme das WZ Deckenlicht auf 60 Prozent.",
+   "reply": "Ich dimme das WZ Deckenlicht auf 60 Prozent, Sir.",
    "done": [
     "WZ Deckenlicht: dim 60"
    ],
@@ -1242,7 +1242,7 @@
      "60"
     ]
    ],
-   "ms": 1.015627000015229,
+   "ms": 0.7195660000434145,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1253,7 +1253,7 @@
    "expect": "do:Lichtsteuerung Büro: dim 42",
    "text": "Mach das Licht im Büro etwas heller",
    "route": "local",
-   "reply": "Natürlich, Sir. Ich dimme das Licht im Büro auf 42 Prozent.",
+   "reply": "Ich dimme das Licht im Büro auf 42 Prozent, Sir.",
    "done": [
     "Lichtsteuerung Büro: dim 42"
    ],
@@ -1263,7 +1263,7 @@
      "42"
     ]
    ],
-   "ms": 0.9680170001047372,
+   "ms": 0.7502680000470718,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1274,7 +1274,7 @@
    "expect": "do:Lichtsteuerung Büro: dim 18",
    "text": "Mach das Licht im Büro etwas dunkler",
    "route": "local",
-   "reply": "Wie Sie wünschen, Sir. Ich dimme das Licht im Büro auf 18 Prozent.",
+   "reply": "Sehr wohl, Sir. Ich dimme das Licht im Büro auf 18 Prozent.",
    "done": [
     "Lichtsteuerung Büro: dim 18"
    ],
@@ -1284,7 +1284,7 @@
      "18"
     ]
    ],
-   "ms": 0.9188860001358989,
+   "ms": 0.72818500007088,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1295,7 +1295,7 @@
    "expect": "do:Lichtsteuerung Esszimmer: dim 52",
    "text": "Im Esszimmer ist es zu dunkel",
    "route": "local",
-   "reply": "Wie Sie wünschen, Sir. Ich dimme das Licht im Esszimmer auf 52 Prozent.",
+   "reply": "Ich dimme das Licht im Esszimmer auf 52 Prozent, Sir.",
    "done": [
     "Lichtsteuerung Esszimmer: dim 52"
    ],
@@ -1305,7 +1305,7 @@
      "52"
     ]
    ],
-   "ms": 1.740877999964141,
+   "ms": 1.648584000122355,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1316,7 +1316,7 @@
    "expect": "do:Lichtsteuerung Esszimmer: dim 100",
    "text": "Licht im Esszimmer auf Maximum",
    "route": "local",
-   "reply": "Ich dimme das Licht im Esszimmer auf 100 Prozent, Sir.",
+   "reply": "Selbstverständlich, Sir. Ich dimme das Licht im Esszimmer auf 100 Prozent.",
    "done": [
     "Lichtsteuerung Esszimmer: dim 100"
    ],
@@ -1326,7 +1326,7 @@
      "100"
     ]
    ],
-   "ms": 0.8604779998222511,
+   "ms": 0.7602880000376899,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1337,7 +1337,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: on",
    "text": "Mehr Licht",
    "route": "local",
-   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht ein.",
+   "reply": "Natürlich, Sir. Ich schalte das Licht ein.",
    "done": [
     "Lichtsteuerung Wohnzimmer: on"
    ],
@@ -1347,7 +1347,7 @@
      "plus"
     ]
    ],
-   "ms": 0.7977239999945596,
+   "ms": 1.7694069999834028,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1358,7 +1358,7 @@
    "expect": "do:Pendelleuchte: dim 70",
    "text": "Pendelleuchte auf siebzig Prozent",
    "route": "local",
-   "reply": "Ich dimme die Pendelleuchte im Esszimmer auf 70 Prozent, Sir.",
+   "reply": "Natürlich, Sir. Ich dimme die Pendelleuchte im Esszimmer auf 70 Prozent.",
    "done": [
     "Pendelleuchte: dim 70"
    ],
@@ -1368,7 +1368,7 @@
      "70"
     ]
    ],
-   "ms": 1.9600819998686347,
+   "ms": 2.0178390000182844,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1379,7 +1379,7 @@
    "expect": "do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down",
    "text": "Rollos runter",
    "route": "local",
-   "reply": "Die Rollos im Wohnzimmer fahren herunter, Sir.",
+   "reply": "Sehr wohl, Sir. Die Rollos im Wohnzimmer fahren herunter.",
    "done": [
     "Jalousie Wohnzimmer Süd: down",
     "Jalousie Wohnzimmer West: down"
@@ -1394,7 +1394,7 @@
      "FullDown"
     ]
    ],
-   "ms": 1.0520030000407132,
+   "ms": 0.9630819999983942,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1420,7 +1420,7 @@
      "FullDown"
     ]
    ],
-   "ms": 1.1397789999136876,
+   "ms": 0.939525000148933,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1446,7 +1446,7 @@
      "FullUp"
     ]
    ],
-   "ms": 1.0644889998729923,
+   "ms": 0.9942220001448732,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1457,7 +1457,7 @@
    "expect": "do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down",
    "text": "Rollläden im Wohnzimmer runter",
    "route": "local",
-   "reply": "Gern, Sir. Die Rollos im Wohnzimmer fahren herunter.",
+   "reply": "Die Rollos im Wohnzimmer fahren herunter, Sir.",
    "done": [
     "Jalousie Wohnzimmer Süd: down",
     "Jalousie Wohnzimmer West: down"
@@ -1472,7 +1472,7 @@
      "FullDown"
     ]
    ],
-   "ms": 1.1541720000423084,
+   "ms": 1.0692160001326556,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1493,7 +1493,7 @@
      "FullUp"
     ]
    ],
-   "ms": 0.9297219999098161,
+   "ms": 1.180161999855045,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1504,7 +1504,7 @@
    "expect": "do:Raffstore Küche: down",
    "text": "Raffstore in der Küche zu",
    "route": "local",
-   "reply": "Der Raffstore in der Küche fährt herunter, Sir.",
+   "reply": "Natürlich, Sir. Der Raffstore in der Küche fährt herunter.",
    "done": [
     "Raffstore Küche: down"
    ],
@@ -1514,7 +1514,7 @@
      "FullDown"
     ]
    ],
-   "ms": 0.821092000023782,
+   "ms": 0.8158329999332636,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1525,7 +1525,7 @@
    "expect": "do:Rollladen Schlafzimmer: up",
    "text": "Rollladen im Schlafzimmer hoch",
    "route": "local",
-   "reply": "Gern, Sir. Der Rollladen im Schlafzimmer fährt hoch.",
+   "reply": "Selbstverständlich, Sir. Der Rollladen im Schlafzimmer fährt hoch.",
    "done": [
     "Rollladen Schlafzimmer: up"
    ],
@@ -1535,7 +1535,7 @@
      "FullUp"
     ]
    ],
-   "ms": 0.7945800000470626,
+   "ms": 1.077542999837533,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1556,7 +1556,7 @@
      "FullDown"
     ]
    ],
-   "ms": 0.7845000000088476,
+   "ms": 0.9218489999511803,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1567,7 +1567,7 @@
    "expect": "do:Rollladen Schlafzimmer: position 50",
    "text": "Schlafzimmer Rollo auf halb",
    "route": "local",
-   "reply": "Sofort, Sir. Der Rollladen im Schlafzimmer fährt auf 50 Prozent.",
+   "reply": "Selbstverständlich, Sir. Der Rollladen im Schlafzimmer fährt auf 50 Prozent.",
    "done": [
     "Rollladen Schlafzimmer: position 50"
    ],
@@ -1577,7 +1577,7 @@
      "manualPosition/50"
     ]
    ],
-   "ms": 0.8576909999646887,
+   "ms": 0.886680000121487,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1598,7 +1598,7 @@
      "FullDown"
     ]
    ],
-   "ms": 0.86744300006103,
+   "ms": 0.7677300000068499,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1609,7 +1609,7 @@
    "expect": "do:Raffstore Büro: up",
    "text": "Fahr im Büro den Raffstore hoch",
    "route": "local",
-   "reply": "Sofort, Sir. Der Raffstore im Büro fährt hoch.",
+   "reply": "Natürlich, Sir. Der Raffstore im Büro fährt hoch.",
    "done": [
     "Raffstore Büro: up"
    ],
@@ -1619,7 +1619,7 @@
      "FullUp"
     ]
    ],
-   "ms": 0.927749999846128,
+   "ms": 0.820255000007819,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1630,7 +1630,7 @@
    "expect": "do:Raffstore Büro: slat 30",
    "text": "Lamellen im Büro auf 30 Prozent",
    "route": "local",
-   "reply": "Selbstverständlich, Sir. Ich stelle die Lamellen im Büro auf 30 Prozent.",
+   "reply": "Ich stelle die Lamellen im Büro auf 30 Prozent, Sir.",
    "done": [
     "Raffstore Büro: slat 30"
    ],
@@ -1640,7 +1640,7 @@
      "manualLamelle/30"
     ]
    ],
-   "ms": 1.7870929998480278,
+   "ms": 1.4818749998539715,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1651,7 +1651,7 @@
    "expect": "do:Jalousie Wohnzimmer Süd: position 40;Jalousie Wohnzimmer West: position 40",
    "text": "Rollos auf 40 Prozent",
    "route": "local",
-   "reply": "Die Rollos im Wohnzimmer fahren auf 40 Prozent, Sir.",
+   "reply": "Sofort, Sir. Die Rollos im Wohnzimmer fahren auf 40 Prozent.",
    "done": [
     "Jalousie Wohnzimmer Süd: position 40",
     "Jalousie Wohnzimmer West: position 40"
@@ -1666,7 +1666,7 @@
      "manualPosition/40"
     ]
    ],
-   "ms": 1.0816019998856063,
+   "ms": 1.0694839997995587,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1677,7 +1677,7 @@
    "expect": "do:Jalousie Wohnzimmer Süd: position 20;Jalousie Wohnzimmer West: position 20",
    "text": "Mach die Rollos ein Stück runter",
    "route": "local",
-   "reply": "Selbstverständlich, Sir. Die Rollos im Wohnzimmer fahren auf 20 Prozent.",
+   "reply": "Gern, Sir. Die Rollos im Wohnzimmer fahren auf 20 Prozent.",
    "done": [
     "Jalousie Wohnzimmer Süd: position 20",
     "Jalousie Wohnzimmer West: position 20"
@@ -1692,7 +1692,7 @@
      "manualPosition/20"
     ]
    ],
-   "ms": 1.1467540000467125,
+   "ms": 1.2794849999409053,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1703,7 +1703,7 @@
    "expect": "do:Jalousie Wohnzimmer Süd: stop;Jalousie Wohnzimmer West: stop",
    "text": "Stopp die Rollos",
    "route": "local",
-   "reply": "Sofort, Sir. Ich halte die Jalousie Süd an und Ich halte die Jalousie West an.",
+   "reply": "Selbstverständlich, Sir. Ich halte die Jalousie Süd an und Ich halte die Jalousie West an.",
    "done": [
     "Jalousie Wohnzimmer Süd: stop",
     "Jalousie Wohnzimmer West: stop"
@@ -1718,7 +1718,7 @@
      "stop"
     ]
    ],
-   "ms": 1.1311949999708304,
+   "ms": 1.1205280000012863,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1729,7 +1729,7 @@
    "expect": "do:Jalousie Wohnzimmer Süd: down",
    "text": "Jalousie Wohnzimmer Süd runter",
    "route": "local",
-   "reply": "Wie Sie wünschen, Sir. Die Jalousie Süd im Wohnzimmer fährt herunter.",
+   "reply": "Selbstverständlich, Sir. Die Jalousie Süd im Wohnzimmer fährt herunter.",
    "done": [
     "Jalousie Wohnzimmer Süd: down"
    ],
@@ -1739,7 +1739,7 @@
      "FullDown"
     ]
    ],
-   "ms": 1.7944920000445563,
+   "ms": 1.6574530000070808,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1750,7 +1750,7 @@
    "expect": "do:Raffstore Küche: down",
    "text": "Kannst du in der Küche die Jalousie runterfahren",
    "route": "local",
-   "reply": "Selbstverständlich, Sir. Der Raffstore in der Küche fährt herunter.",
+   "reply": "Natürlich, Sir. Der Raffstore in der Küche fährt herunter.",
    "done": [
     "Raffstore Küche: down"
    ],
@@ -1760,7 +1760,7 @@
      "FullDown"
     ]
    ],
-   "ms": 0.8827480000945798,
+   "ms": 0.9047549999650073,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1771,7 +1771,7 @@
    "expect": "do:Raumregler Wohnzimmer: temperature 22",
    "text": "Stell die Heizung auf 22 Grad",
    "route": "local",
-   "reply": "Selbstverständlich, Sir. Ich stelle die Heizung auf 22 Grad.",
+   "reply": "Wie Sie wünschen, Sir. Ich stelle die Heizung auf 22 Grad.",
    "done": [
     "Raumregler Wohnzimmer: temperature 22.0"
    ],
@@ -1781,7 +1781,7 @@
      "setComfortTemperature/22.0"
     ]
    ],
-   "ms": 0.8812149999357644,
+   "ms": 0.806263999947987,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1792,7 +1792,7 @@
    "expect": "do:Raumregler Wohnzimmer: temperature 22",
    "text": "Heizung Wohnzimmer 22 Grad",
    "route": "local",
-   "reply": "Ich stelle die Heizung im Wohnzimmer auf 22 Grad, Sir.",
+   "reply": "Sofort, Sir. Ich stelle die Heizung im Wohnzimmer auf 22 Grad.",
    "done": [
     "Raumregler Wohnzimmer: temperature 22.0"
    ],
@@ -1802,7 +1802,7 @@
      "setComfortTemperature/22.0"
     ]
    ],
-   "ms": 1.579097000103502,
+   "ms": 1.5894879998086253,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1823,7 +1823,7 @@
      "setComfortTemperature/23.0"
     ]
    ],
-   "ms": 2.0746070001678163,
+   "ms": 2.8637679999974353,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1834,7 +1834,7 @@
    "expect": "do:Raumregler Bad: temperature 21",
    "text": "Heizung im Bad auf einundzwanzig Grad",
    "route": "local",
-   "reply": "Sofort, Sir. Ich stelle die Heizung im Bad auf 21 Grad.",
+   "reply": "Ich stelle die Heizung im Bad auf 21 Grad, Sir.",
    "done": [
     "Raumregler Bad: temperature 21.0"
    ],
@@ -1844,7 +1844,7 @@
      "setComfortTemperature/21.0"
     ]
    ],
-   "ms": 0.965364999956364,
+   "ms": 0.9668650000094203,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1855,7 +1855,7 @@
    "expect": "do:Raumregler Bad: temperature 24",
    "text": "Mach es im Bad wärmer",
    "route": "local",
-   "reply": "Gern, Sir. Ich stelle die Heizung im Bad auf 24 Grad.",
+   "reply": "Ich stelle die Heizung im Bad auf 24 Grad, Sir.",
    "done": [
     "Raumregler Bad: temperature 24.0"
    ],
@@ -1865,7 +1865,7 @@
      "setComfortTemperature/24.0"
     ]
    ],
-   "ms": 0.9316099999523431,
+   "ms": 1.0388839998540789,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1876,7 +1876,7 @@
    "expect": "do:Raumregler Schlafzimmer: temperature 17",
    "text": "Schlafzimmer ein Grad kälter",
    "route": "local",
-   "reply": "Ich stelle die Heizung im Schlafzimmer auf 17 Grad, Sir.",
+   "reply": "Selbstverständlich, Sir. Ich stelle die Heizung im Schlafzimmer auf 17 Grad.",
    "done": [
     "Raumregler Schlafzimmer: temperature 17.0"
    ],
@@ -1886,7 +1886,7 @@
      "setComfortTemperature/17.0"
     ]
    ],
-   "ms": 1.7983570000978943,
+   "ms": 2.210241000057067,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1897,7 +1897,7 @@
    "expect": "do:Raumregler Wohnzimmer: mode 0",
    "text": "Stell die Heizung auf Automatik",
    "route": "local",
-   "reply": "Ich stelle die Heizung auf Automatik, Sir.",
+   "reply": "Selbstverständlich, Sir. Ich stelle die Heizung auf Automatik.",
    "done": [
     "Raumregler Wohnzimmer: mode 0"
    ],
@@ -1907,7 +1907,7 @@
      "setOperatingMode/0"
     ]
    ],
-   "ms": 1.2341019998984848,
+   "ms": 0.8981059997950069,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1918,7 +1918,7 @@
    "expect": "do:Raumregler Büro: temperature 21.5",
    "text": "Büro auf einundzwanzig komma fünf Grad",
    "route": "local",
-   "reply": "Gern, Sir. Ich stelle die Heizung im Büro auf 21,5 Grad.",
+   "reply": "Ich stelle die Heizung im Büro auf 21,5 Grad, Sir.",
    "done": [
     "Raumregler Büro: temperature 21.5"
    ],
@@ -1928,7 +1928,7 @@
      "setComfortTemperature/21.5"
     ]
    ],
-   "ms": 1.994466000041939,
+   "ms": 2.061143999981141,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1939,7 +1939,7 @@
    "expect": "do:Raumregler Kinderzimmer: temperature 20",
    "text": "Im Kinderzimmer auf 20 Grad heizen",
    "route": "local",
-   "reply": "Ich stelle die Heizung im Kinderzimmer auf 20 Grad, Sir.",
+   "reply": "Gern, Sir. Ich stelle die Heizung im Kinderzimmer auf 20 Grad.",
    "done": [
     "Raumregler Kinderzimmer: temperature 20.0"
    ],
@@ -1949,7 +1949,7 @@
      "setComfortTemperature/20.0"
     ]
    ],
-   "ms": 1.6149279999808641,
+   "ms": 1.7554700000346202,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1960,10 +1960,10 @@
    "expect": "ask",
    "text": "Mach das Garagentor auf",
    "route": "local",
-   "reply": "Soll ich Garagentor öffnen, Sir?",
+   "reply": "Ich würde Garagentor öffnen, Sir. Einverstanden?",
    "done": [],
    "sent": [],
-   "ms": 0.45075000002725574,
+   "ms": 0.4162320001341868,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1974,10 +1974,10 @@
    "expect": "ask",
    "text": "Öffne das Hoftor",
    "route": "local",
-   "reply": "Ich würde Hoftor öffnen, Sir. Einverstanden?",
+   "reply": "Zur Sicherheit, Sir: Soll ich Hoftor öffnen?",
    "done": [],
    "sent": [],
-   "ms": 0.856610000028013,
+   "ms": 0.8427950001532736,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -1991,7 +1991,7 @@
    "reply": "Darf ich Garagentor schließen, Sir?",
    "done": [],
    "sent": [],
-   "ms": 0.3403589998924872,
+   "ms": 0.30213300010473176,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2002,10 +2002,10 @@
    "expect": "ask",
    "text": "Schalte die Alarmanlage scharf",
    "route": "local",
-   "reply": "Zur Sicherheit, Sir: Soll ich Alarmanlage scharf schalten?",
+   "reply": "Soll ich Alarmanlage scharf schalten, Sir?",
    "done": [],
    "sent": [],
-   "ms": 0.25647099982961663,
+   "ms": 0.28826200014009373,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2016,7 +2016,7 @@
    "expect": "do:Dachfenster Bad: close",
    "text": "Mach das Dachfenster zu",
    "route": "local",
-   "reply": "Das Dachfenster im Bad fährt zu, Sir.",
+   "reply": "Sehr wohl, Sir. Das Dachfenster im Bad fährt zu.",
    "done": [
     "Dachfenster Bad: close"
    ],
@@ -2026,7 +2026,7 @@
      "fullclose"
     ]
    ],
-   "ms": 1.513381999984631,
+   "ms": 1.2642419999338017,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2047,7 +2047,7 @@
      "fullclose"
     ]
    ],
-   "ms": 0.8950820001700777,
+   "ms": 0.8005820000107633,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2058,7 +2058,7 @@
    "expect": "do:Lüftung Stufe: set 2",
    "text": "Stell die Lüftung auf Stufe 2",
    "route": "local",
-   "reply": "Selbstverständlich, Sir. Ich stelle die Lüftung Stufe im Büro auf 2.",
+   "reply": "Ich stelle die Lüftung Stufe im Büro auf 2, Sir.",
    "done": [
     "Lüftung Stufe: set 2.0"
    ],
@@ -2068,7 +2068,7 @@
      "2"
     ]
    ],
-   "ms": 1.8967910000355914,
+   "ms": 1.8270179998580716,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2079,7 +2079,7 @@
    "expect": "do:Lüftung Stufe: set 3",
    "text": "Lüftung auf drei",
    "route": "local",
-   "reply": "Ich stelle die Lüftung Stufe im Büro auf 3, Sir.",
+   "reply": "Gern, Sir. Ich stelle die Lüftung Stufe im Büro auf 3.",
    "done": [
     "Lüftung Stufe: set 3.0"
    ],
@@ -2089,7 +2089,7 @@
      "3"
     ]
    ],
-   "ms": 1.8855590001294331,
+   "ms": 1.6423119998307811,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2100,7 +2100,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: scene Kino",
    "text": "Stimmung Kino",
    "route": "local",
-   "reply": "Sofort, Sir. Ich aktiviere die Stimmung Kino.",
+   "reply": "Natürlich, Sir. Ich aktiviere die Stimmung Kino.",
    "done": [
     "Lichtsteuerung Wohnzimmer: scene Kino"
    ],
@@ -2110,7 +2110,7 @@
      "changeTo/2"
     ]
    ],
-   "ms": 0.8055959999637707,
+   "ms": 0.7696200000282261,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2121,7 +2121,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: scene Kino",
    "text": "Stimmung Kino im Wohnzimmer",
    "route": "local",
-   "reply": "Sofort, Sir. Ich aktiviere die Stimmung Kino im Wohnzimmer.",
+   "reply": "Ich aktiviere die Stimmung Kino im Wohnzimmer, Sir.",
    "done": [
     "Lichtsteuerung Wohnzimmer: scene Kino"
    ],
@@ -2131,7 +2131,7 @@
      "changeTo/2"
     ]
    ],
-   "ms": 0.8729539999876579,
+   "ms": 0.8346300000994233,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2152,7 +2152,7 @@
      "changeTo/2"
     ]
    ],
-   "ms": 0.8267169998816826,
+   "ms": 0.7663910000701435,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2173,7 +2173,7 @@
      "changeTo/3"
     ]
    ],
-   "ms": 0.8574419998694793,
+   "ms": 0.7959419999679085,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2194,7 +2194,7 @@
      "changeTo/1"
     ]
    ],
-   "ms": 0.8902729998681025,
+   "ms": 0.8135600000969134,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2205,7 +2205,7 @@
    "expect": "do:Lichtsteuerung Esszimmer: scene Essen",
    "text": "Stimmung Essen im Esszimmer",
    "route": "local",
-   "reply": "Sehr wohl, Sir. Ich aktiviere die Stimmung Essen im Esszimmer.",
+   "reply": "Gern, Sir. Ich aktiviere die Stimmung Essen im Esszimmer.",
    "done": [
     "Lichtsteuerung Esszimmer: scene Essen"
    ],
@@ -2215,7 +2215,7 @@
      "changeTo/1"
     ]
    ],
-   "ms": 0.8381560000998434,
+   "ms": 0.8391000001211069,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2236,7 +2236,7 @@
      "changeTo/4"
     ]
    ],
-   "ms": 0.9146689999397495,
+   "ms": 0.8584080001128314,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2250,7 +2250,7 @@
    "reply": "Die Stimmung „Disco“ kenne ich hier nicht. Verfügbar sind: Hell, Kino, Lesen, Gemütlich. Welche soll es sein?",
    "done": [],
    "sent": [],
-   "ms": 0.7104110000000219,
+   "ms": 0.5940830001236463,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2261,10 +2261,10 @@
    "expect": "say:Garagentor",
    "text": "Ist das Garagentor zu?",
    "route": "local",
-   "reply": "Soweit ich sehe, Sir: Garagentor ist geschlossen.",
+   "reply": "Aktuell, Sir: Garagentor ist geschlossen.",
    "done": [],
    "sent": [],
-   "ms": 0.4204759998174268,
+   "ms": 0.36429499982659763,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2275,10 +2275,10 @@
    "expect": "say:Garagentor",
    "text": "Ist die Garage offen",
    "route": "local",
-   "reply": "Derzeit gilt, Sir: Garagentor ist geschlossen.",
+   "reply": "Soweit ich sehe, Sir: Garagentor ist geschlossen.",
    "done": [],
    "sent": [],
-   "ms": 0.27918299997509166,
+   "ms": 0.31017799983601435,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2292,7 +2292,7 @@
    "reply": "Hoftor ist offen.",
    "done": [],
    "sent": [],
-   "ms": 1.218098999970607,
+   "ms": 1.2939609998738888,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2303,10 +2303,10 @@
    "expect": "say:22,8",
    "text": "Wie warm ist es im Bad?",
    "route": "local",
-   "reply": "Gerade sind es 22,8 Grad im Bad, Sir.",
+   "reply": "Es sind 22,8 Grad im Bad, Sir.",
    "done": [],
    "sent": [],
-   "ms": 0.30369999990398355,
+   "ms": 0.39075700010471337,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2317,10 +2317,10 @@
    "expect": "say:21,4",
    "text": "Wie warm ist es im Wohnzimmer",
    "route": "local",
-   "reply": "Die Temperatur im Wohnzimmer liegt bei 21,4 Grad, Sir.",
+   "reply": "Ich messe 21,4 Grad im Wohnzimmer, Sir.",
    "done": [],
    "sent": [],
-   "ms": 0.3235829999539419,
+   "ms": 0.3290150000339054,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2331,10 +2331,10 @@
    "expect": "say:21,4",
    "text": "Wie warm ist es hier",
    "route": "local",
-   "reply": "Es sind 21,4 Grad, Sir.",
+   "reply": "21,4 Grad, Sir.",
    "done": [],
    "sent": [],
-   "ms": 0.24747699990257388,
+   "ms": 0.22973599993747484,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2345,10 +2345,10 @@
    "expect": "say:21,4",
    "text": "Welche Temperatur hat das Wohnzimmer",
    "route": "local",
-   "reply": "Ich messe 21,4 Grad im Wohnzimmer, Sir.",
+   "reply": "Aktuell 21,4 Grad im Wohnzimmer, Sir.",
    "done": [],
    "sent": [],
-   "ms": 1.6406699999151897,
+   "ms": 1.3146660000984411,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2359,10 +2359,10 @@
    "expect": "say:4,5",
    "text": "Wie kalt ist es draußen",
    "route": "local",
-   "reply": "4,5 Grad draußen, Sir.",
+   "reply": "Gerade sind es 4,5 Grad draußen, Sir.",
    "done": [],
    "sent": [],
-   "ms": 0.32466099992234376,
+   "ms": 0.26376199980404635,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2373,10 +2373,10 @@
    "expect": "say:18,6",
    "text": "Wie ist die Temperatur im Schlafzimmer",
    "route": "local",
-   "reply": "Aktuell 18,6 Grad im Schlafzimmer, Sir.",
+   "reply": "Die Temperatur im Schlafzimmer liegt bei 18,6 Grad, Sir.",
    "done": [],
    "sent": [],
-   "ms": 0.27952499999628344,
+   "ms": 0.3297910000128468,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2387,10 +2387,10 @@
    "expect": "say:22,8",
    "text": "Ist es im Bad warm genug",
    "route": "local",
-   "reply": "Gerade sind es 22,8 Grad im Bad, Sir.",
+   "reply": "Es sind 22,8 Grad im Bad, Sir.",
    "done": [],
    "sent": [],
-   "ms": 1.2692939999396913,
+   "ms": 1.300199000070279,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2401,10 +2401,10 @@
    "expect": "say:offen",
    "text": "Welche Fenster sind offen?",
    "route": "local",
-   "reply": "Offen ist: Dachfenster Bad im Bad; Fenster und Türen: 1 offen, 1 gekippt, 14 zu, Sir.",
+   "reply": "Im Moment, Sir: offen ist: Dachfenster Bad im Bad; Fenster und Türen: 1 offen, 1 gekippt, 14 zu.",
    "done": [],
    "sent": [],
-   "ms": 0.28523899982246803,
+   "ms": 0.2693090000320808,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2415,10 +2415,10 @@
    "expect": "say:offen",
    "text": "Ist noch ein Fenster offen",
    "route": "local",
-   "reply": "Im Moment, Sir: offen ist: Dachfenster Bad im Bad; Fenster und Türen: 1 offen, 1 gekippt, 14 zu.",
+   "reply": "Derzeit gilt, Sir: offen ist: Dachfenster Bad im Bad; Fenster und Türen: 1 offen, 1 gekippt, 14 zu.",
    "done": [],
    "sent": [],
-   "ms": 0.2605189999940194,
+   "ms": 0.2554249999775493,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2432,7 +2432,7 @@
    "reply": "Dachfenster Bad ist 30 Prozent offen.",
    "done": [],
    "sent": [],
-   "ms": 1.4451950000875513,
+   "ms": 1.271497999823623,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2443,10 +2443,10 @@
    "expect": "say:Küche",
    "text": "Brennt in der Küche noch Licht?",
    "route": "local",
-   "reply": "Aktuell, Sir: Lichtsteuerung Küche: Szene Hell.",
+   "reply": "Lichtsteuerung Küche: Szene Hell, Sir.",
    "done": [],
    "sent": [],
-   "ms": 1.3241040001048532,
+   "ms": 1.208771999927194,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2457,10 +2457,10 @@
    "expect": "say:Esszimmer",
    "text": "Ist das Licht im Esszimmer an",
    "route": "local",
-   "reply": "Soweit ich sehe, Sir: Lichtsteuerung Esszimmer: Szene Hell.",
+   "reply": "Aktuell, Sir: Lichtsteuerung Esszimmer: Szene Hell.",
    "done": [],
    "sent": [],
-   "ms": 0.4173679999439628,
+   "ms": 0.45876900003349874,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2471,10 +2471,10 @@
    "expect": "say:Küche",
    "text": "Ist irgendwo noch Licht an",
    "route": "local",
-   "reply": "Derzeit gilt, Sir: an sind noch: Schreibtischlampe im Büro, Lichtsteuerung Esszimmer im Esszimmer, Lichtsteuerung Küche im Küche.",
+   "reply": "Soweit ich sehe, Sir: an sind noch: Schreibtischlampe im Büro, Lichtsteuerung Esszimmer im Esszimmer, Lichtsteuerung Küche im Küche.",
    "done": [],
    "sent": [],
-   "ms": 0.3261880001446116,
+   "ms": 0.3388049999557552,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2485,10 +2485,10 @@
    "expect": "say:Küche",
    "text": "Hab ich das Licht in der Küche angelassen",
    "route": "local",
-   "reply": "Lichtsteuerung Küche: Szene Hell, Sir.",
+   "reply": "Im Moment, Sir: Lichtsteuerung Küche: Szene Hell.",
    "done": [],
    "sent": [],
-   "ms": 1.510745999894425,
+   "ms": 1.3881569998375198,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2499,10 +2499,10 @@
    "expect": "say:Esszimmer",
    "text": "Wie hell ist es im Esszimmer",
    "route": "local",
-   "reply": "Im Moment, Sir: Lichtsteuerung Esszimmer: Szene Hell.",
+   "reply": "Derzeit gilt, Sir: Lichtsteuerung Esszimmer: Szene Hell.",
    "done": [],
    "sent": [],
-   "ms": 1.1081499999363587,
+   "ms": 1.0518109997974534,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2513,10 +2513,10 @@
    "expect": "say:23",
    "text": "Läuft die Heizung im Bad",
    "route": "local",
-   "reply": "Aktuell, Sir: Raumregler Bad: ist 22.8 °C, Soll 23.0 °C.",
+   "reply": "Raumregler Bad: ist 22.8 °C, Soll 23.0 °C, Sir.",
    "done": [],
    "sent": [],
-   "ms": 0.30718300013177213,
+   "ms": 0.37278700006027066,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2527,10 +2527,10 @@
    "expect": "say:23",
    "text": "Auf wie viel Grad steht die Heizung im Bad",
    "route": "local",
-   "reply": "Soweit ich sehe, Sir: die Heizung im Bad steht auf 23 Grad.",
+   "reply": "Aktuell, Sir: die Heizung im Bad steht auf 23 Grad.",
    "done": [],
    "sent": [],
-   "ms": 0.3266789999543107,
+   "ms": 0.3821709999556333,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2541,10 +2541,10 @@
    "expect": "say:Hausverbrauch",
    "text": "Wie viel Strom verbrauchen wir gerade",
    "route": "local",
-   "reply": "Derzeit gilt, Sir: Hausverbrauch: aktuell 1.82kW, gesamt 5123kWh.",
+   "reply": "Soweit ich sehe, Sir: Hausverbrauch: aktuell 1.82kW, gesamt 5123kWh.",
    "done": [],
    "sent": [],
-   "ms": 0.27607000015450467,
+   "ms": 0.26558599984127795,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2555,10 +2555,10 @@
    "expect": "say:Hausverbrauch",
    "text": "Wie hoch ist der Verbrauch",
    "route": "local",
-   "reply": "Hausverbrauch: aktuell 1.82kW, gesamt 5123kWh, Sir.",
+   "reply": "Im Moment, Sir: Hausverbrauch: aktuell 1.82kW, gesamt 5123kWh.",
    "done": [],
    "sent": [],
-   "ms": 0.24506299996573944,
+   "ms": 0.27644099986900983,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2569,10 +2569,10 @@
    "expect": "say:Präsenz",
    "text": "Ist jemand im Bad",
    "route": "local",
-   "reply": "Im Moment, Sir: Präsenz Bad: Anwesenheit erkannt.",
+   "reply": "Derzeit gilt, Sir: Präsenz Bad: Anwesenheit erkannt.",
    "done": [],
    "sent": [],
-   "ms": 0.22979000004852423,
+   "ms": 0.29638600017278804,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2583,10 +2583,10 @@
    "expect": "say:Alarmanlage",
    "text": "Ist die Alarmanlage scharf",
    "route": "local",
-   "reply": "Aktuell, Sir: Alarmanlage ist unscharf.",
+   "reply": "Alarmanlage ist unscharf, Sir.",
    "done": [],
    "sent": [],
-   "ms": 0.2340600001389248,
+   "ms": 0.22336699998959375,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2597,10 +2597,10 @@
    "expect": "say:Rollladen",
    "text": "Sind die Rollos im Schlafzimmer unten",
    "route": "local",
-   "reply": "Soweit ich sehe, Sir: Rollladen Schlafzimmer ist ganz zu.",
+   "reply": "Aktuell, Sir: Rollladen Schlafzimmer ist ganz zu.",
    "done": [],
    "sent": [],
-   "ms": 0.2548630000092089,
+   "ms": 0.34384400009912497,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2614,7 +2614,7 @@
    "reply": "Raffstore Küche ist ganz zu.",
    "done": [],
    "sent": [],
-   "ms": 1.0195939998993708,
+   "ms": 0.9715109999888227,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2628,7 +2628,7 @@
    "reply": "Lüftung Stufe: 1.",
    "done": [],
    "sent": [],
-   "ms": 1.6259989999980462,
+   "ms": 1.6659709999657935,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2639,10 +2639,10 @@
    "expect": "say:Uhr",
    "text": "Wie spät ist es",
    "route": "local",
-   "reply": "Wir haben 10 Uhr 56, Sir.",
+   "reply": "Wir haben 11 Uhr 05, Sir.",
    "done": [],
    "sent": [],
-   "ms": 0.4604579999067937,
+   "ms": 0.41527600001245446,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2653,10 +2653,10 @@
    "expect": "say:Uhr",
    "text": "Wie viel Uhr haben wir",
    "route": "local",
-   "reply": "Es ist 10 Uhr 56, Sir.",
+   "reply": "Es ist 11 Uhr 05, Sir.",
    "done": [],
    "sent": [],
-   "ms": 0.3222980001282849,
+   "ms": 0.2506690000245726,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2667,10 +2667,10 @@
    "expect": "say",
    "text": "Welcher Tag ist heute",
    "route": "local",
-   "reply": "Donnerstag, der 3. Dezember, Sir.",
+   "reply": "Heute ist Donnerstag, der 3. Dezember, Sir.",
    "done": [],
    "sent": [],
-   "ms": 0.2395950000391167,
+   "ms": 0.26729199998953845,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2681,7 +2681,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: off;Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down",
    "text": "Licht aus und Rollos runter",
    "route": "local",
-   "reply": "Sehr wohl, Sir. Ich schalte das Licht aus, die Jalousie Süd fährt herunter und die Jalousie West fährt herunter.",
+   "reply": "Sofort, Sir. Ich schalte das Licht aus, die Jalousie Süd fährt herunter und die Jalousie West fährt herunter.",
    "done": [
     "Lichtsteuerung Wohnzimmer: off",
     "Jalousie Wohnzimmer Süd: down",
@@ -2701,7 +2701,7 @@
      "FullDown"
     ]
    ],
-   "ms": 3.346377999832839,
+   "ms": 3.13569600007213,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2712,7 +2712,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: on;Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down",
    "text": "Licht an, Rollos runter",
    "route": "local",
-   "reply": "Sofort, Sir. Ich schalte das Licht ein, die Jalousie Süd fährt herunter und die Jalousie West fährt herunter.",
+   "reply": "Ich schalte das Licht ein, die Jalousie Süd fährt herunter und die Jalousie West fährt herunter, Sir.",
    "done": [
     "Lichtsteuerung Wohnzimmer: on",
     "Jalousie Wohnzimmer Süd: down",
@@ -2732,7 +2732,7 @@
      "FullDown"
     ]
    ],
-   "ms": 2.931271999841556,
+   "ms": 2.4623669999073172,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2743,7 +2743,7 @@
    "expect": "do:Lichtsteuerung Küche: off;Raffstore Küche: up",
    "text": "Mach das Licht in der Küche aus und die Jalousie hoch",
    "route": "local",
-   "reply": "Ich schalte das Licht in der Küche aus und der Raffstore in der Küche fährt hoch, Sir.",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht in der Küche aus und der Raffstore in der Küche fährt hoch.",
    "done": [
     "Lichtsteuerung Küche: off",
     "Raffstore Küche: up"
@@ -2758,7 +2758,7 @@
      "FullUp"
     ]
    ],
-   "ms": 2.9154119999930117,
+   "ms": 2.5873020001654368,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2769,7 +2769,7 @@
    "expect": "do:Lichtsteuerung Flur: off;Lichtsteuerung Büro: off",
    "text": "Licht im Flur und im Büro aus",
    "route": "local",
-   "reply": "Ich schalte das Licht im ganzen Haus aus, Sir.",
+   "reply": "Selbstverständlich, Sir. Ich schalte das Licht im ganzen Haus aus.",
    "done": [
     "Lichtsteuerung Flur: off",
     "Lichtsteuerung Büro: off"
@@ -2784,7 +2784,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 2.466003999870736,
+   "ms": 1.9648669999696722,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2795,7 +2795,7 @@
    "expect": "do:Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Flur: off",
    "text": "Licht in der Küche, im Esszimmer und im Flur aus",
    "route": "local",
-   "reply": "Gern, Sir. Ich schalte das Licht im ganzen Haus aus.",
+   "reply": "Ich schalte das Licht im ganzen Haus aus, Sir.",
    "done": [
     "Lichtsteuerung Küche: off",
     "Lichtsteuerung Esszimmer: off",
@@ -2815,7 +2815,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 3.1215770000017073,
+   "ms": 2.524842999946486,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2826,7 +2826,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: off",
    "text": "Mach alle Lichter aus",
    "route": "local",
-   "reply": "Gern, Sir. Ich schalte das Licht aus.",
+   "reply": "Ich schalte das Licht aus, Sir.",
    "done": [
     "Lichtsteuerung Wohnzimmer: off"
    ],
@@ -2836,7 +2836,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 0.8300649999455345,
+   "ms": 0.6332190000648552,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2847,7 +2847,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: off",
    "text": "Alles aus",
    "route": "local",
-   "reply": "Sehr wohl, Sir. Ich schalte das Licht aus.",
+   "reply": "Ich schalte das Licht aus, Sir.",
    "done": [
     "Lichtsteuerung Wohnzimmer: off"
    ],
@@ -2857,7 +2857,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 1.7916469998908724,
+   "ms": 1.598442999920735,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2868,7 +2868,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Flur: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off",
    "text": "Alle Lichter im ganzen Haus aus",
    "route": "local",
-   "reply": "Sehr wohl, Sir. Ich schalte das Licht im ganzen Haus aus.",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht im ganzen Haus aus.",
    "done": [
     "Lichtsteuerung Bad: off",
     "Lichtsteuerung Büro: off",
@@ -2923,7 +2923,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 3.8775750001605047,
+   "ms": 3.2595160000710166,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2969,7 +2969,7 @@
      "FullDown"
     ]
    ],
-   "ms": 2.3765949999869918,
+   "ms": 2.044415000000299,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2980,10 +2980,10 @@
    "expect": "ask",
    "text": "Mach unten alle Lichter aus",
    "route": "local",
-   "reply": "Welche Räume gehören zu „unten“? Das lässt sich in der Datei aliases.yaml festlegen.",
+   "reply": "„Unten“ ist in der Datei aliases.yaml noch nicht eingerichtet. Welche Räume gehören dazu?",
    "done": [],
    "sent": [],
-   "ms": 1.7753609999999753,
+   "ms": 1.7114120000769617,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -2994,7 +2994,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: off;Raumregler Wohnzimmer: temperature 20",
    "text": "Licht aus und stell die Heizung auf 20 Grad",
    "route": "local",
-   "reply": "Selbstverständlich, Sir. Ich schalte das Licht aus und Ich stelle die Heizung auf 20 Grad.",
+   "reply": "Ich schalte das Licht aus und Ich stelle die Heizung auf 20 Grad, Sir.",
    "done": [
     "Lichtsteuerung Wohnzimmer: off",
     "Raumregler Wohnzimmer: temperature 20.0"
@@ -3009,7 +3009,7 @@
      "setComfortTemperature/20.0"
     ]
    ],
-   "ms": 3.0564269998194504,
+   "ms": 2.6071439999668655,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3020,7 +3020,7 @@
    "expect": "do:Lichtsteuerung Küche: on",
    "text": "Licht in der Küche an",
    "route": "local",
-   "reply": "Ich schalte das Licht in der Küche ein, Sir.",
+   "reply": "Natürlich, Sir. Ich schalte das Licht in der Küche ein.",
    "done": [
     "Lichtsteuerung Küche: on"
    ],
@@ -3030,7 +3030,7 @@
      "plus"
     ]
    ],
-   "ms": 0.814468000044144,
+   "ms": 0.7585160001326585,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3041,7 +3041,7 @@
    "expect": "do:Lichtsteuerung Küche: dim 72",
    "text": "Noch etwas heller",
    "route": "local",
-   "reply": "Wie Sie wünschen, Sir. Ich dimme das Licht in der Küche auf 72 Prozent.",
+   "reply": "Ich dimme das Licht in der Küche auf 72 Prozent, Sir.",
    "done": [
     "Lichtsteuerung Küche: dim 72"
    ],
@@ -3051,7 +3051,7 @@
      "72"
     ]
    ],
-   "ms": 1.0357290000229114,
+   "ms": 0.812575000054494,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3072,7 +3072,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 0.6968640000195592,
+   "ms": 0.8808240002053935,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3083,7 +3083,7 @@
    "expect": "do:Rollladen Schlafzimmer: up",
    "text": "Rollladen im Schlafzimmer hoch",
    "route": "local",
-   "reply": "Der Rollladen im Schlafzimmer fährt hoch, Sir.",
+   "reply": "Natürlich, Sir. Der Rollladen im Schlafzimmer fährt hoch.",
    "done": [
     "Rollladen Schlafzimmer: up"
    ],
@@ -3093,7 +3093,7 @@
      "FullUp"
     ]
    ],
-   "ms": 1.718085999982577,
+   "ms": 0.674503000027471,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3104,7 +3104,7 @@
    "expect": "do:Rollladen Schlafzimmer: down",
    "text": "Wieder runter",
    "route": "local",
-   "reply": "Der Rollladen im Schlafzimmer fährt herunter, Sir.",
+   "reply": "Natürlich, Sir. Der Rollladen im Schlafzimmer fährt herunter.",
    "done": [
     "Rollladen Schlafzimmer: down"
    ],
@@ -3114,7 +3114,7 @@
      "FullDown"
     ]
    ],
-   "ms": 0.6984299998293864,
+   "ms": 0.6289590000960743,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3135,7 +3135,7 @@
      "setComfortTemperature/22.0"
     ]
    ],
-   "ms": 0.9233499999936612,
+   "ms": 0.8179619999282295,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3146,7 +3146,7 @@
    "expect": "do:Raumregler Bad: temperature 23",
    "text": "Noch ein Grad wärmer",
    "route": "local",
-   "reply": "Gern, Sir. Ich stelle die Heizung im Bad auf 23 Grad.",
+   "reply": "Ich stelle die Heizung im Bad auf 23 Grad, Sir.",
    "done": [
     "Raumregler Bad: temperature 23.0"
    ],
@@ -3156,7 +3156,7 @@
      "setComfortTemperature/23.0"
     ]
    ],
-   "ms": 0.7749970000077155,
+   "ms": 0.6414019999283482,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3177,7 +3177,7 @@
      "plus"
     ]
    ],
-   "ms": 0.7560510000530485,
+   "ms": 0.7372309999027493,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3188,7 +3188,7 @@
    "expect": "do:Lichtsteuerung Büro: dim 30",
    "text": "Auf 30 Prozent",
    "route": "local",
-   "reply": "Ich dimme das Licht im Büro auf 30 Prozent, Sir.",
+   "reply": "Selbstverständlich, Sir. Ich dimme das Licht im Büro auf 30 Prozent.",
    "done": [
     "Lichtsteuerung Büro: dim 30"
    ],
@@ -3198,7 +3198,7 @@
      "30"
     ]
    ],
-   "ms": 1.1611659999744006,
+   "ms": 0.6102170000303886,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3209,7 +3209,7 @@
    "expect": "do:Lichtsteuerung Büro: on",
    "text": "Mach das Licht im Büro an",
    "route": "local",
-   "reply": "Gern, Sir. Ich schalte das Licht im Büro ein.",
+   "reply": "Ich schalte das Licht im Büro ein, Sir.",
    "done": [
     "Lichtsteuerung Büro: on"
    ],
@@ -3219,7 +3219,7 @@
      "plus"
     ]
    ],
-   "ms": 0.9584770000401477,
+   "ms": 0.7199579999905836,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3230,7 +3230,7 @@
    "expect": "do:Lichtsteuerung Esszimmer: on",
    "text": "Und im Esszimmer auch",
    "route": "local",
-   "reply": "Sofort, Sir. Ich schalte das Licht im Esszimmer ein.",
+   "reply": "Ich schalte das Licht im Esszimmer ein, Sir.",
    "done": [
     "Lichtsteuerung Esszimmer: on"
    ],
@@ -3240,7 +3240,7 @@
      "plus"
     ]
    ],
-   "ms": 0.8602850000443141,
+   "ms": 0.6954580001092836,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3251,7 +3251,7 @@
    "expect": "do:Lichtsteuerung Wohnzimmer: on",
    "text": "Nicht im Wohnzimmer an",
    "route": "local",
-   "reply": "Sehr wohl, Sir. Ich schalte das Licht im Wohnzimmer ein.",
+   "reply": "Gern, Sir. Ich schalte das Licht im Wohnzimmer ein.",
    "done": [
     "Lichtsteuerung Wohnzimmer: on"
    ],
@@ -3261,7 +3261,7 @@
      "plus"
     ]
    ],
-   "ms": 1.1406680000618508,
+   "ms": 1.1537319999206375,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3272,7 +3272,7 @@
    "expect": "do:Lichtsteuerung Küche: off",
    "text": "Nicht in der Küche aus",
    "route": "local",
-   "reply": "Ich schalte das Licht in der Küche aus, Sir.",
+   "reply": "Sehr wohl, Sir. Ich schalte das Licht in der Küche aus.",
    "done": [
     "Lichtsteuerung Küche: off"
    ],
@@ -3282,7 +3282,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 0.9065430001555796,
+   "ms": 0.7493569999041938,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3293,7 +3293,7 @@
    "expect": "do:Lichtsteuerung Esszimmer: on",
    "text": "Licht im S Zimmer an",
    "route": "local",
-   "reply": "Natürlich, Sir. Ich schalte das Licht im Esszimmer ein.",
+   "reply": "Wie Sie wünschen, Sir. Ich schalte das Licht im Esszimmer ein.",
    "done": [
     "Lichtsteuerung Esszimmer: on"
    ],
@@ -3303,7 +3303,7 @@
      "plus"
     ]
    ],
-   "ms": 1.2582849999489554,
+   "ms": 1.291273999868281,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3314,7 +3314,7 @@
    "expect": "do:Lichtsteuerung Esszimmer: on",
    "text": "Licht im Ess Zimmer an",
    "route": "local",
-   "reply": "Gern, Sir. Ich schalte das Licht im Esszimmer ein.",
+   "reply": "Ich schalte das Licht im Esszimmer ein, Sir.",
    "done": [
     "Lichtsteuerung Esszimmer: on"
    ],
@@ -3324,7 +3324,7 @@
      "plus"
     ]
    ],
-   "ms": 1.3554029999340855,
+   "ms": 1.2187769998490694,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3345,7 +3345,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 1.2530500000593747,
+   "ms": 1.4063290000194684,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3366,7 +3366,7 @@
      "plus"
     ]
    ],
-   "ms": 0.7923299999674782,
+   "ms": 0.7101680000687338,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3377,7 +3377,7 @@
    "expect": "do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down",
    "text": "Rolos runter",
    "route": "local",
-   "reply": "Die Rollos im Wohnzimmer fahren herunter, Sir.",
+   "reply": "Natürlich, Sir. Die Rollos im Wohnzimmer fahren herunter.",
    "done": [
     "Jalousie Wohnzimmer Süd: down",
     "Jalousie Wohnzimmer West: down"
@@ -3392,7 +3392,7 @@
      "FullDown"
     ]
    ],
-   "ms": 1.0894340000504599,
+   "ms": 1.0503260000405135,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3403,7 +3403,7 @@
    "expect": "do:Raumregler Bad: temperature 22",
    "text": "Heizunk im Bad auf 22 Grad",
    "route": "local",
-   "reply": "Ich stelle die Heizung im Bad auf 22 Grad, Sir.",
+   "reply": "Wie Sie wünschen, Sir. Ich stelle die Heizung im Bad auf 22 Grad.",
    "done": [
     "Raumregler Bad: temperature 22.0"
    ],
@@ -3413,7 +3413,7 @@
      "setComfortTemperature/22.0"
     ]
    ],
-   "ms": 0.8960319999005151,
+   "ms": 0.7757119999496354,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3424,7 +3424,7 @@
    "expect": "do:Lichtsteuerung Küche: on",
    "text": "Licht in der Küche ahn",
    "route": "local",
-   "reply": "Selbstverständlich, Sir. Ich schalte das Licht in der Küche ein.",
+   "reply": "Ich schalte das Licht in der Küche ein, Sir.",
    "done": [
     "Lichtsteuerung Küche: on"
    ],
@@ -3434,7 +3434,7 @@
      "plus"
     ]
    ],
-   "ms": 0.8071839999956865,
+   "ms": 0.6842710001819796,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3445,7 +3445,7 @@
    "expect": "do:Lichtsteuerung Kinderzimmer: on",
    "text": "Licht im Kinder Zimmer an",
    "route": "local",
-   "reply": "Sehr wohl, Sir. Ich schalte das Licht im Kinderzimmer ein.",
+   "reply": "Ich schalte das Licht im Kinderzimmer ein, Sir.",
    "done": [
     "Lichtsteuerung Kinderzimmer: on"
    ],
@@ -3455,7 +3455,7 @@
      "plus"
     ]
    ],
-   "ms": 1.2472260000322422,
+   "ms": 1.1482600000363163,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3476,7 +3476,7 @@
      "changeTo/778"
     ]
    ],
-   "ms": 0.829176000024745,
+   "ms": 0.5810159998418385,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3487,7 +3487,7 @@
    "expect": "local",
    "text": "Mach die Musik leiser",
    "route": "local",
-   "reply": "Gern, Sir. leiser.",
+   "reply": "Selbstverständlich, Sir. leiser.",
    "done": [
     "Musik quieter"
    ],
@@ -3497,7 +3497,7 @@
      "volDown"
     ]
    ],
-   "ms": 0.3812439999819617,
+   "ms": 0.2854130000287114,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3508,7 +3508,7 @@
    "expect": "local",
    "text": "Lauter",
    "route": "local",
-   "reply": "Erledigt, Sir. lauter.",
+   "reply": "Gern, Sir. lauter.",
    "done": [
     "Musik louder"
    ],
@@ -3518,7 +3518,7 @@
      "volUp"
     ]
    ],
-   "ms": 0.21944100012660783,
+   "ms": 0.19435800004430348,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3529,7 +3529,7 @@
    "expect": "local",
    "text": "Pause",
    "route": "local",
-   "reply": "Selbstverständlich, Sir. pausiert.",
+   "reply": "Wie gewünscht, Sir, pausiert.",
    "done": [
     "Musik pause"
    ],
@@ -3539,7 +3539,7 @@
      "pause"
     ]
    ],
-   "ms": 0.18784999997478735,
+   "ms": 0.18237099993712036,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3550,7 +3550,7 @@
    "expect": "local",
    "text": "Lautstärke 30",
    "route": "local",
-   "reply": "Kommt sofort, Sir: auf 30 Prozent.",
+   "reply": "Erledigt, Sir. auf 30 Prozent.",
    "done": [
     "Musik volume"
    ],
@@ -3560,7 +3560,7 @@
      "volume/30"
     ]
    ],
-   "ms": 0.21032799986642203,
+   "ms": 0.23497699999097676,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3576,7 +3576,7 @@
     "timer Timer"
    ],
    "sent": [],
-   "ms": 1.3143049998234346,
+   "ms": 1.2134510000123555,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3592,7 +3592,7 @@
     "reminder Wäsche"
    ],
    "sent": [],
-   "ms": 1.0516849999930855,
+   "ms": 0.871820999918782,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3608,7 +3608,7 @@
     "timer Wecker"
    ],
    "sent": [],
-   "ms": 1.0497430000668828,
+   "ms": 0.8634400001028553,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3619,12 +3619,12 @@
    "expect": "say",
    "text": "Mach das Licht in fünf Minuten aus",
    "route": "local",
-   "reply": "Sofort, Sir. In 5 Minuten schalte ich das Licht aus.",
+   "reply": "Selbstverständlich, Sir. In 5 Minuten schalte ich das Licht aus.",
    "done": [
     "Vorgemerkt in 5 Minuten: Mach das licht aus"
    ],
    "sent": [],
-   "ms": 1.0029840000242984,
+   "ms": 0.7828210000297986,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3638,7 +3638,7 @@
    "reply": "Einen Raum „Keller“ kenne ich nicht. Welchen Raum meinen Sie?",
    "done": [],
    "sent": [],
-   "ms": 1.7621839999719668,
+   "ms": 1.7123259999607399,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3652,7 +3652,7 @@
    "reply": "Ein Gerät „Kaffeemaschine“ finde ich nicht. Welches Gerät meinen Sie?",
    "done": [],
    "sent": [],
-   "ms": 1.9304479999391333,
+   "ms": 1.9643319999431696,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3666,7 +3666,7 @@
    "reply": "Welches Gerät ist gemeint: Nachttisch links, Nachttisch rechts?",
    "done": [],
    "sent": [],
-   "ms": 1.1599370000112685,
+   "ms": 1.0514949999560486,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3680,7 +3680,7 @@
    "reply": "Welches Gerät ist gemeint, und in welchem Raum?",
    "done": [],
    "sent": [],
-   "ms": 0.03622300005190482,
+   "ms": 0.03309199996692769,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3694,7 +3694,7 @@
    "reply": "Einen Raum „Keller“ kenne ich nicht. Welchen Raum meinen Sie?",
    "done": [],
    "sent": [],
-   "ms": 1.263788999949611,
+   "ms": 1.3325500001428736,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3708,7 +3708,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 19.075731000157248,
+   "ms": 17.3348140001508,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3722,7 +3722,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.5492810000287136,
+   "ms": 2.100774999917121,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3736,7 +3736,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.354288000105953,
+   "ms": 1.8879290000768378,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3750,7 +3750,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.3528079998413887,
+   "ms": 1.7585939999662514,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3764,7 +3764,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.53083699999479,
+   "ms": 2.1052449999388045,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3778,7 +3778,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.3422439999194467,
+   "ms": 1.947450999978173,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3792,7 +3792,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.3552779998681217,
+   "ms": 2.1413139998003317,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3806,7 +3806,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.7155979998951807,
+   "ms": 2.4740310000197496,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3820,7 +3820,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.431895000199802,
+   "ms": 2.1541169999181875,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3834,7 +3834,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.7472509998460737,
+   "ms": 2.311756000153764,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3848,7 +3848,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 1.867477000132567,
+   "ms": 1.4529830000356014,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3862,7 +3862,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.3868630000833946,
+   "ms": 1.8989069999406638,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3876,7 +3876,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.6328169999487727,
+   "ms": 2.4227490000612306,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3890,7 +3890,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.8980199999750766,
+   "ms": 2.5736029999734455,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3904,7 +3904,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.1723120000842755,
+   "ms": 1.591292000057365,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3918,7 +3918,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 3.0322750001232635,
+   "ms": 2.5647469999512396,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3932,7 +3932,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.2510539999984758,
+   "ms": 1.9643870000436436,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3946,7 +3946,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.360257999953319,
+   "ms": 1.9982680000794062,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3960,7 +3960,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.6650330000848044,
+   "ms": 2.2844610000447574,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3974,7 +3974,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.2235219998947287,
+   "ms": 1.970548999906896,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -3988,7 +3988,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.3037870000734983,
+   "ms": 1.885526000023674,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4002,7 +4002,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.257530999941082,
+   "ms": 1.8555270000888413,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4016,7 +4016,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.308736000031786,
+   "ms": 1.9632620001175383,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4030,7 +4030,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.0989570000438107,
+   "ms": 1.7716400000153953,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4044,7 +4044,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.5582069999927626,
+   "ms": 2.219225999851915,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4058,7 +4058,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.7679770000759163,
+   "ms": 2.4642660000608885,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4072,7 +4072,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.0028230001116754,
+   "ms": 2.763737999885052,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4086,7 +4086,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.398741999968479,
+   "ms": 2.1204690001468407,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4100,7 +4100,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.5616009997975198,
+   "ms": 2.370667999912257,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4114,7 +4114,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 4.455589999906806,
+   "ms": 2.0634569998492225,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4128,7 +4128,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 8.48850800002765,
+   "ms": 5.334669999911057,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4142,7 +4142,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.4326710001787433,
+   "ms": 1.912806999825989,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4156,7 +4156,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.6891210000030696,
+   "ms": 2.3255230000813754,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4170,7 +4170,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 3.4102209999673505,
+   "ms": 2.962373999935153,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4184,7 +4184,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.9005029998643295,
+   "ms": 2.5070940000659903,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4198,7 +4198,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.461207999886028,
+   "ms": 2.0615870000710856,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4212,7 +4212,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.003435000005993,
+   "ms": 1.5882059999512421,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4226,7 +4226,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.114161999998032,
+   "ms": 1.7602989998977137,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4240,7 +4240,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 1.954943999862735,
+   "ms": 1.5155749999848922,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4254,7 +4254,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.3285079998913716,
+   "ms": 1.9668580000598013,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4268,7 +4268,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.4111220000122557,
+   "ms": 2.0740449999721022,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4282,7 +4282,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.262014000052659,
+   "ms": 1.8379230000391544,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4296,7 +4296,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.2012529998391983,
+   "ms": 1.8882350000239967,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4310,7 +4310,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 1.9827250000616914,
+   "ms": 1.7361139998683939,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4324,7 +4324,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.553559000034511,
+   "ms": 2.129069000147865,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4338,7 +4338,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 3.9247019999493205,
+   "ms": 3.707306000023891,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4352,7 +4352,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.4682270000084827,
+   "ms": 4.094891000022471,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4366,7 +4366,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 2.736897999966459,
+   "ms": 2.252989999988131,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4380,7 +4380,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 1.8973609999193286,
+   "ms": 1.5516840001055243,
    "ok": true,
    "wrong_switch": false,
    "why": "",
@@ -4394,7 +4394,7 @@
    "reply": "Das beantworte ich gern.",
    "done": [],
    "sent": [],
-   "ms": 1.9573509998735972,
+   "ms": 1.6145879999385215,
    "ok": true,
    "wrong_switch": false,
    "why": "",

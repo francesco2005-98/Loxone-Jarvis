@@ -1139,8 +1139,7 @@ class Coordinator:
             command = quick.parse(norm) if command_text == text and norm else None
             if command is None:
                 command = quick.parse(command_text)
-        if command is None or (command.room and not selected and not repeat and
-                               not self.house.catalog.has_room(command.room)):
+        if command is None or (command.room and not selected and not repeat and not self._known_room(command.room)):
             command_text = correct(command_text, self.house)
             if not repeat and selected is None:
                 command = quick.parse(command_text)
@@ -1179,6 +1178,11 @@ class Coordinator:
             session.pending = turn.pending
             _remember(session, text, reply)
             return reply, turn.done
+        if command is not None and command.room and selected is None:
+            # "Arbeitszimmer" from aliases.yaml is the Loxone room "Büro".
+            canonical = self.room_names().get(normalize.basic(command.room))
+            if canonical and canonical != command.room:
+                command = replace(command, room=canonical)
         # A "room" the house does not have ("am Fernseher", "im Keller") is left to the slot stage.
         unknown_room = bool(command and command.room and selected is None and not repeat and not self._known_room(command.room))
         instant = await self._quick(turn, command=command, selected=selected) if command and not unknown_room else None
@@ -1812,11 +1816,13 @@ class Coordinator:
         if command.kind in ("temp", "status"):
             read = quick.temperature_reply if command.kind == "temp" else quick.status_reply
             reply = read(self.house, turn.area, command, turn.lang, anrede, book)
-            if not reply and self.house.secrets.has("gemini.api_key"):
-                turn.miss = "Zustandsfrage ohne passenden Messwert"
-                return None  # Nothing to read here: Gemini can say so in context, or look up the weather.
+            if not reply and command.kind == "temp" and command.device == "outside" and self.house.secrets.has("gemini.api_key"):
+                turn.miss = "keine Außentemperatur im Haus, Gemini kennt das Wetter"
+                return None
             if not reply:
-                return "Dafür liegt mir kein Messwert vor." if turn.lang == "de" else "I have no reading for that."
+                # A question about the house stays in the house, even when the reading is missing.
+                return ("Dafür liegt mir gerade kein Messwert vor. Ist das Gerät auf der Loxone-Seite freigegeben?"
+                        if turn.lang == "de" else "I have no reading for that.")
             return self.house.miniserver.qualify_reading(reply, turn.lang)
         if command.kind in ("timer", "reminder", "timer_left", "timer_cancel", "timer_extend"):
             return self._quick_timer(turn, command, anrede)
@@ -1909,7 +1915,12 @@ class Coordinator:
             shade = command.kind == "shade"
             current = [quick.shade_position(self.house, e) if shade else quick.brightness(self.house, e) for e in entries]
             if any(level is None for level in current):
-                return None
+                if shade or (command.value or 0) < 0:
+                    # The level is unknown, so "etwas dunkler" has nothing to start from: ask for a value.
+                    what = "die Beschattung" if shade else "das Licht"
+                    return (f"Ich kenne den aktuellen Stand nicht. Auf wie viel Prozent soll ich {what} stellen?"
+                            if turn.lang == "de" else "I don't know the current level. To what percentage?")
+                current = [0 for _ in current]  # brighter from an unknown level: the light comes on
             if not shade and (command.value or 0) > 0 and not any(current):
                 # "Mehr Licht" while it is dark: there is nothing to brighten yet, so the light comes on.
                 command = replace(command, kind="light", action="on", value=None)
@@ -1927,6 +1938,7 @@ class Coordinator:
         )
 
         outcomes = []
+        errors: list[str] = []
         for index, entry in enumerate(entries):
             try:
                 one = value
@@ -1934,10 +1946,15 @@ class Coordinator:
                     one = str(levels[index])
                 result = await self.house.brain.runner.execute(entry, command.action, one, value2, turn)
                 outcomes.append(bool(result.get("ok")))
-            except Exception:  # noqa: BLE001
+                if result.get("error"):
+                    errors.append(str(result["error"]))
+            except Exception as exc:  # noqa: BLE001
                 log.exception("quick command failed")
                 outcomes.append(False)
+                errors.append(str(exc))
         ok = all(outcomes)
+        if not ok and errors and not any(outcomes):
+            return _explain(errors[0], turn.lang)
         if not ok and len(entries) > 1:
             return _group_result(entries, outcomes, turn.lang)
         if quiet and ok:
@@ -1961,7 +1978,9 @@ class Coordinator:
                         zone = candidate
                         break
         if zone is None:
-            return None
+            # Recognised as music, but this area plays nowhere: say so instead of asking Gemini.
+            return ("Diesem Bereich ist keine Audio-Zone zugeordnet. Das lässt sich auf der Mikrofonseite einstellen."
+                    if turn.lang == "de" else "No audio zone is assigned to this area. You can set one on the microphone page.")
         book = house.phrases
         try:
             if command.action == "search":
@@ -1976,7 +1995,7 @@ class Coordinator:
             if command.action == "volume":
                 cmd = f"volume/{max(0, min(100, int(command.value or 0)))}"
             if cmd is None:
-                return None
+                return book.pick("failed", turn.lang, anrede=anrede)
             repeats = int(command.value or 1) if command.action in ("louder", "quieter") else 1
             for _ in range(max(1, min(4, repeats))):
                 reply = await house.miniserver.command(zone.uuid, cmd)
@@ -2260,6 +2279,24 @@ def _offer_answer(text: str) -> confirm.Answer:
     if words and words[0] in ("nö", "nee", "lass", "lieber") and len(words) <= 4:
         return confirm.Answer.NO
     return confirm.Answer.UNCLEAR
+
+
+def _explain(error: str, lang: str = "de") -> str:
+    """Why the Miniserver did not do it, in a sentence. Never sent on to Gemini."""
+    text = (error or "").casefold()
+    if "nicht verbunden" in text or "verbindung" in text or "not connected" in text:
+        return ("Der Miniserver ist gerade nicht erreichbar. Ich habe nichts geschaltet." if lang == "de"
+                else "The Miniserver cannot be reached right now. Nothing was switched.")
+    if "unbestätigt" in text or "keine antwort" in text or "timeout" in text:
+        return ("Der Miniserver hat den Befehl nicht bestätigt. Ich sende ihn nicht noch einmal, damit nichts doppelt schaltet."
+                if lang == "de" else "The Miniserver did not confirm the order. I won't send it again, so nothing switches twice.")
+    if "code" in text:
+        return ("Der Miniserver hat den Befehl abgelehnt. Bitte prüfen Sie die Rechte des Benutzers jarvis in Loxone Config."
+                if lang == "de" else "The Miniserver refused the order. Please check the rights of the user jarvis.")
+    if "freigabe" in text or "freigegeben" in text:
+        return ("Dieses Gerät ist für Jarvis nicht mehr freigegeben." if lang == "de"
+                else "This device is no longer enabled for Jarvis.")
+    return "Verzeihung, das hat gerade nicht geklappt." if lang == "de" else "I'm sorry, that didn't work."
 
 
 def _group_result(entries, outcomes, lang):

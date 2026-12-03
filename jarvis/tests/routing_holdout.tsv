@@ -1,0 +1,72 @@
+# Unabhängiger Prüfsatz: neue Formulierungen, geschrieben NACH dem Umbau und vor dem ersten Lauf.
+# Er zeigt, ob die Erkennung verallgemeinert oder nur den Hauptsatz auswendig kann. Format wie routing_cases.tsv.
+#
+schalten	do:Lichtsteuerung Küche: on	Bitte in der Küche Licht machen
+schalten	do:Lichtsteuerung Bad: off	Im Bad das Licht ausmachen
+schalten	do:Lichtsteuerung Schlafzimmer: on	Jarvis mach mal im Schlafzimmer Licht
+schalten	do:Lichtsteuerung Esszimmer: off	Esszimmerlicht ausschalten bitte
+schalten	do:Lichtsteuerung Flur: on	Flurlicht an
+schalten	do:Lichtsteuerung Büro: off	Licht im Arbeitszimmer aus
+schalten	do:Lichtsteuerung Wohnzimmer: off	Licht in der Stube aus
+schalten	do:Lichtsteuerung Kinderzimmer: on	Mach im Kinderzimmer die Lampe an
+geraet	do:Stehlampe: on	Die Stehlampe bitte einschalten
+geraet	do:Schreibtischlampe: on	Mach mir die Schreibtischlampe an
+geraet	do:Gartenstrahler: off	Gartenstrahler wieder aus
+geraet	do:Spiegel: off	Spiegel im Bad aus
+dimmen	ask	Küche auf 25 Prozent
+dimmen	do:Lichtsteuerung Schlafzimmer: dim 10	Licht im Schlafzimmer auf zehn Prozent dimmen
+dimmen	do:Lichtsteuerung Esszimmer: dim 28	Im Esszimmer ist es zu hell
+schatten	do:Rollladen Kinderzimmer: up	Rollo im Kinderzimmer bitte hoch
+schatten	do:Raffstore Büro: down	Im Arbeitszimmer den Raffstore runterlassen
+schatten	do:Raffstore Küche: position 70	Raffstore Küche auf 70 Prozent
+schatten	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up	Jalousien im Wohnzimmer hochfahren
+heizung	do:Raumregler Schlafzimmer: temperature 19	Schlafzimmer auf neunzehn Grad
+heizung	do:Raumregler Bad: temperature 25	Im Bad zwei Grad wärmer bitte
+heizung	do:Raumregler Kinderzimmer: mode 0	Heizung im Kinderzimmer auf Automatik
+sicher	ask	Garagentor zu
+sicher	ask	Mach das Hoftor zu
+sonstiges	do:Dachfenster Bad: open	Öffne das Dachfenster
+status	say:Bad	Brennt im Bad Licht
+status	say:18,6	Wie warm ist es im Schlafzimmer gerade
+status	say:Garagentor	Ist das Garagentor geschlossen
+status	say:offen	Sind alle Fenster zu
+status	say:Kinderzimmer	Sind die Rollläden im Kinderzimmer oben
+status	say:Dachfenster	Ist das Dachfenster zu
+status	say:20,2	Welche Temperatur hat es im Kinderzimmer
+mehrfach	do:Lichtsteuerung Bad: off;Lichtsteuerung Flur: off	Licht im Bad und im Flur ausschalten
+mehrfach	do:Lichtsteuerung Schlafzimmer: off;Rollladen Schlafzimmer: down	Im Schlafzimmer das Licht aus und den Rollladen runter
+kontext	do:Lichtsteuerung Bad: on	Licht im Bad an
+kontext	do:Lichtsteuerung Bad: dim 88	+ Etwas dunkler bitte
+unklar	ask	Mach das Licht im Dachboden an
+unklar	ask	Schalte den Ventilator ein
+unklar	ask	Mach die Nachttischlampe an
+offen	gemini	Wie viel Licht verbraucht eine LED-Lampe
+offen	gemini	Warum ist mein Badezimmer immer so feucht
+offen	gemini	Was ist besser, Rollladen oder Jalousie
+offen	gemini	Wie heizt man richtig im Winter
+offen	gemini	Ist es normal, dass die Heizung gluckert
+offen	gemini	Wer hat das Fenster erfunden
+offen	gemini	Wie wird das Wetter am Wochenende
+offen	gemini	Was ist die beste Temperatur zum Schlafen
+offen	gemini	Wie lange hält eine Glühbirne
+offen	gemini	Erzähl mir etwas über Loxone
+offen	gemini	Was bedeutet Smart Home
+offen	gemini	Wie viele Einwohner hat München
+offen	gemini	Kannst du mir ein Rezept für Lasagne geben
+offen	gemini	Wie spät ist es in Tokio
+offen	gemini	Was ist ein Thermostat
+offen	gemini	Warum geht die Sonne im Westen unter
+offen	gemini	Wann ist das nächste Bundesligaspiel
+offen	gemini	Wie funktioniert ein Raffstore
+offen	gemini	Was ist die Hauptstadt von Spanien
+offen	gemini	Wie kalt war es letzte Nacht in Hamburg
+offen	gemini	Schreib eine kurze Geschichte über eine Lampe
+offen	gemini	Was ist der Sinn des Lebens
+offen	gemini	Wie viel kostet eine neue Heizung
+offen	gemini	Ist das Licht von LEDs schädlich für die Augen
+offen	gemini	Welche Fenster lassen am meisten Wärme durch
+offen	gemini	Mach dir einen schönen Abend
+offen	gemini	Wie viele Grad hat der Mars
+offen	gemini	Was kann man gegen Schimmel im Bad tun
+offen	gemini	Wie schalte ich mein Handy aus
+offen	gemini	Gibt es heute Gewitter

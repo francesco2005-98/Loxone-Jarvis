@@ -33,8 +33,11 @@ OPEN = {
     "englischen", "übersetze", "übersetzen", "erkläre", "erklär", "erzähl", "erzähle", "witz", "gedicht", "lied", "singt",
     "mond", "sonne", "nordpol", "auto", "ampel", "stromausfall", "pflanze", "zimmerpflanze", "italien", "york",
     "spielt", "fußball", "kochen", "rezept", "vorschlag", "sorgen", "gang", "jahr", "welt", "geschichte",
+    "meisten", "durch", "normal", "schädlich", "augen", "lebens", "sinn", "normalerweise", "schimmel", "feucht",
 }
 _QUESTION_START = re.compile(r"^(?:was|wer|wann|wo|wofür|wozu|welcher tag|hast du|bist du|kannst du mir|kann man|wie geht|wie oft|wie lange|wie viel kostet)\b")
+# "Wie ..." is a question about the house only in a few fixed forms (see STATUS_START); otherwise it is for Gemini.
+_HOW = re.compile(r"^wie\b")
 STATUS_START = re.compile(
     r"^(?:ist|sind|brennt|brennen|leuchtet|leuchten|läuft|laufen|hab ich|habe ich|haben wir|hast du|steht|stehen|"
     r"wie warm|wie kalt|wie hell|wie dunkel|welche temperatur|wie ist die temperatur|wie viel grad|wieviel grad|"
@@ -58,7 +61,8 @@ FILLER = {"das", "die", "der", "den", "dem", "des", "ein", "eine", "einen", "ein
           "ist", "sind", "hab", "habe", "haben", "steht", "stehen", "läuft", "brennt", "irgendwo", "wie", "welche", "welches",
           "hat", "genug", "angelassen", "gerade", "heller", "dunkler", "wärmer", "kälter", "kühler", "mehr", "weniger", "halb",
           "maximum", "voll", "stimmung", "szene", "lichtstimmung", "modus", "oben", "unten", "offen", "geschlossen",
-          "welcher", "welchem", "welchen", "viel", "wieviel", "weit", "steht", "läuft", "laufen", "leuchtet"}
+          "welcher", "welchem", "welchen", "viel", "wieviel", "weit", "steht", "läuft", "laufen", "leuchtet",
+          "wieder", "nochmal", "gleich", "sofort", "schnell", "dann", "eben", "nun"}
 FLOOR_WORDS = {"unten", "oben", "erdgeschoss", "obergeschoss", "dachgeschoss", "untergeschoss", "eg", "og", "dg", "ug"}
 MODES = {"automatik": 0, "auto": 0, "heizen": 1, "kühlen": 2, "manuell": 3}
 
@@ -92,19 +96,21 @@ def _types(words: list[str], house: "House") -> set[str]:
     return found
 
 
-def _rooms(text: str, room_names: dict[str, str], area: "Area") -> tuple[list[str], list[str]]:
-    """(rooms named, unknown places named with a preposition, like "im Keller")."""
+def _rooms(text: str, room_names: dict[str, str], area: "Area") -> tuple[list[str], list[str], set[str]]:
+    """(rooms named, unknown places named with a preposition like "im Keller", the words that named a room)."""
     found: list[str] = []
+    spoken_words: set[str] = set()
     for spoken in sorted(room_names, key=len, reverse=True):
         if re.search(rf"\b{re.escape(spoken)}\b", text):
             room = room_names[spoken]
             if room not in found:
                 found.append(room)
+            spoken_words |= set(spoken.split())
             text = re.sub(rf"\b{re.escape(spoken)}\b", " ", text)
     if re.search(r"\bhier\b", text) and not found:
         found.extend(area.rooms[:1])
     unknown = [m for m in re.findall(r"\b(?:im|in der|in dem|auf der|auf dem)\s+([a-zäöüß]{3,})", text)]
-    return found, unknown
+    return found, unknown, spoken_words
 
 
 def _value(text: str):
@@ -157,11 +163,13 @@ def understand(text: str, house: "House", area: "Area", room_names: dict[str, st
         return None
     if re.search(r"\b(?:und|oder|aber|sondern|dann)\b", text):
         return None  # several orders are split by the caller; what is left is for Gemini
-    rooms, unknown_places = _rooms(text, room_names, area)
+    rooms, unknown_places, room_words = _rooms(text, room_names, area)
     groups = _types(words, house)
-    content = _content(words, rooms)
+    content = [w for w in _content(words, rooms) if w not in room_words]
     if STATUS_START.match(text):
         return _status(text, words, house, area, rooms, groups, content)
+    if _HOW.match(text):
+        return None
     return _order(text, words, house, area, rooms, unknown_places, groups, content)
 
 
@@ -220,7 +228,7 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
     if floor and not rooms:
         configured = house.aliases.floor(floor)
         if not configured:
-            return Understood(question=f"Welche Räume gehören zu „{floor}“? Das lässt sich in der Datei aliases.yaml festlegen.",
+            return Understood(question=f"„{floor.capitalize()}“ ist in der Datei aliases.yaml noch nicht eingerichtet. Welche Räume gehören dazu?",
                               reason=f"Stockwerk „{floor}“ ist nicht eingerichtet")
         rooms = [r for r in configured]
     if "lamellen" in words and action == "value":
@@ -241,6 +249,24 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
                           reason=f"unbekannter Raum „{place}“")
     if found:
         return _for_devices(found, action, detail, unit, rooms)
+    # Only a bare type word is no name. "Wandstrahler" names something ("Wand"), even though it ends in "Strahler".
+    plain_types = {w for group in TYPE_WORDS for w in TYPE_WORDS[group] | house.aliases.type_words(group)}
+    leftover = [w for w in content if w not in plain_types]
+    fits = any(_command_for(g, action, detail, unit, None) is not None for g in groups)
+    if leftover and groups and fits:
+        # A name was said that fits no device ("Gartenstrahler" spelt differently, "Nachttischlampe"). Falling back
+        # to "the light of this room" would switch something nobody named.
+        name = " ".join(leftover)
+        return Understood(question=f"Ein Gerät „{name.capitalize()}“ finde ich nicht. Welches Gerät meinen Sie?",
+                          reason=f"kein Gerät für „{name}“")
+    if not groups and action == "value" and unit != "grad" and rooms:
+        # "Küche auf 25 Prozent": the light or the blinds? Only one of them in that room settles it.
+        present = {e.group for e in house.catalog.entries(only_allowed=True) if e.room in rooms} & {"light", "shading"}
+        if len(present) == 1:
+            groups = present
+        elif present:
+            return Understood(question=f"Meinen Sie das Licht oder die Beschattung {_where(rooms[0])}?",
+                              reason="Licht oder Beschattung offen")
     if not groups:
         if content and action in {"on", "off"} and any(w in VERBS for w in words) and len(content) == 1:
             name = content[0].capitalize()
@@ -251,6 +277,12 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
         groups = {"light"}  # "Alles aus": every light of this area
     group = "light" if "light" in groups else "climate" if "climate" in groups and unit == "grad" else sorted(groups)[0]
     return _for_group(house, area, group, action, detail, unit, rooms, words)
+
+
+def _where(room: str) -> str:
+    from .saying import room_phrase
+
+    return room_phrase(room)
 
 
 def _command_for(group: str, action: str, detail, unit, room: str | None, scope: str | None = None) -> quick.QuickCommand | None:
@@ -383,7 +415,7 @@ def _status(text, words, house, area, rooms, groups, content) -> Understood | No
     if "climate" in groups:
         topic = "target" if re.search(r"\bgrad\b", text) else "climate"
         return Understood(command=quick.QuickCommand("read", room, prep, "status", device=topic), reason="Heizung", confidence=0.85)
-    if "window" in groups or re.search(r"\bfenster\b", text):
+    if ("window" in groups or re.search(r"\bfenster\b", text)) and word_set & {"offen", "auf", "zu", "geschlossen", "gekippt"}:
         scope = None if room else "house"
         return Understood(command=quick.QuickCommand("read", room, prep, "status", device="window", scope=scope),
                           reason="Fenster", confidence=0.85)

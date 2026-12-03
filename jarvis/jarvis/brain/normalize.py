@@ -59,7 +59,13 @@ def basic(text: str) -> str:
     text = re.sub(r"\s+", " ", text).strip()
     text = re.sub(rf"^{WAKE}\b\s*", "", text)
     text = re.sub(rf"\s*\b{WAKE}$", "", text)
-    wish = _WISH.match(re.sub(rf"\b(?:{_FILLERS})\b ?", "", text))
+    plain = re.sub(r"\s+", " ", re.sub(rf"\b(?:{_FILLERS})\b ?", "", text)).strip()
+    # "in der Küche Licht machen", "mach im Schlafzimmer Licht": light is wished for, that is "an".
+    made = re.fullmatch(r"(?:(?:mach|mache)(?: mir| uns)? )?(?P<before>(?:(?:im|in der|in dem|auf der|auf dem) [a-zäöüß]+ )?)licht"
+                        r"(?P<after>(?: (?:im|in der|in dem|auf der|auf dem) [a-zäöüß]+)?)(?: machen)?", plain)
+    if made and (plain.startswith("mach") or plain.endswith("machen")):
+        text = f"licht {made['before']}{made['after']} an".replace("  ", " ")
+    wish = _WISH.match(plain)
     if wish and not _ACTION_WORD.search(wish["rest"]):
         # "Ich hätte gern Licht im Esszimmer", "Mach mal Licht in der Küche": a wish for light is "an".
         text = f"licht{wish['rest']} an"
