@@ -44,14 +44,21 @@ def encode(pcm: Pcm) -> bytes:
 
 
 def resample(pcm: Pcm, rate: int) -> Pcm:
+    """Band-limited resampling through the spectrum.
+
+    Linear interpolation from Piper's 22.05 kHz to 24 kHz dulls the sibilants and leaves faint mirror tones
+    above 11 kHz. A short silent margin keeps the start and the end from bleeding into each other.
+    """
     if pcm.rate == rate or pcm.samples.size == 0:
         return Pcm(pcm.samples, rate) if pcm.samples.size == 0 else pcm
-    duration = pcm.samples.size / pcm.rate
-    target = int(round(duration * rate))
-    src_t = np.arange(pcm.samples.size) / pcm.rate
-    dst_t = np.arange(target) / rate
-    out = np.interp(dst_t, src_t, pcm.samples.astype(np.float32))
-    return Pcm(np.clip(out, -32768, 32767).astype("<i2"), rate)
+    margin = int(pcm.rate * 0.02)
+    padded = np.concatenate([np.zeros(margin), pcm.samples.astype(np.float64), np.zeros(margin)])
+    size = int(round(padded.size * rate / pcm.rate))
+    out = np.fft.irfft(np.fft.rfft(padded), n=size) * (size / padded.size)
+    trim = int(round(margin * rate / pcm.rate))
+    target = int(round(pcm.samples.size * rate / pcm.rate))
+    out = out[trim:trim + target]
+    return Pcm(np.clip(np.round(out), -32768, 32767).astype("<i2"), rate)
 
 
 def with_silence(pcm: Pcm, lead_ms: int, tail_ms: int = 250) -> Pcm:
