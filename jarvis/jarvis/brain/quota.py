@@ -35,11 +35,21 @@ class Block:
                 "until_text": datetime.fromtimestamp(self.until, tz).strftime("%H:%M")}
 
 
+# Google's daily counter may lag behind the clock. A daily refusal shortly after the reset blocks only this long.
+EARLY_DAY = 3600.0
+EARLY_BLOCK = 300.0
+
+
 def next_daily_reset(now: float | None = None) -> float:
     """The moment the daily budget is renewed: the next midnight in California."""
     moment = datetime.fromtimestamp(time.time() if now is None else now, PACIFIC)
     midnight = (moment + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-    return midnight.timestamp() + 60
+    return midnight.timestamp()
+
+
+def since_daily_reset(now: float | None = None) -> float:
+    moment = datetime.fromtimestamp(time.time() if now is None else now, PACIFIC)
+    return (moment - moment.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()
 
 
 def _walk(node: Any):
@@ -101,7 +111,11 @@ class Quota:
 
     def rate_limited(self, model: str, details: Any, message: str = "") -> Block:
         kind, retry, words = rate_limit(details, message)
-        until = next_daily_reset() if kind == "day" else time.time() + max(5.0, retry or MINUTE_BLOCK)
+        if kind == "day":
+            # Right after the reset the refusal may still be yesterday's: a short pause, not a whole day.
+            until = time.time() + EARLY_BLOCK if since_daily_reset() < EARLY_DAY else next_daily_reset()
+        else:
+            until = time.time() + max(5.0, retry or MINUTE_BLOCK)
         return self._set(model, Block(until, kind, words))
 
     def overloaded(self, model: str) -> Block:

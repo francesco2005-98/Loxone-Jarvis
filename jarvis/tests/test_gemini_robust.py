@@ -148,7 +148,10 @@ def test_an_overloaded_model_hands_the_question_to_the_fallback(brain):
     assert client.calls[1][1].thinking_config.thinking_budget == 0
 
 
-def test_an_exhausted_daily_budget_is_remembered_until_the_reset(brain):
+def test_an_exhausted_daily_budget_is_remembered_until_the_reset(brain, monkeypatch):
+    from jarvis.brain import quota as quota_module
+
+    monkeypatch.setattr(quota_module, "since_daily_reset", lambda now=None: 12 * 3600.0)
     house, area = brain
     client = Scripted({"gemini-3.8-flash": [errors.ClientError(429, DAY_LIMIT)],
                        "gemini-flash-lite-latest": [text("Erste Antwort."), text("Zweite Antwort.")]})
@@ -159,7 +162,10 @@ def test_an_exhausted_daily_budget_is_remembered_until_the_reset(brain):
     assert [model for model, _ in client.calls] == ["gemini-3.8-flash", "gemini-flash-lite-latest", "gemini-flash-lite-latest"]
 
 
-def test_no_budget_left_anywhere_is_said_with_the_time_it_returns(brain):
+def test_no_budget_left_anywhere_is_said_with_the_time_it_returns(brain, monkeypatch):
+    from jarvis.brain import quota as quota_module
+
+    monkeypatch.setattr(quota_module, "since_daily_reset", lambda now=None: 12 * 3600.0)
     house, area = brain
     client = Scripted({"gemini-3.8-flash": [errors.ClientError(429, DAY_LIMIT)],
                        "gemini-flash-lite-latest": [errors.ClientError(429, DAY_LIMIT)]})
@@ -279,3 +285,12 @@ def test_the_connection_is_warmed_on_wake_but_not_around_the_clock(house):
         assert len(reads) == 1, "no warm-up without a recent conversation"
 
     asyncio.run(scenario())
+
+
+def test_a_daily_refusal_right_after_the_reset_blocks_only_briefly(monkeypatch):
+    from jarvis.brain import quota as quota_module
+    from jarvis.brain.quota import Quota
+
+    monkeypatch.setattr(quota_module, "since_daily_reset", lambda now=None: 120.0)
+    block = Quota().rate_limited("gemini-3.8-flash", DAY_LIMIT)
+    assert block.reason == "day" and block.until - time.time() <= 301

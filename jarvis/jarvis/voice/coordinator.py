@@ -2127,11 +2127,12 @@ class Coordinator:
         detail = str(error)
         block = getattr(error, "block", None)
         if block is not None and block.reason == "day":
-            until = datetime.fromtimestamp(block.until, self.house.settings.tz).strftime("%H:%M")
+            moment = datetime.fromtimestamp(block.until, self.house.settings.tz)
+            until = f"{moment.hour} Uhr" if moment.minute == 0 else f"{moment.hour}:{moment.minute:02d} Uhr"
             return (f"Verzeihung{tail}, das Tageskontingent bei Gemini ist aufgebraucht. Fragen beantworte ich wieder ab "
-                    f"{until} Uhr, das Haus steuere ich weiterhin." if de else
-                    f"My apologies{tail}, today's Gemini quota is used up. I can answer questions again from {until}; "
-                    "the house still works.")
+                    f"{until}, das Haus steuere ich weiterhin." if de else
+                    f"My apologies{tail}, today's Gemini quota is used up. I can answer questions again from "
+                    f"{moment:%H:%M}; the house still works.")
         if error.status == 429:
             return (f"Verzeihung{tail}, Gemini bremst gerade, zu viele Fragen in kurzer Zeit. In einer Minute geht es wieder."
                     if de else f"My apologies{tail}, Gemini is throttling me just now. Give it a minute.")
