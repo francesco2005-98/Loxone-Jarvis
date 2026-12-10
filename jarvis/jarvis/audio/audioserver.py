@@ -21,7 +21,7 @@ import uuid
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from typing import Callable
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import aiohttp
 from cryptography.hazmat.primitives import padding as sympad
@@ -94,6 +94,7 @@ class AudioserverClient:
         self._event_active: dict[int, bool] = {}
         self._music: dict[int, bool] = {}
         self._uploaded: set[str] = set()
+        self._uploading: dict[str, asyncio.Task] = {}
         self._http: aiohttp.ClientSession | None = None
         self._http_used = 0.0
         self._player_names: dict[int, str] = {}
@@ -293,9 +294,8 @@ class AudioserverClient:
                 if not self._event_active.get(player):
                     self._event_active[player] = True
                     self._notify(player, True)
-                name = path.rsplit("/", 1)[-1]
-                announcement = self._announcements.get(name)
-                if announcement and player in announcement.players:
+                announcement = self._announcement_for(path, player)
+                if announcement is not None:
                     announcement.started.add(player)
                     announcement.began.set()
             elif not eventype and self._event_active.get(player):
@@ -306,6 +306,22 @@ class AudioserverClient:
                         announcement.mark_end(player)
                         if announcement.finished.is_set():
                             self._announcements.pop(announcement.filename, None)
+
+    def _announcement_for(self, path: str, player: int) -> Announcement | None:
+        """The running announcement this start event belongs to.
+
+        The path normally ends in the uploaded file name. Some firmware sends it encoded or without the
+        extension; then the one announcement waiting in this zone is meant.
+        """
+        name = unquote(path.rsplit("/", 1)[-1])
+        found = self._announcements.get(name)
+        if found is None:
+            stem = name.rsplit(".", 1)[0]
+            found = next((a for key, a in self._announcements.items() if stem and key.startswith(stem)), None)
+        if found is None:
+            waiting = [a for a in self._announcements.values() if player in a.players and not a.began.is_set()]
+            found = waiting[0] if len(waiting) == 1 and "jarvis-" not in name else None
+        return found if found is not None and player in found.players else None
 
     def _notify(self, player: int, active: bool) -> None:
         for listener in list(self._listeners):
@@ -354,7 +370,7 @@ class AudioserverClient:
         ("Sehr wohl, Sir.") plays without another upload.
         """
         await self.ensure_ready()
-        filename = f"jarvis-{hashlib.sha256(wav).hexdigest()[:20]}.wav"
+        filename = file_name(wav)
         if filename in self._announcements:
             # The same words are still playing elsewhere; their end must not end this one.
             filename = f"jarvis-{uuid.uuid4().hex[:20]}.wav"
@@ -377,6 +393,13 @@ class AudioserverClient:
             await self._play(filename, targets)
         return announcement
 
+    async def preload(self, wav: bytes) -> None:
+        """Upload a piece before it is played, so playing it later starts without the upload."""
+        await self.ensure_ready(timeout=2.0)
+        filename = file_name(wav)
+        if filename not in self._uploaded:
+            await self._upload(filename, wav)
+
     async def _open_http(self) -> aiohttp.ClientSession:
         stale = self._http_used > 0 and time.monotonic() - self._http_used > HTTP_IDLE_S
         if self._http is None or self._http.closed or stale:
@@ -398,6 +421,17 @@ class AudioserverClient:
             await old.close()
 
     async def _upload(self, filename: str, wav: bytes) -> None:
+        """One upload per file at a time: a piece prepared ahead and then played waits for the same upload."""
+        running = self._uploading.get(filename)
+        if running is None:
+            running = self._uploading[filename] = asyncio.ensure_future(self._put(filename, wav))
+            running.add_done_callback(lambda _, name=filename: self._uploading.pop(name, None))
+        await asyncio.shield(running)
+        if len(self._uploaded) >= UPLOADED_LIMIT:
+            self._uploaded.clear()
+        self._uploaded.add(filename)
+
+    async def _put(self, filename: str, wav: bytes) -> None:
         url = f"http://{self.host()}:{PORT}/audio/cfg/upload/audioupload/add/{filename}"
         headers = {"Content-Type": "audio/wav", "Accept-Encoding": "identity"}
         for attempt in (1, 2):
@@ -414,9 +448,6 @@ class AudioserverClient:
                 await self._drop_http()
                 if attempt == 2:
                     raise
-        if len(self._uploaded) >= UPLOADED_LIMIT:
-            self._uploaded.clear()
-        self._uploaded.add(filename)
 
     async def _play(self, filename: str, targets: list[tuple[int, int]]) -> None:
         async def one(player: int, volume: int) -> None:
@@ -479,6 +510,11 @@ class AudioserverClient:
 
     def public(self) -> dict:
         return {"name": self.name, "host": self.address, "status": self.status, "error": self.error}
+
+
+def file_name(wav: bytes) -> str:
+    """Named after its content: the same words need no second upload."""
+    return f"jarvis-{hashlib.sha256(wav).hexdigest()[:20]}.wav"
 
 
 def _norm_name(value: str) -> str:
@@ -818,6 +854,18 @@ class Audioservers:
         combined.upload_ms = max(part.upload_ms for part in parts)
         asyncio.create_task(_join(parts, combined))
         return combined
+
+    async def preload(self, targets: list[tuple], wav: bytes) -> None:
+        """Upload a piece to every Audioserver that will play it. Failures only cost the head start."""
+        clients: dict[str, AudioserverClient] = {}
+        for item in targets:
+            client = self.client_for_host(item[2] if len(item) > 2 else None, int(item[0]))
+            if client is not None and client.connected:
+                clients[client.address] = client
+        results = await asyncio.gather(*(client.preload(wav) for client in clients.values()), return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                log.debug("upload ahead failed: %s", result)
 
     async def cut(self, announcement: Announcement, wait: float = 1.5) -> bool:
         """Try to end an announcement early. True when every zone stopped speaking.

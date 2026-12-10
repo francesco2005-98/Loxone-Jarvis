@@ -161,7 +161,7 @@ def test_live_timer_rings_on_the_open_browser(house):
     house.live_sessions.add(session)
     spoken = []
 
-    async def say(*args):
+    async def say(*args, **kwargs):
         spoken.append(args)
 
     async def render(text, lang, **kw):

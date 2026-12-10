@@ -49,6 +49,9 @@ OFFER_FOLLOWUP_MIN = 6.0
 SPECULATE_MS = 250
 # After the announcement the room still rings. A wake in that window is his own voice.
 QUIET_AFTER_SPEECH = 0.7
+# The first sentence of a streamed answer waits this long for the rest. A short answer then plays as one
+# announcement on the Audioserver instead of several, each with its own start delay.
+GATHER_S = 0.35
 # Shorter than a real command. A false wake leaves only a blip.
 MIN_COMMAND_MS = 380
 SAID_MEMORY_S = 20.0
@@ -712,7 +715,8 @@ class Coordinator:
 
             async def hold() -> None:
                 if self._fresh(run.area_id, run.gen):
-                    await house.speech.say(hold_line(transcript.lang, anrede), transcript.lang, [area])
+                    # The answer follows this line; no pause for the echo in between.
+                    await house.speech.say(hold_line(transcript.lang, anrede), transcript.lang, [area], linger=False)
 
             metrics = {}
             spoke_at = time.monotonic()
@@ -723,7 +727,9 @@ class Coordinator:
                 sample = {}
                 token = output_started.set(sample)
                 try:
-                    heard = await house.speech.say(sentence, transcript.lang, [area])
+                    # A piece followed right away by the next piece of the answer keeps the Bereich speaking.
+                    more = output is not None and output.pending()
+                    heard = await house.speech.say(sentence, transcript.lang, [area], linger=not more)
                 finally:
                     output_started.reset(token)
                 if "began" in sample and "began" not in metrics:
@@ -732,7 +738,9 @@ class Coordinator:
                 return heard
 
             async with SentenceOutput(play_sentence, lambda: self._fresh(area.id, run.gen),
-                                 lambda sentence: house.piper.prerender(sentence, transcript.lang)) as output:
+                                      lambda sentence: house.piper.prerender(sentence, transcript.lang),
+                                      merge=True, gather=GATHER_S,
+                                      ahead=lambda text: house.speech.prepare(text, transcript.lang, [area])) as output:
                 self._streams[area.id] = output
                 with measure_switch(transcribed, started - run.endpointer.silence_ms / 1000) as trace:
                     trace.station = run.mic.id

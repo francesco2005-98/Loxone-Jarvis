@@ -69,7 +69,7 @@ def test_voice_delivery_over_gemini_sse(house, channel, length):
         async def transcribe(audio, area_id=None):
             return audio, transcript
 
-        async def say(sentence, lang, areas):
+        async def say(sentence, lang, areas, **kwargs):
             received.append(sentence)
             started.set()
             return True
@@ -100,7 +100,11 @@ def test_voice_delivery_over_gemini_sse(house, channel, length):
                 await live._handle(transcript.text, "de", bytes(4000))
                 session = live.session
             assert len(frames) == 1 and frames[0].endswith(":streamGenerateContent")
-            assert received == sentences
+            if channel == "room":
+                # The first sentence starts at once; what arrives while it plays follows as one announcement.
+                assert received == sentences[:1] + ([" ".join(sentences[1:])] if length > 1 else [])
+            else:
+                assert received == sentences
             assert session.history[-1].parts[0].text == " ".join(sentences)
             assert session.last_spoken == " ".join(sentences)
         finally:
@@ -222,7 +226,7 @@ def test_room_interrupt_closes_a_stalled_gemini_stream(house):
         async def transcribe(audio, area_id=None):
             return audio, Transcript("Erkläre Sterne.", "de", 0.0, 0.0)
 
-        async def say(*args):
+        async def say(*args, **kwargs):
             started.set()
             return True
 

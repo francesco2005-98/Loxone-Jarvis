@@ -100,7 +100,7 @@ def test_a_switch_can_be_planned_and_runs_quietly(setup):
     no_gemini(house)
     spoken = []
 
-    async def say(line, lang, targets):
+    async def say(line, lang, targets, **kwargs):
         spoken.append(line)
         return True
 
@@ -138,7 +138,7 @@ def test_a_planned_switch_that_fails_is_spoken(setup):
     area = house.areas.update(area.id, zone_uuid=zone["uuid"])
     spoken = []
 
-    async def say(line, lang, targets):
+    async def say(line, lang, targets, **kwargs):
         spoken.append(line)
         return True
 
@@ -208,7 +208,7 @@ def test_a_light_that_does_not_react_is_mentioned_once(setup):
     house.miniserver.values["s-0003"] = 0
     spoken = []
 
-    async def say(line, lang, targets):
+    async def say(line, lang, targets, **kwargs):
         spoken.append(line)
         return True
 

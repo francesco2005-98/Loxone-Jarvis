@@ -352,7 +352,7 @@ def test_rain_notice_per_area_only_after_positive_sensor(home):
     house.settings.update({"house.rain_contact": entries["Regen"].short_id})
     house.areas.update(area.id, zone_uuid="audio", rooms=[entries["Dachfenster"].room])
     spoken = []
-    async def say(text, lang, targets):
+    async def say(text, lang, targets, **kwargs):
         spoken.append(text)
         return True
     house.speech.say = say

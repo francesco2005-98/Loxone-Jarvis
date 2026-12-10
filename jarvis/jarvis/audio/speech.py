@@ -10,6 +10,7 @@ import time
 from typing import TYPE_CHECKING
 
 from ..areas import Area
+from ..voice.sentence_output import split_sentences
 from . import wav
 from .audioserver import UPLOAD_RATE
 
@@ -20,6 +21,8 @@ log = logging.getLogger(__name__)
 
 UNMUTE_DELAY = 0.4
 BEGIN_TIMEOUT = 4.0
+# The pause between two sentences of one announcement, as a speaker takes a breath.
+SENTENCE_GAP_MS = 180
 
 
 class Speech:
@@ -34,11 +37,38 @@ class Speech:
         self.last_heard = False
 
     async def render(self, text: str, lang: str, lead_ms: int | None = None) -> wav.Pcm:
-        """Lead silence protects the first syllable on the Audioserver; a browser plays it right away."""
-        raw = await self.house.piper.synthesize(text, lang)
-        pcm = wav.resample(wav.decode(raw), UPLOAD_RATE)
+        """Lead silence protects the first syllable on the Audioserver; a browser plays it right away.
+
+        Several sentences are voiced one by one and joined with a short breath. Each sentence then comes from the
+        voice cache, where it was put while the sentence before it was still playing.
+        """
+        sentences, rest = split_sentences(text.strip() + " ")
+        if rest.strip():
+            sentences.append(rest.strip())
+        sentences = sentences or [text]
+        raws = await asyncio.gather(*(self.house.piper.synthesize(sentence, lang) for sentence in sentences))
+        pcm = wav.concat([wav.resample(wav.decode(raw), UPLOAD_RATE) for raw in raws], gap_ms=SENTENCE_GAP_MS)
         lead = int(self.house.settings.get("announce.silence_ms")) if lead_ms is None else lead_ms
         return wav.with_silence(pcm, lead, tail_ms=150 if lead_ms is not None else 250)
+
+    def prepare(self, text: str, lang: str, areas: list[Area]) -> None:
+        """Voice and upload the next piece of an answer while the current piece is still playing."""
+        self.house.background(self._prepare(text, lang, areas), "announcement ahead")
+
+    async def _prepare(self, text: str, lang: str, areas: list[Area]) -> None:
+        try:
+            zones = [zone for area in areas if (zone := self.house.zone_of(area)) is not None
+                     and zone.details.get("playerid") is not None]
+            if not zones:
+                return
+            encoded = wav.encode(await self.render(text, lang))
+            targets = []
+            for zone in zones:
+                player, host = await self.house.audioserver.player_for(zone)
+                targets.append((player, 0, host))
+            await self.house.audioserver.preload(targets, encoded)
+        except Exception:  # noqa: BLE001
+            log.debug("announcement could not be prepared ahead", exc_info=True)
 
     def _volume(self, area: Area) -> int:
         fixed = int(self.house.settings.get("announce.volume"))
@@ -62,8 +92,12 @@ class Speech:
     def interrupted_since(self, area_id: str, moment: float) -> bool:
         return self._interrupted_at.get(area_id, float("-inf")) >= moment
 
-    async def say(self, text: str, lang: str, areas: list[Area]) -> bool:
-        """Returns True when the Audioserver confirmed the announcement."""
+    async def say(self, text: str, lang: str, areas: list[Area], linger: bool = True) -> bool:
+        """Returns True when the Audioserver confirmed the announcement.
+
+        linger keeps the Bereich marked as speaking a moment past the end, for the echo. A piece that is followed
+        right away by the next piece of the same answer does without.
+        """
         chosen: list[tuple[Area, object]] = []
         for area in areas:
             zone = self.house.zone_of(area)
@@ -140,7 +174,7 @@ class Speech:
                 if self._cuts.get(area.id) is cut:
                     del self._cuts[area.id]
             try:
-                if not cut.is_set():
+                if linger and not cut.is_set():
                     await asyncio.sleep(UNMUTE_DELAY)
             finally:
                 for area in speaking:
@@ -151,7 +185,10 @@ class Speech:
     async def _wait_playback(self, announcement, cut: asyncio.Event, pcm: wav.Pcm, started: float, render_started: float) -> bool:
         """True when the Audioserver started the file, or the speaker interrupted it."""
         try:
-            if await _until(announcement.began, cut, BEGIN_TIMEOUT):
+            began_now = await _until(announcement.began, cut, BEGIN_TIMEOUT)
+            if not began_now and not cut.is_set():
+                began_now = await self._started_anyway(announcement)
+            if began_now:
                 began = time.monotonic()
                 mark("playback_started")
                 metrics = output_started.get()
@@ -173,7 +210,7 @@ class Speech:
                 self.house.background(self.house.audioserver.cut(announcement), "cut cancelled announcement")
             raise
         except asyncio.TimeoutError:
-            heard = announcement.began.is_set()
+            heard = announcement.began.is_set() or await self._started_anyway(announcement)
             if heard:
                 remaining = pcm.duration + 1.0 - (time.monotonic() - started)
                 if remaining > 0 and not cut.is_set():
@@ -185,6 +222,18 @@ class Speech:
             self.house.background(self.house.audioserver.cut(announcement), "cut announcement")
         self.last_heard = heard
         return heard
+
+    async def _started_anyway(self, announcement) -> bool:
+        """The start event did not name the file, but the zones are playing an announcement right now.
+
+        Treating that as silence would pause the zone and play the sentence a second time.
+        """
+        players = list(getattr(announcement, "players", ()) or ())
+        if not players or not all(self.house.audioserver.event_active(player) for player in players):
+            return False
+        self.house.events.log("audio", "Ansage läuft", "Start ohne Dateinamen gemeldet, kein zweiter Versuch")
+        announcement.began.set()
+        return True
 
 
 async def _until(event: asyncio.Event, cut: asyncio.Event, timeout: float) -> bool:

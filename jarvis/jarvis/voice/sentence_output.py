@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import re
+from collections import deque
 from contextvars import ContextVar
 
 current_output = ContextVar("current_sentence_output", default=None)
@@ -59,13 +60,30 @@ def split_sentences(buffer):
 
 
 class SentenceOutput:
-    def __init__(self, play, current, prepare=None):
+    """Plays the sentences of one answer in order while the model is still writing.
+
+    With merge, sentences that are waiting when the speaker is free are played together as one piece. The
+    Audioserver needs that: every piece is an announcement of its own, with a lead-in, a fade of the music and a
+    start delay, so three sentences played one by one sound like three separate announcements. gather waits that
+    long for the rest of a short answer before the first piece starts. ahead is told the next piece while the
+    current one plays, so it can be uploaded before it is needed.
+    """
+
+    def __init__(self, play, current, prepare=None, *, merge=False, gather=0.0, ahead=None):
         self.prepare = prepare
         self.started_count = 0
-        self.prepared_count = 0
         self.play = play
         self.current = current
-        self.queue = asyncio.Queue()
+        self.merge = merge
+        self.gather = gather
+        self.ahead = ahead
+        self._items = deque()
+        self._ready = asyncio.Event()
+        # Set while no model stream is being read: the answer is complete as far as it goes.
+        self._read = asyncio.Event()
+        self._read.set()
+        self._busy = False
+        self._announced = None
         self.worker = None
         self.reader = None
         self.sentences = []
@@ -77,14 +95,21 @@ class SentenceOutput:
 
     async def receive(self, coroutine):
         self.reader = asyncio.create_task(coroutine)
+        self._read.clear()
         try:
             return await self.reader
         finally:
             self.reader = None
+            self._read.set()
+            self._look_ahead()
 
     def interrupt(self):
         if self.reader is not None:
             self.reader.cancel()
+
+    def pending(self):
+        """More is coming: sentences wait, or the model is still writing."""
+        return any(isinstance(item, str) for item in self._items) or not self._read.is_set()
 
     def covers(self, reply):
         return bool(self.sentences) and not self.remainder(reply)
@@ -124,32 +149,77 @@ class SentenceOutput:
             return
         self.sentences.append(sentence)
         self._enqueue(sentence)
-        self._prepare_next()
+        if self.prepare and self.current():
+            # The voice for every waiting sentence is made while the one before it plays.
+            self.prepare(sentence)
+        if self.limit and len(self.sentences) >= self.limit:
+            self._look_ahead()
 
-    def _prepare_next(self):
-        # Warm at most one waiting sentence while the preceding one plays.
-        index = self.started_count
-        if self.prepare and self.current() and 0 < index < len(self.sentences) and self.prepared_count <= index:
-            self.prepare(self.sentences[index])
-            self.prepared_count = index + 1
+    def _waiting_text(self):
+        """The piece the worker will play next, if it is all words."""
+        words = []
+        for item in self._items:
+            if not isinstance(item, str):
+                break
+            words.append(item)
+        return " ".join(words)
+
+    def _look_ahead(self):
+        if not (self.merge and self.ahead and self._busy and self.current()):
+            return
+        if not self._read.is_set() and not (self.limit and len(self.sentences) >= self.limit):
+            # The model is still writing: the next piece may still grow.
+            return
+        text = self._waiting_text()
+        if text and text != self._announced:
+            self._announced = text
+            try:
+                self.ahead(text)
+            except Exception:  # noqa: BLE001
+                logging.getLogger(__name__).debug("look-ahead failed", exc_info=True)
 
     def _enqueue(self, item):
-        self.queue.put_nowait(item)
+        self._items.append(item)
+        self._ready.set()
         if self.worker is None:
             self.worker = asyncio.create_task(self._play())
 
+    async def _next(self):
+        while not self._items:
+            self._ready.clear()
+            await self._ready.wait()
+        return self._items.popleft()
+
     async def _play(self):
-        while (sentence := await self.queue.get()) is not None:
+        while (item := await self._next()) is not None:
             self.check()
-            if callable(sentence):
+            if callable(item):
                 try:
-                    await sentence()
+                    await item()
                 except Exception:
                     logging.getLogger(__name__).debug("hold line failed", exc_info=True)
                 continue
+            if self.merge:
+                if not self.started_count and self.gather and not self._read.is_set():
+                    # A short answer usually arrives whole a moment later. One piece then beats two.
+                    try:
+                        await asyncio.wait_for(self._read.wait(), self.gather)
+                    except asyncio.TimeoutError:
+                        pass
+                    self.check()
+                pieces = [item]
+                while self._items and isinstance(self._items[0], str):
+                    pieces.append(self._items.popleft())
+                item = " ".join(pieces)
             self.started_count += 1
-            asyncio.get_running_loop().call_soon(self._prepare_next)
-            heard = await self.play(sentence)
+            self._busy = True
+            self._announced = None
+            if not self._read.is_set() or self._items:
+                asyncio.get_running_loop().call_soon(self._look_ahead)
+            try:
+                heard = await self.play(item)
+            finally:
+                self._busy = False
             self.heard = self.heard and heard
 
     async def __aenter__(self):
@@ -162,7 +232,8 @@ class SentenceOutput:
             if kind is not None or not self.current():
                 self.worker.cancel()
             else:
-                self.queue.put_nowait(None)
+                self._items.append(None)
+                self._ready.set()
             try:
                 await self.worker
             except asyncio.CancelledError:

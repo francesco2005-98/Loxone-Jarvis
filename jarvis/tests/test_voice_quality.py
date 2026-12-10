@@ -156,7 +156,7 @@ def test_heard_speech_that_was_not_understood_gets_an_answer(house):
     record_events(house)
     spoken = []
 
-    async def say(line, lang, areas):
+    async def say(line, lang, areas, **kwargs):
         spoken.append(line)
         return True
 

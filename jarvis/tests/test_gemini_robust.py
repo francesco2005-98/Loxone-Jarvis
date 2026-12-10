@@ -31,7 +31,7 @@ def _room_turn(house, question, chunks):
         async def transcribe(audio, area_id=None):
             return audio, Transcript(question, "de", 0.0, 0.0)
 
-        async def say(sentence, lang, areas):
+        async def say(sentence, lang, areas, **kwargs):
             heard.append(sentence)
             return True
 
@@ -52,7 +52,8 @@ def test_a_long_answer_is_cut_to_three_sentences_and_never_spoken_twice(house):
         text("[Antwort] Etwa 384000 Kilometer. "), text("Das schwankt etwas. "),
         text("Licht braucht gut eine Sekunde. "), text("Ein vierter Satz bleibt weg. "),
     ])
-    assert heard == ["Etwa 384000 Kilometer.", "Das schwankt etwas.", "Licht braucht gut eine Sekunde."]
+    # A short answer that arrives whole is one announcement, not three.
+    assert heard == ["Etwa 384000 Kilometer. Das schwankt etwas. Licht braucht gut eine Sekunde."]
 
 
 def test_an_offer_after_a_streamed_answer_is_the_only_thing_added(house):

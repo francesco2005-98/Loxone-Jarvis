@@ -90,7 +90,7 @@ def test_a_new_command_while_thinking_discards_the_old_answer(house):
             return "alte Antwort", []
         return "neue Antwort", []
 
-    async def say(text, lang, areas):
+    async def say(text, lang, areas, **kwargs):
         handled.append(("say", text))
         return True
 
@@ -198,7 +198,7 @@ def test_a_short_blip_does_not_make_him_answer(house):
     coordinator = house.coordinator
     said = []
 
-    async def say(text, lang, areas):
+    async def say(text, lang, areas, **kwargs):
         said.append(text)
         return True
 

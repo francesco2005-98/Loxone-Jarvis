@@ -126,7 +126,7 @@ def test_saying_hello_is_the_answer_itself(setup):
     area = house.areas.update(area.id, zone_uuid="z-wohn")
     spoken = []
 
-    async def say(text, lang, areas):
+    async def say(text, lang, areas, **kwargs):
         spoken.append(text)
         return True
 
