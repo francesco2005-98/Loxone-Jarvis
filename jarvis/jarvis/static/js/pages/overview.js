@@ -217,8 +217,17 @@ export default function overview(view, ctx) {
     if (!status) return;
     const g = status.gemini;
     sysAi.big.textContent = "Gemini";
-    sysAi.sub.textContent = !g.configured ? "Schlüssel fehlt" : g.error ? `Fehler: ${g.error}` : `${g.model} · bereit`;
-    sysAi.el.classList.toggle("off", !g.configured || !!g.error);
+    const REASON = { day: "Tageskontingent erschöpft", minute: "Minutenlimit erreicht", overload: "überlastet", gone: "nicht verfügbar" };
+    const own = (g.blocks || []).find((b) => b.model === g.model);
+    const spare = own && g.fallback && !(g.blocks || []).some((b) => b.model === g.fallback);
+    sysAi.sub.textContent = !g.configured
+      ? "Schlüssel fehlt"
+      : own
+        ? `${g.model}: ${REASON[own.reason] || own.reason} bis ${own.until_text}` + (spare ? ` · antwortet mit ${g.fallback}` : "")
+        : g.error
+          ? `Fehler: ${g.error}`
+          : `${g.model} · bereit`;
+    sysAi.el.classList.toggle("off", !g.configured || (!!own && !spare) || (!own && !!g.error));
     sysVoice.big.textContent = `${String(status.mics.online).padStart(2, "0")} / ${String(status.mics.total).padStart(2, "0")}`;
     sysVoice.sub.textContent = status.mics.total ? "Mikrofone verfügbar" : "Noch kein Mikrofon gekoppelt";
     sysVoice.el.classList.toggle("off", status.mics.online === 0);
@@ -282,6 +291,14 @@ export default function overview(view, ctx) {
       item("Tokens aus", u.output_tokens),
       item("Suchanfragen", u.search_queries, `/ ${Number(u.free_searches).toLocaleString("de-DE")} frei`),
     );
+    const today = Object.entries(u.today || {});
+    if (today.length) {
+      usageBox.append(
+        h("div", { class: "muted small", style: { "flex-basis": "100%" } },
+          "Anfragen seit Mitternacht in Kalifornien, dort beginnt Googles Tageskontingent: " +
+            today.map(([model, n]) => `${model} ${n}`).join(" · ")),
+      );
+    }
   }
 
   function renderPeople(people) {

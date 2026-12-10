@@ -397,7 +397,9 @@ class House:
         label = (timer.get("label") or "").strip()
         text = (timer.get("text") or "").strip()
         anrede = ANREDE_LABELS.get(self.settings.get("house.default_anrede"))
-        if self.secrets.has("gemini.api_key"):
+        # A plain timer has fitting sentences in the phrase book. Only a reminder in the person's own words is
+        # worth a request from the daily Gemini budget.
+        if self.secrets.has("gemini.api_key") and timer.get("kind") == "reminder" and text:
             try:
                 said = await asyncio.wait_for(self.brain.due_sentence(timer, anrede), timeout=DUE_TIMEOUT)
                 if said:

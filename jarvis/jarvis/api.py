@@ -237,6 +237,9 @@ def build_router(house: House) -> APIRouter:
                 "model": house.settings.get("gemini.model"),
                 "error": house.brain.last_error,
                 "latency_ms": house.brain.last_latency_ms,
+                "fallback": house.brain.fallback_model(),
+                "last_model": house.brain.last_model,
+                "blocks": house.brain.quota.public(house.settings.tz),
             },
             "mics": {"online": online, "total": len(mics)},
             "loxone": {
@@ -260,7 +263,7 @@ def build_router(house: House) -> APIRouter:
     async def overview() -> dict:
         return {
             "status": status(),
-            "usage": house.usage.current(),
+            "usage": {**house.usage.current(), "today": house.brain.quota.requests_today()},
             "events": house.events.recent(25),
             "last": house.coordinator.last,
             "timezone": house.settings.get("house.timezone"),
@@ -318,7 +321,8 @@ def build_router(house: House) -> APIRouter:
     @router.get("/ai/models", dependencies=auth)
     async def models() -> dict:
         try:
-            return {"models": await house.brain.models(), "current": house.settings.get("gemini.model")}
+            return {"models": await house.brain.models(), "current": house.settings.get("gemini.model"),
+                    "fallback": house.settings.get("gemini.fallback_model")}
         except BrainUnavailable as exc:
             return {"models": [house.settings.get("gemini.model")], "current": house.settings.get("gemini.model"), "error": str(exc)}
 

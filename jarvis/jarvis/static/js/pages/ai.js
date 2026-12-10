@@ -11,6 +11,7 @@ export default function ai(view, ctx) {
   const keyInput = h("input", { class: "input", type: "password", autocomplete: "off", placeholder: "Neuen Schlüssel aus Google AI Studio einfügen" });
   const keySave = h("button", { class: "btn", type: "button" }, "Setzen");
   const modelSelect = selectEl([], "");
+  const fallbackSelect = selectEl([], "auto");
   const prompt = h("textarea", { class: "input", rows: 7, maxlength: 4000 });
   const testBtn = h("button", { class: "btn primary", type: "button" }, "Verbindung prüfen");
   const saveBtn = h("button", { class: "btn", type: "button" }, "Speichern");
@@ -33,6 +34,8 @@ export default function ai(view, ctx) {
       h("div", { class: "stack" }, keyState, h("div", { class: "row" }, keyInput, keySave)),
       h("div", { class: "label" }, "Modell"),
       h("div", { class: "stack" }, modelSelect, h("div", { class: "hint" }, "Der Verbindungstest prüft das gespeicherte Gemini-Modell.")),
+      h("div", { class: "label" }, "Ausweichmodell"),
+      h("div", { class: "stack" }, fallbackSelect, h("div", { class: "hint" }, "Antwortet, wenn das Modell sein Kontingent aufgebraucht hat, überlastet ist oder nicht antwortet. Jedes Modell hat bei Google ein eigenes Kontingent.")),
       h("div", { class: "label" }, "System-Prompt"),
       h("div", { class: "stack" }, prompt, h("div", { class: "hint" }, "Persönlichkeit und Ton. Die Sicherheitsregeln hängt Jarvis immer selbst an.")),
     ),
@@ -243,7 +246,7 @@ export default function ai(view, ctx) {
   saveBtn.addEventListener("click", () =>
     busy(saveBtn, async () => {
       try {
-        await ctx.api("/settings", { method: "PUT", body: { values: { "gemini.model": modelSelect.value, "gemini.system_prompt": prompt.value } } });
+        await ctx.api("/settings", { method: "PUT", body: { values: { "gemini.model": modelSelect.value, "gemini.fallback_model": fallbackSelect.value, "gemini.system_prompt": prompt.value } } });
         toast("Gespeichert");
         setTimeout(() => ctx.api("/phrases").then(renderPhrases).catch(() => {}), 8000);
       } catch (e) {
@@ -258,7 +261,7 @@ export default function ai(view, ctx) {
       try {
         const res = await ctx.api("/ai/test", { method: "POST" });
         statePill.replaceChildren(res.ok ? pill("Verbunden", "live") : pill("Fehler", "bad"));
-        testResult.textContent = res.ok ? `${res.model} antwortet in ${res.ms} ms.` : res.error;
+        testResult.textContent = res.ok ? (res.note || `${res.model} antwortet in ${res.ms} ms.`) : res.error;
       } catch (error) {
         statePill.replaceChildren(pill("Fehler", "bad"));
         testResult.textContent = error.message;
@@ -285,10 +288,19 @@ export default function ai(view, ctx) {
     }));
   }
 
+  function fillFallback(models, value) {
+    const items = [{ value: "auto", label: "Automatisch (leichtes Flash-Modell)" }, { value: "off", label: "Keins" }];
+    for (const m of [...new Set([value, ...models])]) {
+      if (m && m !== "auto" && m !== "off") items.push({ value: m, label: m });
+    }
+    fill(fallbackSelect, items, value || "auto");
+  }
+
   async function loadModels() {
     const res = await ctx.api("/ai/models");
     const models = [...new Set([res.current, ...res.models].filter(Boolean))];
     fill(modelSelect, models.map((m) => ({ value: m, label: m })), res.current);
+    fillFallback(models, res.fallback || fallbackSelect.value);
     if (res.error) testResult.textContent = res.error;
   }
 
@@ -324,6 +336,7 @@ export default function ai(view, ctx) {
       speed.value = v["voice.speed"];
       speedLabel.textContent = `${Number(v["voice.speed"]).toFixed(2)}×`;
       fill(modelSelect, [{ value: v["gemini.model"], label: v["gemini.model"] }], v["gemini.model"]);
+      fillFallback([], v["gemini.fallback_model"]);
       const res = await ctx.api("/voices");
       const label = (voice) => `${voice.name} · ${voice.quality} (${voice.locale})`;
       const de = res.voices.filter((x) => x.lang === "de").map((x) => ({ value: x.id, label: label(x) }));

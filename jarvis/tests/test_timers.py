@@ -88,7 +88,7 @@ def test_remaining_time_and_cancel(house, area):
 
 
 def test_due_message_in_the_personality(house, area):
-    timer = {"kind": "timer", "label": "Essen", "text": "da ist das Essen fertig", "lang": "de"}
+    timer = {"kind": "reminder", "label": "Erinnerung", "text": "das Essen aus dem Ofen holen", "lang": "de"}
     house.secrets.delete("gemini.api_key")
     message = run(house.due_message(timer))
     assert "Essen" in message
@@ -97,11 +97,15 @@ def test_due_message_in_the_personality(house, area):
 
     async def due_sentence(t, anrede):
         seen["timer"] = t
-        return "Verzeihung, das Essen dürfte jetzt fertig sein."
+        return "Verzeihung, das Essen dürfte jetzt aus dem Ofen wollen."
 
     house.brain.due_sentence = due_sentence
-    assert run(house.due_message(timer)) == "Verzeihung, das Essen dürfte jetzt fertig sein."
-    assert seen["timer"]["text"] == "da ist das Essen fertig"
+    assert run(house.due_message(timer)) == "Verzeihung, das Essen dürfte jetzt aus dem Ofen wollen."
+    assert seen["timer"]["text"] == "das Essen aus dem Ofen holen"
+    # A plain timer has its sentences in the phrase book and costs no request from the daily budget.
+    seen.clear()
+    plain = run(house.due_message({"kind": "timer", "label": "Essen", "text": "Timer Essen zehn Minuten", "lang": "de"}))
+    assert "Essen" in plain and not seen
 
     async def broken(t, anrede):
         raise RuntimeError("offline")
