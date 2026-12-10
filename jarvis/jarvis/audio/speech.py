@@ -42,11 +42,17 @@ class Speech:
         Several sentences are voiced one by one and joined with a short breath. Each sentence then comes from the
         voice cache, where it was put while the sentence before it was still playing.
         """
+        piper = self.house.piper
         sentences, rest = split_sentences(text.strip() + " ")
         if rest.strip():
             sentences.append(rest.strip())
-        sentences = sentences or [text]
-        raws = await asyncio.gather(*(self.house.piper.synthesize(sentence, lang) for sentence in sentences))
+        # A whole reply that is already voiced (the warmed confirmations) is taken as it is. Sentence by sentence
+        # only when those sentences are ready or on their way, as for a streamed answer; otherwise one Piper call
+        # is quicker than several.
+        has = getattr(piper, "has", None)
+        if len(sentences) < 2 or has is None or has(text, lang) or not all(has(s, lang) for s in sentences):
+            sentences = [text]
+        raws = await asyncio.gather(*(piper.synthesize(sentence, lang) for sentence in sentences))
         pcm = wav.concat([wav.resample(wav.decode(raw), UPLOAD_RATE) for raw in raws], gap_ms=SENTENCE_GAP_MS)
         lead = int(self.house.settings.get("announce.silence_ms")) if lead_ms is None else lead_ms
         return wav.with_silence(pcm, lead, tail_ms=150 if lead_ms is not None else 250)

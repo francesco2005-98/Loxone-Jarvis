@@ -82,6 +82,7 @@ def test_a_streamed_answer_plays_in_two_announcements_with_the_second_uploaded_a
 
         house.piper.synthesize = synthesize
         house.piper.prerender = lambda sentence, lang: asyncio.ensure_future(synthesize(sentence, lang))
+        house.piper.has = lambda sentence, lang: sentence in voiced
 
         gemini = FakeClient([])
         house.brain._genai = lambda: gemini
@@ -169,3 +170,33 @@ def test_a_playing_zone_without_a_named_start_is_not_played_twice(house, monkeyp
     house.audioserver.event_active = lambda player: True
     assert asyncio.run(house.speech.say("Sehr wohl.", "de", [area])) is True
     assert len(calls) == 1
+
+
+def test_a_warmed_whole_confirmation_is_taken_as_it_is(house, tmp_path):
+    from jarvis.audio.tts import Piper
+
+    piper = Piper("http://piper.invalid", house.settings, cache_dir=tmp_path)
+    asked = []
+
+    async def post(payload):
+        asked.append(payload["text"])
+        return _voice(payload["text"])
+
+    piper._post = post
+    house.piper = piper
+    line = "Sehr wohl, Sir. Ich schalte das Licht im Esszimmer ein."
+
+    async def scenario():
+        await piper.synthesize(line, "de")
+        asked.clear()
+        await house.speech.render(line, "de")
+        assert asked == [], "the warmed line comes from the cache"
+        await piper.synthesize("Erster Satz.", "de")
+        await piper.synthesize("Zweiter Satz.", "de")
+        asked.clear()
+        await house.speech.render("Erster Satz. Zweiter Satz.", "de")
+        assert asked == [], "streamed sentences prepared one by one are joined from the cache"
+        await house.speech.render("Ganz neu. Auch neu.", "de")
+        assert asked == ["Ganz neu. Auch neu."], "an unprepared reply is one Piper call"
+
+    asyncio.run(scenario())

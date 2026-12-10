@@ -55,12 +55,24 @@ class Piper:
     def voice_for(self, lang: str) -> str:
         return self.settings.get("voice.en" if lang == "en" else "voice.de")
 
-    async def synthesize(self, text: str, lang: str, voice: str | None = None) -> bytes:
-        payload = {
+    def _payload(self, text: str, lang: str, voice: str | None = None) -> dict:
+        return {
             "text": clip(pronounce(text, lang)),
             "voice": voice or self.voice_for(lang),
             "length_scale": round(1.0 / float(self.settings.get("voice.speed")), 3),
         }
+
+    def has(self, text: str, lang: str) -> bool:
+        """The sentence is ready or being made: in memory, on its way, or on disk."""
+        payload = self._payload(text, lang)
+        key = (payload["text"], payload["voice"], payload["length_scale"])
+        if key in self._cache or key in self._pending:
+            return True
+        path = self._path(key)
+        return path is not None and path.exists()
+
+    async def synthesize(self, text: str, lang: str, voice: str | None = None) -> bytes:
+        payload = self._payload(text, lang, voice)
         key = (payload["text"], payload["voice"], payload["length_scale"])
         cached = self._cache.get(key)
         if cached is not None:
