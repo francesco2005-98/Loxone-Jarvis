@@ -272,8 +272,8 @@ def test_the_connection_is_warmed_on_wake_but_not_around_the_clock(house):
             if len(sleeps) > 2:
                 raise asyncio.CancelledError
 
-        house.brain._used_at = 0.0
-        house.brain._warmed_at = 0.0
+        house.brain._used_at = float("-inf")
+        house.brain._warmed_at = float("-inf")
         original = asyncio.sleep
         asyncio.sleep = no_sleep
         try:

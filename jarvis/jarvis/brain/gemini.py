@@ -125,8 +125,9 @@ class Brain:
         # A model that refused the thinking setting gets the next form: level, budget, none.
         self._thinking_style: dict[str, str] = {}
         self._styles_tried: dict[str, set[str]] = {}
-        self._used_at = 0.0
-        self._warmed_at = 0.0
+        # The monotonic clock starts at boot, so 0 can be a moment ago. Never used and never warmed is -inf.
+        self._used_at = float("-inf")
+        self._warmed_at = float("-inf")
         self.last_latency_ms: int | None = None
         self.last_error: str | None = None
         self.last_model: str | None = None
