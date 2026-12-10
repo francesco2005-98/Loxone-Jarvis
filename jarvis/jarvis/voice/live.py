@@ -621,10 +621,11 @@ class LiveSession:
         utterance["timing"].update(first_report["timing"])
         house.events.publish({"type": "utterance", "utterance": coordinator.last})
         house.events.log("voice", f"Live: „{text}“", reply[:200])
-        if output.covers(reply):
+        rest = output.remainder(reply)
+        if not rest:
             heard = output.heard
         else:
-            heard = await play_sentence(reply, done, utterance)
+            heard = await play_sentence(rest, done, utterance) and output.heard
         mark("playback_result", "reported" if heard else "unconfirmed")
         timing = utterance["timing"]
         house.voicelog.add(voicelog.build(

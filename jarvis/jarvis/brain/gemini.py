@@ -525,7 +525,10 @@ class Brain:
             )
         text = re.sub(re.escape(SILENT), "", text, flags=re.IGNORECASE).strip()
         text = speakable(text)
-        if not turn.detailed and not (output and output.sentences):
+        if output and output.sentences:
+            # What was streamed is the answer. Sentences past the limit were never said and must not be said later.
+            text = " ".join(output.sentences)
+        elif not turn.detailed:
             text = first_sentences(text, MAX_SENTENCES)
         if not text:
             if turn.pending:

@@ -787,11 +787,14 @@ class Coordinator:
                 if not self._fresh(run.area_id, run.gen):
                     return
                 session.start_speaking()
-                if output.covers(reply):
+                rest = output.remainder(reply)
+                if not rest:
                     heard = output.heard
                 else:
-                    house.speech.last_timing = {}
-                    heard = await play_sentence(reply)
+                    # Only what the stream has not said yet: an offer, a failure note, or the whole reply.
+                    if not output.sentences:
+                        house.speech.last_timing = {}
+                    heard = await play_sentence(rest) and output.heard
                 mark("playback_result", "reported" if heard else "unconfirmed")
                 log_turn()
                 if "began" in metrics:

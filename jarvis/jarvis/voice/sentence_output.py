@@ -16,6 +16,11 @@ _HEADING = re.compile(r"(?m)^\s*#{1,6}\s*")
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
 
 
+def _key(sentence: str) -> str:
+    """A sentence compared by its words only."""
+    return " ".join(re.sub(r"[^\w]+", " ", sentence.casefold()).split())
+
+
 def speakable(text: str) -> str:
     """Only what can be said aloud: no Markdown, lists, links or emojis, one line."""
     if not text:
@@ -64,6 +69,8 @@ class SentenceOutput:
         self.worker = None
         self.reader = None
         self.sentences = []
+        # Sentences the limit left out. They belong to the answer but are never spoken.
+        self.dropped = []
         self.heard = True
         # Most sentences spoken for one answer; None for an explanation the speaker asked for.
         self.limit = None
@@ -80,7 +87,20 @@ class SentenceOutput:
             self.reader.cancel()
 
     def covers(self, reply):
-        return bool(self.sentences) and " ".join(" ".join(self.sentences).split()) == " ".join(reply.split())
+        return bool(self.sentences) and not self.remainder(reply)
+
+    def remainder(self, reply):
+        """The part of the reply that has not been spoken yet: all of it, a tail such as an offer, or nothing.
+
+        A sentence that was streamed, or left out because the answer reached its limit, is never spoken again.
+        """
+        if not self.sentences or not reply:
+            return reply
+        known = {_key(s) for s in (*self.sentences, *self.dropped)}
+        parts, rest = split_sentences(reply.strip() + " ")
+        if rest.strip():
+            parts.append(rest.strip())
+        return " ".join(part for part in parts if _key(part) not in known)
 
     def interrupted_reply(self, lang):
         self.put("Die Antwort wurde unterbrochen." if lang == "de" else "The answer was interrupted.", force=True)
@@ -100,6 +120,7 @@ class SentenceOutput:
         if not sentence:
             return
         if self.limit and len(self.sentences) >= self.limit and not force:
+            self.dropped.append(sentence)
             return
         self.sentences.append(sentence)
         self._enqueue(sentence)
