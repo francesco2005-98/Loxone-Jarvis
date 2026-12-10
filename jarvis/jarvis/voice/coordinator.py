@@ -248,9 +248,10 @@ class Coordinator:
                               f"Zustand des Bereichs: {session.phase.value}")
             return None
         if offer != Offer.FOLLOWUP:
-            # A new wake is the slow path: the Audioserver link may have gone idle.
-            # Open it while the sentence is still being spoken.
+            # A new wake is the slow path: the Audioserver link and the Gemini connection may have gone idle.
+            # Open both while the sentence is still being spoken.
             self._warm_audio(mic.area_id)
+            self.house.brain.prewarm()
         if not busy:
             self._replace_run(mic.id)
         noise = int(self.house.settings.get("mic.noise_filter"))
@@ -2109,22 +2110,44 @@ class Coordinator:
         anrede = self.house.people.address(turn.person_id)[0] if turn.person_id else None
         return anrede or ANREDE_LABELS.get(self.house.settings.get("house.default_anrede"))
 
+    def _unavailable_line(self, turn: Turn, error: BrainUnavailable | None) -> str | None:
+        """Why Gemini gave no answer, said plainly: an exhausted budget, a refused key, a timeout."""
+        if error is None:
+            return None
+        de = turn.lang == "de"
+        tail = f", {self._anrede(turn)}" if self._anrede(turn) else ""
+        detail = str(error)
+        block = getattr(error, "block", None)
+        if block is not None and block.reason == "day":
+            until = datetime.fromtimestamp(block.until, self.house.settings.tz).strftime("%H:%M")
+            return (f"Verzeihung{tail}, das Tageskontingent bei Gemini ist aufgebraucht. Fragen beantworte ich wieder ab "
+                    f"{until} Uhr, das Haus steuere ich weiterhin." if de else
+                    f"My apologies{tail}, today's Gemini quota is used up. I can answer questions again from {until}; "
+                    "the house still works.")
+        if error.status == 429:
+            return (f"Verzeihung{tail}, Gemini bremst gerade, zu viele Fragen in kurzer Zeit. In einer Minute geht es wieder."
+                    if de else f"My apologies{tail}, Gemini is throttling me just now. Give it a minute.")
+        if error.status in (400, 401, 403) and re.search(r"api key|api_key|permission|denied|unauth", detail, re.I):
+            return ("Der Gemini-Schlüssel wird abgelehnt. Bitte in den Einstellungen prüfen." if de
+                    else "The Gemini key is being refused. Please check it in the settings.")
+        if error.status == 404:
+            return ("Das eingestellte Gemini-Modell gibt es nicht mehr. Bitte in den Einstellungen ein anderes wählen."
+                    if de else "The configured Gemini model no longer exists. Please choose another in the settings.")
+        if error.status in (500, 502, 503, 504):
+            return (f"Verzeihung{tail}, Gemini ist gerade überlastet. Bitte gleich noch einmal." if de
+                    else f"My apologies{tail}, Gemini is overloaded just now. Please try again in a moment.")
+        if any(word in detail for word in ("SAFETY", "PROHIBITED", "BLOCKLIST", "SPII", "RECITATION")):
+            return (f"Darauf kann ich leider nicht antworten{tail}." if de else f"I'm afraid I can't answer that{tail}.")
+        if detail.startswith("TimeoutError"):
+            return (f"Verzeihung{tail}, Gemini hat zu lange gebraucht. Ich habe abgebrochen." if de
+                    else f"My apologies{tail}, Gemini took too long. I stopped waiting.")
+        return None
+
     async def _fallback(self, turn: Turn, error: BrainUnavailable | None = None) -> str:
         command = fallback.parse(turn.text)
         if command is None:
-            messages = {
-                401: ("Der Modellzugang wurde abgelehnt.", "Model access was denied."),
-                403: ("Der Modellzugang wurde abgelehnt.", "Model access was denied."),
-                404: ("Das eingestellte Modell ist nicht verfügbar.", "The configured model is unavailable."),
-                429: ("Das Anfragelimit ist erreicht.", "The request limit has been reached."),
-            }
-            if error and error.status in messages:
-                return messages[error.status][0 if turn.lang == "de" else 1]
-            if error and str(error).startswith("TimeoutError"):
-                tail = f", {self._anrede(turn)}" if self._anrede(turn) else ""
-                return (f"Verzeihung{tail}, Gemini hat zu lange gebraucht. Ich habe abgebrochen." if turn.lang == "de"
-                        else f"My apologies{tail}, Gemini took too long. I stopped waiting.")
-            return self.house.phrases.pick("offline", turn.lang, anrede=self._anrede(turn))
+            said = self._unavailable_line(turn, error)
+            return said or self.house.phrases.pick("offline", turn.lang, anrede=self._anrede(turn))
         house = self.house
         runner = house.brain.runner
         targets = []

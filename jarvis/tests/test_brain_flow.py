@@ -275,10 +275,19 @@ def test_jazz_search_starts_in_the_named_area(setup):
     assert turn.done == ["Musik Jazz Classics Wohnbereich"]
 
 
-def test_thinking_level_only_for_gemini_3(setup):
+def test_thinking_fits_each_model_generation(setup):
     house, *_ = setup
-    assert house.brain._thinking() is not None
+    assert house.brain._thinking().thinking_level.name == "MINIMAL"
+    # Gemini 2.5 Flash thinks without limit unless told otherwise, and that thinking eats the spoken budget.
     house.settings.update({"gemini.model": "gemini-2.5-flash"})
+    assert house.brain._thinking().thinking_budget == 0
+    assert house.brain.reply_tokens() == 220
+    house.settings.update({"gemini.model": "gemini-2.5-pro"})
+    assert house.brain._thinking().thinking_budget == 512
+    assert house.brain.reply_tokens() == 220 + 612
+    house.settings.update({"brain.thinking": "minimal"})
+    assert house.brain._thinking().thinking_budget == 128, "Pro cannot switch thinking off"
+    house.settings.update({"gemini.model": "gemini-2.0-flash"})
     assert house.brain._thinking() is None
 
 

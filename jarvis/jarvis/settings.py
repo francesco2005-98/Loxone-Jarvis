@@ -132,6 +132,8 @@ VOICE = r"[a-z]{2}_[A-Z]{2}-[A-Za-z0-9_]+-(x_low|low|medium|high)(#[A-Za-z0-9_]+
 
 FIELDS: dict[str, Field] = {
     "gemini.model": Field(DEFAULT_MODEL, _str(80, MODEL)),
+    # "auto" picks a light current Flash model, "off" asks no second model.
+    "gemini.fallback_model": Field("auto", _str(80, MODEL)),
     "gemini.system_prompt": Field(DEFAULT_PERSONA, _str(4000)),
     "voice.de": Field("de_DE-thorsten-high", _str(80, VOICE)),
     "voice.en": Field("en_GB-alan-medium", _str(80, VOICE)),

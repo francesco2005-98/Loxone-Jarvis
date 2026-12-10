@@ -66,6 +66,8 @@ def build(*, source: str, area: str, text: str, reply: str, actions: list[str], 
         notes.append("Websuche über Gemini")
     if stats.get("gemini_error"):
         notes.append(f"Gemini-Fehler: {str(stats['gemini_error'])[:120]}")
+    if stats.get("gemini_retry"):
+        notes.append(f"Zweiter Versuch: {str(stats['gemini_retry'])[:160]}")
     if stats.get("input_tokens"):
         notes.append(f"Größte Anfrage an Gemini: {int(stats['input_tokens']):,} Tokens".replace(",", "."))
     if stats.get("model") and calls:

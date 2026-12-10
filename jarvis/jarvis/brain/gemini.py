@@ -16,6 +16,7 @@ from ..location import sun_times
 from ..settings import ANREDE_LABELS
 from ..loxone.catalog import ACTIONS
 from .prompt import SpeakerInfo, build_system
+from .quota import Block, Quota
 from .tools import ToolRunner, Turn, settled
 
 if TYPE_CHECKING:
@@ -29,14 +30,30 @@ MAX_STEPS = 6
 REPLY_TOKENS = 220
 DETAIL_TOKENS = 2048
 THINKING_HEADROOM = {None: 0, "minimal": 160, "low": 900, "medium": 2500, "high": 6000}
+# Gemini 2.5 counts thinking in tokens. Flash can switch it off, Pro needs at least 128.
+THINKING_BUDGET = {"minimal": 0, "low": 512, "medium": 2048, "high": 8192}
+PRO_MIN_BUDGET = 128
 HISTORY_ITEMS = 6
 # A web search that is still running after this long gets one short spoken line first.
 HOLD_AFTER = 1.0
 # Any answer still silent after this long gets "Einen Moment" first, so the wait is not mistaken for a failure.
 HOLD_ANY = 2.5
-# Longest wait for one request. A web search may take longer than a plain answer.
-ANSWER_TIMEOUT = 12.0
+# Longest wait for one request, retries included. A web search may take longer than a plain answer.
+ANSWER_TIMEOUT = 14.0
 SEARCH_TIMEOUT = 25.0
+# One attempt gets at most this long. A request that hangs leaves time for a second attempt, usually on the
+# fallback model, instead of using up the whole wait.
+ATTEMPT_TIMEOUT = 7.0
+SEARCH_ATTEMPT = 18.0
+# Less time than this left: no further attempt.
+MIN_ATTEMPT = 2.0
+MAX_ATTEMPTS = 3
+RETRY_PAUSE = 0.3
+# A whole answer, with all tool rounds, ends after this long.
+TURN_BUDGET = 22.0
+# The fallback when the chosen model is out of budget, overloaded or gone. Google keeps these names current.
+AUTO_FALLBACK = ("gemini-flash-lite-latest", "gemini-flash-latest")
+_BLOCKED_REPLY = ("SAFETY", "PROHIBITED", "BLOCKLIST", "SPII", "RECITATION")
 # A short answer is at most this many sentences, also when the model writes more.
 MAX_SENTENCES = 3
 # See the [Nachfrage] and [Ausführlich] rules in prompt.RULES.
@@ -60,9 +77,14 @@ def wants_detail(text: str) -> bool:
     """The speaker asks for an explanation rather than a quick answer."""
     return bool(_DETAIL.search(text or ""))
 REQUEST_TIMEOUT_MS = 25000
-# A warm HTTPS connection saves DNS and the TLS handshake on every sentence after a pause.
+# A warm HTTPS connection saves DNS and the TLS handshake. It is kept warm for a while after the last voice turn,
+# and opened again when someone says "Jarvis", while the sentence is still being spoken.
 WARM_SECONDS = 45
-KEEPALIVE_SECONDS = 300
+WARM_AFTER_USE = 900.0
+WARM_MIN_GAP = 20.0
+# Shorter than the warm-up interval plus a margin: an idle connection is closed by Jarvis before the far end
+# drops it, so no request ever goes out on a dead connection.
+KEEPALIVE_SECONDS = 55
 SUGGEST_TIMEOUT = 2.5
 SUGGEST_ASK = (
     "Gerade sofort ausgeführt: {done}. Gibt es im Sinne von VORSCHLÄGE eine naheliegende Folgeaktion? "
@@ -74,9 +96,19 @@ SUGGEST_ASK = (
 class BrainUnavailable(RuntimeError):
     """Gemini could not be reached or refused the key. Triggers the offline sentences."""
 
-    def __init__(self, detail: str, status: int | None = None):
+    def __init__(self, detail: str, status: int | None = None, block: Block | None = None):
         super().__init__(detail)
         self.status = status
+        # Set when the answer failed because every model is out of budget: why, and until when.
+        self.block = block
+
+
+class _Empty(Exception):
+    """A response without a word or a tool call."""
+
+    def __init__(self, cut: bool = False):
+        super().__init__("Leere Antwort" + (" (Tokenlimit vom Nachdenken aufgebraucht)" if cut else ""))
+        self.cut = cut
 
 
 class Brain:
@@ -89,8 +121,15 @@ class Brain:
         self._session = None
         self._models: list[str] = []
         self._models_at = 0.0
+        self.quota = Quota()
+        # A model that refused the thinking setting gets the next form: level, budget, none.
+        self._thinking_style: dict[str, str] = {}
+        self._styles_tried: dict[str, set[str]] = {}
+        self._used_at = 0.0
+        self._warmed_at = 0.0
         self.last_latency_ms: int | None = None
         self.last_error: str | None = None
+        self.last_model: str | None = None
 
     # ------------------------------------------------------------- client
     def _genai(self):
@@ -101,7 +140,9 @@ class Brain:
             from google import genai
             from google.genai import types
 
-            options = types.HttpOptions(timeout=REQUEST_TIMEOUT_MS)
+            # One attempt per request: retries are decided here, within the time a spoken answer may take. The
+            # library's own retry would otherwise sleep up to ten seconds after a dropped connection.
+            options = types.HttpOptions(timeout=REQUEST_TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1))
             session = self._http_session()
             if session is not None:
                 options.aiohttp_client = session
@@ -120,6 +161,8 @@ class Brain:
             self._session = aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(keepalive_timeout=KEEPALIVE_SECONDS, ttl_dns_cache=600, limit=8)
             )
+            # A client bound to a closed session would fail every request.
+            self._client = None
         return self._session
 
     async def close(self) -> None:
@@ -128,40 +171,104 @@ class Brain:
 
     async def keep_warm(self) -> None:
         while True:
-            if self.house.secrets.has("gemini.api_key"):
-                try:
-                    await self._genai().aio.models.get(model=self.model)
-                except Exception:  # noqa: BLE001
-                    log.debug("gemini warm-up failed", exc_info=True)
+            if time.monotonic() - self._used_at < WARM_AFTER_USE:
+                await self.warm()
             await asyncio.sleep(WARM_SECONDS)
+
+    async def warm(self) -> None:
+        """Open the connection to Gemini ahead of a request. Reads model details only, so it uses no budget."""
+        if not self.house.secrets.has("gemini.api_key") or time.monotonic() - self._warmed_at < WARM_MIN_GAP:
+            return
+        self._warmed_at = time.monotonic()
+        try:
+            await asyncio.wait_for(self._genai().aio.models.get(model=self.model), 5)
+        except Exception:  # noqa: BLE001
+            log.debug("gemini warm-up failed", exc_info=True)
+
+    def prewarm(self) -> None:
+        """Someone said "Jarvis": the connection is ready by the time the sentence is transcribed."""
+        self._used_at = time.monotonic()
+        if time.monotonic() - self._warmed_at >= WARM_MIN_GAP and self.house.secrets.has("gemini.api_key"):
+            self.house.background(self.warm(), "gemini-prewarm")
 
     @property
     def model(self) -> str:
         return self.house.settings.get("gemini.model")
 
-    def _thinking_level(self) -> str | None:
-        """Thinking level exists from Gemini 3 on; Flash can go down to minimal, which keeps voice turns fast."""
-        match = re.match(r"gemini-(\d+)", self.model)
-        if not match or int(match.group(1)) < 3:
+    def fallback_model(self) -> str | None:
+        """The model asked when the chosen one is out of budget, overloaded or gone. None when switched off."""
+        wanted = (self.house.settings.get("gemini.fallback_model") or "auto").strip()
+        primary = self.model
+        if wanted == "off":
             return None
-        flash = "flash" in self.model
+        if wanted != "auto":
+            return wanted if wanted != primary else None
+        light = "lite" in primary
+        for name in (AUTO_FALLBACK[1], AUTO_FALLBACK[0]) if light else AUTO_FALLBACK:
+            if name != primary and (not self._models or name in self._models):
+                return name
+        for name in self._models:
+            if name != primary and "flash" in name and ("lite" not in name) == light:
+                return name
+        return None
+
+    def _candidates(self) -> list[str]:
+        """Models in the order they are asked, without those that are out of budget right now."""
+        order = [self.model]
+        fallback = self.fallback_model()
+        if fallback:
+            order.append(fallback)
+        return [name for name in order if self.quota.blocked(name) is None]
+
+    # ----------------------------------------------------------- thinking
+    def _style(self, model: str) -> str:
+        """How this model takes a thinking setting: "level" (Gemini 3), "budget" (2.5) or "none"."""
+        if model in self._thinking_style:
+            return self._thinking_style[model]
+        match = re.match(r"gemini-(\d+)(?:\.(\d+))?", model)
+        if match is None:
+            # gemini-flash-latest and friends: whatever Google points them at. A refusal moves to the next form.
+            return "budget" if model.startswith("gemini-") else "none"
+        major, minor = int(match.group(1)), int(match.group(2) or 0)
+        if major >= 3:
+            return "level"
+        if (major, minor) >= (2, 5):
+            return "budget"
+        return "none"
+
+    def _thinking_level(self, model: str | None = None) -> str | None:
+        """Thinking level exists from Gemini 3 on; Flash can go down to minimal, which keeps voice turns fast."""
+        model = model or self.model
+        style = self._style(model)
+        if style == "none":
+            return None
+        flash = "flash" in model or "pro" not in model
         wanted = self.house.settings.get("brain.thinking")
         if wanted == "auto":
             wanted = "minimal" if flash else "low"
         elif flash and wanted == "low":
             # "low" still spends most of a second thinking. Voice turns stay on minimal.
             wanted = "minimal"
-        if not flash:
+        if style == "level" and not flash:
             # Pro models know only low and high.
             wanted = "high" if wanted == "high" else "low"
         return wanted
 
-    def _thinking(self):
+    def _budget(self, model: str, level: str) -> int:
+        budget = THINKING_BUDGET[level]
+        if "pro" in model and "flash" not in model:
+            budget = max(PRO_MIN_BUDGET, budget)
+        return budget
+
+    def _thinking(self, model: str | None = None):
         from google.genai import types
 
-        wanted = self._thinking_level()
+        model = model or self.model
+        wanted = self._thinking_level(model)
         if wanted is None:
             return None
+        if self._style(model) == "budget":
+            return types.ThinkingConfig(thinking_budget=self._budget(model, wanted))
         level = {
             "minimal": types.ThinkingLevel.MINIMAL,
             "low": types.ThinkingLevel.LOW,
@@ -169,6 +276,14 @@ class Brain:
             "high": types.ThinkingLevel.HIGH,
         }[wanted]
         return types.ThinkingConfig(thinking_level=level)
+
+    def _headroom(self, model: str | None = None) -> int:
+        model = model or self.model
+        level = self._thinking_level(model)
+        if level is not None and self._style(model) == "budget":
+            budget = self._budget(model, level)
+            return budget + 100 if budget else 0
+        return THINKING_HEADROOM[level]
 
     def _config(self, system: str, declarations: list[dict] | None = None, search: bool = False, long: bool = False):
         from google.genai import types
@@ -189,58 +304,170 @@ class Brain:
 
     def tokens(self, spoken: int) -> int:
         """An output limit for this many answer tokens, plus what the thinking level may use up first."""
-        return spoken + THINKING_HEADROOM[self._thinking_level()]
+        return spoken + self._headroom()
 
     def reply_tokens(self, long: bool = False) -> int:
         return self.tokens(DETAIL_TOKENS if long else REPLY_TOKENS)
 
-    async def generate(self, contents: list, config, *, output=None, grounded=False) -> Any:
-        from google.genai import errors
+    def _for_model(self, config, model: str):
+        """The same request for another model: its own thinking form and the matching headroom."""
+        if model == self.model and model not in self._thinking_style:
+            return config
+        update: dict[str, Any] = {"thinking_config": self._thinking(model)}
+        if config.max_output_tokens:
+            spoken = max(1, config.max_output_tokens - self._headroom(self.model))
+            update["max_output_tokens"] = spoken + self._headroom(model)
+        return config.model_copy(update=update)
 
+    # ------------------------------------------------------------ request
+    async def generate(self, contents: list, config, *, output=None, grounded=False, budget: float | None = None) -> Any:
+        """One answer from Gemini, with at most a few quick attempts inside the time a spoken reply may take.
+
+        A dropped connection, an empty or broken answer is tried once more. An exhausted budget, an overloaded or
+        missing model goes to the fallback model. Nothing is tried again once part of the answer was spoken.
+        """
         client = self._genai()
         started = time.monotonic()
+        self._used_at = started
         stats = turn_stats.get()
         searching = any(getattr(tool, "google_search", None) is not None for tool in (getattr(config, "tools", None) or []))
-        limit = SEARCH_TIMEOUT if searching else ANSWER_TIMEOUT
-        try:
-            if output is None:
+        total = SEARCH_TIMEOUT if searching else ANSWER_TIMEOUT
+        if budget is not None:
+            total = max(MIN_ATTEMPT, min(total, budget))
+        deadline = started + total
+        per_attempt = SEARCH_ATTEMPT if searching else ATTEMPT_TIMEOUT
+        failure: BrainUnavailable | None = None
+        skip: set[str] = set()
+        again: set[str] = set()
+        for _attempt in range(MAX_ATTEMPTS):
+            left = deadline - time.monotonic()
+            model = next((name for name in self._candidates() if name not in skip), None)
+            if model is None or (failure is not None and left < MIN_ATTEMPT):
+                break
+            spoken = len(output.sentences) if output is not None else 0
+            attempt_started = time.monotonic()
+            try:
                 response = await asyncio.wait_for(
-                    client.aio.models.generate_content(model=self.model, contents=contents, config=config), limit)
-            else:
-                response = await asyncio.wait_for(
-                    output.receive(self._receive_stream(client, contents, config, output, grounded)), limit)
-        except errors.APIError as exc:
-            self.last_error = f"{exc.code}: {exc.message}"[:200]
-            self._note_call(stats, started, self.last_error)
-            raise BrainUnavailable(self.last_error, exc.code) from exc
-        except (asyncio.TimeoutError, OSError) as exc:
-            self.last_error = f"{type(exc).__name__}: {exc}"[:200]
-            self._note_call(stats, started, self.last_error)
-            raise BrainUnavailable(self.last_error) from exc
-        except Exception as exc:  # noqa: BLE001  httpx and transport errors
-            if type(exc).__module__.startswith(("httpx", "aiohttp", "httpcore")):
-                self.last_error = f"{type(exc).__name__}: {exc}"[:200]
-                self._note_call(stats, started, self.last_error)
-                raise BrainUnavailable(self.last_error) from exc
-            raise
+                    self._request(client, model, contents, config, output, grounded), max(0.5, min(per_attempt, left)))
+                _check(response)
+            except Exception as exc:  # noqa: BLE001  classified below; programming errors are raised again
+                failure, step = self._failed(exc, model, min(per_attempt, left))
+                self._note_call(stats, attempt_started, str(failure), model=model)
+                log.info("gemini %s failed: %s", model, failure)
+                if output is not None and len(output.sentences) > spoken:
+                    # Part of the answer is out already. A second attempt would say it again.
+                    raise failure from exc
+                if step == "stop":
+                    raise failure from exc
+                if step == "retry-style":
+                    continue
+                if step == "same" and model not in again:
+                    again.add(model)
+                    if RETRY_PAUSE < deadline - time.monotonic() - MIN_ATTEMPT:
+                        await asyncio.sleep(RETRY_PAUSE)
+                    continue
+                skip.add(model)
+                if step == "other" and model not in again and not any(n not in skip for n in self._candidates()):
+                    # No other model to ask: one more try on this one, if it is not out of budget.
+                    skip.discard(model)
+                    again.add(model)
+                continue
+            self._succeeded(stats, attempt_started, started, model, response, failure)
+            return response
+        if failure is None:
+            failure = self._unavailable() or BrainUnavailable("Kein Gemini-Modell verfügbar")
+            self._note_call(stats, started, str(failure))
+        self.last_error = str(failure)[:200]
+        raise failure
+
+    async def _request(self, client, model: str, contents: list, config, output, grounded: bool) -> Any:
+        config = self._for_model(config, model)
+        self.quota.count(model)
+        if output is None:
+            return await client.aio.models.generate_content(model=model, contents=contents, config=config)
+        return await output.receive(self._receive_stream(client, model, contents, config, output, grounded))
+
+    def _failed(self, exc: Exception, model: str, waited: float) -> tuple[BrainUnavailable, str]:
+        """What went wrong, and what to do: "same" (try once more), "other" (fallback model) or "stop"."""
+        from google.genai import errors
+
+        if isinstance(exc, errors.APIError):
+            code = int(exc.code or 0)
+            detail = f"{code}: {exc.message}"[:200]
+            if code == 429:
+                block = self.quota.rate_limited(model, exc.details, exc.message or "")
+                self._log_block(model, block)
+                return BrainUnavailable(detail, 429, block), "other"
+            if code == 404:
+                block = self.quota.gone(model)
+                self._log_block(model, block)
+                return BrainUnavailable(detail, 404, block), "other"
+            if code == 503:
+                if self.fallback_model():
+                    self.quota.overloaded(model)
+                return BrainUnavailable(detail, 503), "other"
+            if code in (500, 502, 504):
+                return BrainUnavailable(detail, code), "same"
+            if code == 400 and "thinking" in (exc.message or "").lower():
+                tried = self._styles_tried.setdefault(model, set())
+                tried.add(self._style(model))
+                following = next((form for form in ("level", "budget", "none") if form not in tried), None)
+                if following:
+                    self._thinking_style[model] = following
+                    log.warning("%s refused the thinking setting, using %s", model, following)
+                    return BrainUnavailable(detail, 400), "retry-style"
+            return BrainUnavailable(detail, code), "stop"
+        if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+            return BrainUnavailable(f"TimeoutError: {model} hat nach {waited:.0f} s nicht geantwortet"), "other"
+        if isinstance(exc, _Empty):
+            return BrainUnavailable(f"{exc} von {model}"), "other" if exc.cut else "same"
+        if isinstance(exc, BrainUnavailable):
+            if any(word in str(exc) for word in _BLOCKED_REPLY):
+                return exc, "stop"
+            return exc, "same"
+        if isinstance(exc, OSError) or type(exc).__module__.startswith(("httpx", "aiohttp", "httpcore")):
+            return BrainUnavailable(f"{type(exc).__name__}: {exc}"[:200]), "same"
+        raise exc
+
+    def _unavailable(self) -> BrainUnavailable | None:
+        """Every model is out of budget or gone: the error that says why, and until when."""
+        blocks = [(name, block) for name in filter(None, (self.model, self.fallback_model()))
+                  if (block := self.quota.blocked(name)) is not None]
+        if not blocks:
+            return None
+        name, block = min(blocks, key=lambda item: item[1].until)
+        status = {"day": 429, "minute": 429, "gone": 404, "overload": 503}[block.reason]
+        return BrainUnavailable(f"{status}: {name} gesperrt ({block.reason}) {block.detail}".strip(), status, block)
+
+    def _log_block(self, model: str, block: Block) -> None:
+        what = {"day": "Tageskontingent erschöpft", "minute": "Minutenlimit erreicht", "gone": "Modell nicht verfügbar",
+                "overload": "Modell überlastet"}[block.reason]
+        until = datetime.fromtimestamp(block.until, self.house.settings.tz).strftime("%H:%M")
+        fallback = self.fallback_model()
+        then = f", solange fragt Jarvis {fallback}" if fallback and fallback != model else ""
+        self.house.events.log("ai", f"Gemini {model}: {what}", f"bis {until}{then}. {block.detail}".strip())
+
+    def _succeeded(self, stats, attempt_started: float, started: float, model: str, response, failure) -> None:
         meta = getattr(response, "usage_metadata", None)
-        self._note_call(stats, started, tokens=int(getattr(meta, "prompt_token_count", 0) or 0))
+        self._note_call(stats, attempt_started, tokens=int(getattr(meta, "prompt_token_count", 0) or 0), model=model)
+        if failure is not None and stats is not None:
+            stats["gemini_retry"] = f"nach „{str(failure)[:80]}“ beantwortet von {model}"
         self.last_latency_ms = int((time.monotonic() - started) * 1000)
         self.last_error = None
-        usage = getattr(response, "usage_metadata", None)
+        self.last_model = model
         searches = 0
         for candidate in getattr(response, "candidates", None) or []:
-            meta = getattr(candidate, "grounding_metadata", None)
-            if meta and meta.web_search_queries:
-                searches += len(meta.web_search_queries)
+            grounding = getattr(candidate, "grounding_metadata", None)
+            if grounding and grounding.web_search_queries:
+                searches += len(grounding.web_search_queries)
         self.house.usage.record(
-            input_tokens=(getattr(usage, "prompt_token_count", 0) or 0) + (getattr(usage, "tool_use_prompt_token_count", 0) or 0),
-            output_tokens=(getattr(usage, "candidates_token_count", 0) or 0) + (getattr(usage, "thoughts_token_count", 0) or 0),
+            input_tokens=(getattr(meta, "prompt_token_count", 0) or 0) + (getattr(meta, "tool_use_prompt_token_count", 0) or 0),
+            output_tokens=(getattr(meta, "candidates_token_count", 0) or 0) + (getattr(meta, "thoughts_token_count", 0) or 0),
             searches=searches,
         )
-        return response
 
-    def _note_call(self, stats: dict | None, started: float, error: str | None = None, tokens: int = 0) -> None:
+    def _note_call(self, stats: dict | None, started: float, error: str | None = None, tokens: int = 0,
+                   model: str | None = None) -> None:
         """For the Logs page: how long this sentence waited for Gemini before the first word could be spoken."""
         if stats is None:
             return
@@ -256,14 +483,15 @@ class Brain:
                 stats["speaking"] = True
             else:
                 stats["gemini_wait_ms"] = stats.get("gemini_wait_ms", 0.0) + (now - started) * 1000
-        stats["model"] = self.model
-        stats["thinking"] = self._thinking_level()
+        model = model or self.model
+        stats["model"] = model
+        stats["thinking"] = self._thinking_level(model)
         if error:
             stats["gemini_error"] = error
         else:
             stats["gemini_ok"] = True
 
-    async def _receive_stream(self, client, contents, config, output, grounded):
+    async def _receive_stream(self, client, model, contents, config, output, grounded):
         from google.genai import types
 
         stats = turn_stats.get()
@@ -272,7 +500,7 @@ class Brain:
         speak = grounded
         has_call = muted = False
         usage = grounding = finish = None
-        stream = await client.aio.models.generate_content_stream(model=self.model, contents=contents, config=config)
+        stream = await client.aio.models.generate_content_stream(model=model, contents=contents, config=config)
         async with aclosing(stream):
             async for chunk in stream:
                 output.check()
@@ -299,7 +527,7 @@ class Brain:
                             output.put(sentence)
         output.check()
         if finish not in (types.FinishReason.STOP, types.FinishReason.MAX_TOKENS):
-            raise BrainUnavailable(f"Gemini: {finish}")
+            raise BrainUnavailable(f"Gemini: {getattr(finish, 'name', finish) or 'Antwort ohne Abschluss'}")
         calls = [p.function_call for p in parts if p.function_call]
         if any(call.partial_args or call.will_continue for call in calls):
             raise BrainUnavailable("Unvollständiger Werkzeugaufruf")
@@ -344,7 +572,14 @@ class Brain:
             [types.Content(role="user", parts=[types.Part.from_text(text="Antworte nur mit: bereit")])],
             types.GenerateContentConfig(thinking_config=self._thinking(), max_output_tokens=self.tokens(50)),
         )
-        return {"ok": True, "model": self.model, "reply": (response.text or "").strip()[:60], "ms": self.last_latency_ms}
+        result = {"ok": True, "model": self.last_model or self.model, "reply": (response.text or "").strip()[:60],
+                  "ms": self.last_latency_ms}
+        if self.last_model and self.last_model != self.model:
+            block = self.quota.blocked(self.model)
+            why = {"day": "Tageskontingent erschöpft", "minute": "Minutenlimit erreicht", "gone": "nicht verfügbar",
+                   "overload": "überlastet"}.get(block.reason, "") if block else "antwortet nicht"
+            result["note"] = f"{self.model} {why}, geantwortet hat das Ausweichmodell {self.last_model}."
+        return result
 
     # -------------------------------------------------------------- answer
     def system_for(self, turn: Turn, config_available: bool) -> str:
@@ -445,17 +680,24 @@ class Brain:
         said = " ".join([*tags, turn.text])
         contents.append(types.Content(role="user", parts=[types.Part.from_text(text=said)]))
         text = ""
+        deadline = time.monotonic() + TURN_BUDGET
         for step in range(MAX_STEPS):
             if output:
                 output.check()
+            left = deadline - time.monotonic()
+            if step and left < MIN_ATTEMPT:
+                # The tool rounds used up the time. What the house did is still confirmed.
+                log.info("answer stopped after %s rounds, no time left", step)
+                text = self.house.coordinator.confirmation(turn) if turn.actions else ""
+                break
             if output and step == 0:
                 hold = asyncio.get_running_loop().call_later(HOLD_ANY, output.offer_hold, turn.hold)
                 try:
-                    response = await self.generate(contents, config, output=output)
+                    response = await self.generate(contents, config, output=output, budget=left)
                 finally:
                     hold.cancel()
             else:
-                response = await self.generate(contents, config)
+                response = await self.generate(contents, config, budget=left)
             if output:
                 output.check()
             candidate = (response.candidates or [None])[0]
@@ -694,6 +936,28 @@ _STATE_CLAIM = re.compile(
 def claims_state(text: str) -> bool:
     """ "Das Licht ist an", "Gedimmt auf 30 Prozent": says the house already is in the wanted state."""
     return bool(_STATE_CLAIM.search(text or ""))
+
+
+def _check(response: Any) -> None:
+    """A response with neither words nor a tool call is no answer, and neither is one the model broke off."""
+    candidates = getattr(response, "candidates", None) or []
+    if not candidates:
+        feedback = getattr(response, "prompt_feedback", None)
+        reason = getattr(feedback, "block_reason", None) if feedback is not None else None
+        if reason:
+            raise BrainUnavailable(f"Gemini: SAFETY {getattr(reason, 'name', reason)}")
+        raise _Empty()
+    candidate = candidates[0]
+    finish = getattr(candidate, "finish_reason", None)
+    name = getattr(finish, "name", None) or str(finish or "")
+    parts = getattr(getattr(candidate, "content", None), "parts", None) or []
+    useful = any(getattr(part, "function_call", None) or (getattr(part, "text", None) and not getattr(part, "thought", False))
+                 for part in parts)
+    if useful:
+        return
+    if name and name not in ("STOP", "MAX_TOKENS", "FINISH_REASON_UNSPECIFIED"):
+        raise BrainUnavailable(f"Gemini: {name}")
+    raise _Empty(cut=name == "MAX_TOKENS")
 
 
 def _whole(response: Any, text: str) -> str:
