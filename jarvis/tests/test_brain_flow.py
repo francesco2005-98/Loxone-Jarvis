@@ -545,7 +545,7 @@ def test_direct_question_retries_unwanted_silence_without_tools(setup):
     house, area, dimmer, gate, sent = setup
     client = FakeClient([text("[still]"), text("Zu Ihren Diensten.")])
     house.brain._genai = lambda: client
-    reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, "Bist du da?", "de", None))
+    reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, "Was ist ein Quasar?", "de", None))
     assert reply == "Zu Ihren Diensten." and not done and not sent
     assert len(client.models.calls) == 2
     assert not client.models.calls[-1]["config"].tools
