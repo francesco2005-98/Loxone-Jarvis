@@ -1,6 +1,7 @@
 import { api, ApiError, Live, sessionEnded } from "./api.js";
 import { $, busy, calm, clear, h, modal, toast } from "./dom.js";
-import { Scene } from "./scene.js";
+import { LANDING_MS, Scene } from "./scene.js";
+import mind from "./pages/mind.js";
 import overview from "./pages/overview.js";
 import ai from "./pages/ai.js";
 import mics from "./pages/mics.js";
@@ -11,6 +12,7 @@ import agenda from "./pages/agenda.js";
 import help from "./pages/help.js";
 
 const PAGES = {
+  mind: { module: mind, hash: "jarvis", footer: "00 / INSIDE JARVIS" },
   overview: { module: overview, hash: "uebersicht", footer: "01 / NEURAL COMMAND CENTER" },
   ai: { module: ai, hash: "ki", footer: "02 / INTELLIGENCE ENGINE" },
   mics: { module: mics, hash: "mikrofone", footer: "03 / VOICE IS THE INTERFACE" },
@@ -20,7 +22,7 @@ const PAGES = {
   live: { module: livePage, hash: "live", footer: "07 / LIVE" },
   logs: { module: logs, hash: "logs", footer: "08 / WHERE THE TIME GOES" },
 };
-const ORDER = ["overview", "ai", "mics", "loxone", "agenda", "help", "live", "logs"];
+const ORDER = ["mind", "overview", "ai", "mics", "loxone", "agenda", "help", "live", "logs"];
 const GATE_TITLE = "Dein Zuhause denkt mit.";
 const GATE_TAG = "DEINE KI. DEINE STIMME. DEINE KONTROLLE.";
 const PHASE_RANK = { speaking: 5, listening: 4, collecting: 4, thinking: 3, followup: 2, idle: 0 };
@@ -31,8 +33,9 @@ let scene;
 let current = null;
 let entered = false;
 let routeToken = 0;
+let arrived = false;
 let livePhase = null;
-const LEAVE_MS = 260;
+const LEAVE_MS = 240;
 // The cookie of a wall tablet that is never reloaded would run out after seven days.
 const RENEW_MS = 12 * 3600 * 1000;
 
@@ -52,6 +55,9 @@ const ctx = {
   },
   liveLevel: (level) => scene && scene.level(level),
   viewport: () => viewport(),
+  get scene() {
+    return scene;
+  },
   installPrompt: null,
   httpsPort: null,
   phases,
@@ -61,12 +67,7 @@ const viewport = () => (scene ? scene.size() : { w: window.innerWidth, h: window
 
 function gateGlobe(instant = false) {
   const { w, h: hgt } = viewport();
-  scene.setGlobe(w / 2, hgt * 0.42, Math.min(w, hgt) * 0.3, 1, instant);
-}
-
-function backgroundGlobe() {
-  const { w, h: hgt } = viewport();
-  scene.setGlobe(w * 0.78, hgt * 0.52, Math.min(w, hgt) * 0.38, 0.62);
+  scene.setGlobe(w / 2, hgt * 0.4, Math.min(w, hgt) * 0.25, 1, instant);
 }
 
 function dominantPhase() {
@@ -113,8 +114,8 @@ function moveUnderline(button) {
 }
 
 async function route() {
-  const hash = location.hash.replace("#", "") || "uebersicht";
-  const id = ORDER.find((key) => PAGES[key].hash === hash) || "overview";
+  const hash = location.hash.replace("#", "") || "jarvis";
+  const id = ORDER.find((key) => PAGES[key].hash === hash) || "mind";
   if (current && current.id === id) return;
   const token = ++routeToken;
   for (const btn of document.querySelectorAll("#nav button")) {
@@ -128,7 +129,9 @@ async function route() {
   nav.scrollTo({ left: button.offsetLeft - (nav.clientWidth - button.offsetWidth) / 2, behavior: calm.matches ? "auto" : "smooth" });
   $("#foot-center").textContent = PAGES[id].footer;
   $("#foot-progress").style.setProperty("width", `${((ORDER.indexOf(id) + 1) / ORDER.length) * 100}%`);
-  if (id !== "overview" && id !== "live") backgroundGlobe();
+  scene.fly(id === "mind" ? "map" : id);
+  const landed = new Promise((done) => setTimeout(done, calm.matches || !arrived ? 0 : LANDING_MS));
+  arrived = true;
   const leaving = current;
   current = null;
   if (leaving) {
@@ -137,9 +140,10 @@ async function route() {
     if (old) {
       old.classList.add("leaving");
       await new Promise((r) => setTimeout(r, LEAVE_MS));
-      if (token !== routeToken) return;
     }
   }
+  if (id !== "mind") await landed; // The way there is part of it, and building a page would make the flight stutter.
+  if (token !== routeToken) return;
   const view = clear($("#view"));
   const instance = PAGES[id].module(view, ctx) || {};
   current = { id, instance };
@@ -269,6 +273,11 @@ async function boot() {
     btn.addEventListener("click", () => ctx.navigate(btn.dataset.page));
   }
   window.addEventListener("hashchange", route);
+  $("#home").addEventListener("click", () => ctx.navigate("mind"));
+  window.addEventListener("keydown", (event) => {
+    const typing = event.target instanceof Element && event.target.closest("input, textarea, select");
+    if (event.key === "Escape" && entered && !typing && !$(".backdrop")) ctx.navigate("mind");
+  });
   window.addEventListener("resize", () => {
     moveUnderline(document.querySelector("#nav button.active"));
     if (!entered) gateGlobe(true);
