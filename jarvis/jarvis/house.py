@@ -48,6 +48,8 @@ from .voice.mics import MicManager
 from .voice.speaker import SpeakerRecognizer
 from .voice.live import early_model
 from .voice.acoustic import AcousticWake
+from .voice import ear
+from .voice.judge import Judge
 from .voice.stt import Recognizer
 
 log = logging.getLogger(__name__)
@@ -83,6 +85,7 @@ class House:
         self.piper = Piper(config.piper_url, self.settings, cache_dir=config.data_dir / "tts-cache")
         self.wake_detector = AcousticWake(config.models_dir / "wake" / "jarvis.json")
         self.stt = Recognizer(config.models_dir)
+        self.judge = Judge(self)
         self.speaker = SpeakerRecognizer(config.models_dir / "speaker" / "wespeaker_en_voxceleb_resnet34_LM.onnx")
         self.mcp = ConfigMcp(self.settings)
         self.speech = Speech(self)
@@ -135,6 +138,7 @@ class House:
         self._trace_worker = asyncio.create_task(self._save_traces())
         self.background(self._housekeeping(), "housekeeping")
         self._preload_recognition()
+        self.background(self._keep_ears_ready(), "ears")
         self.background(self._warm_voices(), "voice-warmup")
         self.background(self.brain.keep_warm(), "gemini-warm")
         self.background(self.refresh_phrases(), "phrases")
@@ -150,6 +154,16 @@ class House:
         except Exception as exc:  # noqa: BLE001
             log.error("Erkennungsmodell %s lässt sich nicht laden: %s", name, exc)
             self.events.log("voice", "Spracherkennung nicht bereit", f"Modell {name} lässt sich nicht laden")
+
+    async def _keep_ears_ready(self) -> None:
+        """What the recognition wants to know about the house is worked out while nobody speaks, not after a sentence."""
+        while True:
+            if self.stt.kroko is not None and self.coordinator.quiet_for() > 3:
+                try:
+                    await asyncio.to_thread(ear.prepare, self)
+                except Exception:  # noqa: BLE001 - The next sentence tries again.
+                    log.warning("Vorbereitung der Spracherkennung fehlgeschlagen", exc_info=True)
+            await asyncio.sleep(5)
 
     async def _warm_voices(self, attempts: int = 10) -> None:
         """Piper loads a voice on first use; doing that now keeps it out of the first answer."""
@@ -212,7 +226,7 @@ class House:
 
         await end("timers", parts.pop("timers"))  # First: an unfinished timer goes back into the database.
         await asyncio.gather(*(end(name, stop) for name, stop in parts.items()))
-        for finish in (self.feedback.close, self.sample.clear, self.history.flush, self.db.close):
+        for finish in (self.judge.close, self.feedback.close, self.sample.clear, self.history.flush, self.db.close):
             try:
                 finish()
             except Exception:  # noqa: BLE001

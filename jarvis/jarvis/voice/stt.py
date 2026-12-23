@@ -1,20 +1,18 @@
 """Local speech recognition. Audio never leaves the server.
 
-The default engine is Kroko, a German streaming Zipformer run by sherpa-onnx:
-about a tenth of a second for a command on four cores, and more accurate than
-Whisper small on room recordings. Whisper small and base stay selectable and
+The default engine is Kroko, a German streaming Zipformer with a search of our
+own (kroko.py): about a tenth of a second for a command on four cores, and more
+accurate than Whisper small on room recordings. Whisper small and base stay selectable and
 work exactly as before.
 """
 
 from __future__ import annotations
 
 import logging
-import math
 import os
 import re
-import tempfile
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -26,11 +24,7 @@ log = logging.getLogger(__name__)
 
 LANGS = ("de", "en")
 KROKO = "kroko"
-# The streaming model only emits the last words once it has heard silence after them.
-KROKO_TAIL_S = 1.6
 _KROKO_FILES = ("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
-# A modest nudge. The score is added per token, so a long name must not drown out the sentence.
-_HOTWORD_SCORE = 0.6
 
 _ENGLISH = {
     "the", "turn", "switch", "lights", "light", "please", "what", "is", "it", "time", "on", "off", "in",
@@ -52,6 +46,9 @@ class Transcript:
     lang: str
     confidence: float
     no_speech: float
+    # What Kroko made of the recording, for a closer look at it (ear.py): the encoded sound and the likely readings.
+    sound: np.ndarray | None = field(default=None, repr=False, compare=False)
+    readings: list = field(default_factory=list, repr=False, compare=False)
 
     @property
     def usable(self) -> bool:
@@ -65,7 +62,6 @@ class Recognizer:
         self._lock = threading.Lock()
         self._decode = threading.Lock()
         self._warned = False
-        self._bias = False
 
     @staticmethod
     def _threads() -> int:
@@ -87,50 +83,18 @@ class Recognizer:
         return WhisperModel(source, device="cpu", compute_type="int8", cpu_threads=self._threads(), num_workers=1)
 
     def _load_kroko(self):
-        import sherpa_onnx
+        from .kroko import Kroko
 
         path = self.models_dir / KROKO
         missing = [f for f in _KROKO_FILES if not (path / f).exists()]
         if missing:
             raise FileNotFoundError(f"Kroko-Modell fehlt in {path}: {', '.join(missing)}")
-        common = dict(
-            encoder=str(path / "encoder.onnx"),
-            decoder=str(path / "decoder.onnx"),
-            joiner=str(path / "joiner.onnx"),
-            tokens=str(path / "tokens.txt"),
-            num_threads=min(4, self._threads()),
-            sample_rate=16000,
-            feature_dim=80,
-            decoding_method="modified_beam_search",
-            max_active_paths=4,
-            blank_penalty=0.5,
-            model_type="zipformer2",
-            provider="cpu",
-            enable_endpoint_detection=False,
-        )
-        # Beam search keeps a few wordings instead of the first guess. blank_penalty
-        # stops the model dropping the last words. Names of the house are biased
-        # per sentence, so a room is not rewritten into a similar everyday word.
-        try:
-            vocab = _bpe_vocab(path / "tokens.txt")
-            recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
-                **common,
-                modeling_unit="bpe",
-                bpe_vocab=str(vocab),
-                hotwords_score=_HOTWORD_SCORE,
-            )
-            self._bias = True
-            return recognizer
-        except Exception:
-            log.warning("Kroko hört ohne Namensliste zu", exc_info=True)
-            self._bias = False
-        try:
-            return sherpa_onnx.OnlineRecognizer.from_transducer(**common)
-        except Exception:
-            log.warning("Kroko fällt auf die einfache Suche zurück", exc_info=True)
-            basic = {key: value for key, value in common.items() if key not in {"model_type", "blank_penalty", "max_active_paths"}}
-            basic["decoding_method"] = "greedy_search"
-            return sherpa_onnx.OnlineRecognizer.from_transducer(**basic)
+        return Kroko(path, min(4, self._threads()))
+
+    @property
+    def kroko(self):
+        """The loaded engine, or None. Never loads it."""
+        return self._models.get(KROKO)
 
     def preload(self, name: str) -> None:
         load_detector()
@@ -138,7 +102,8 @@ class Recognizer:
             name = "small"
         self._model(name)
 
-    def transcribe(self, pcm: bytes, *, model: str, language: str, prompt: str = "") -> Transcript:
+    def transcribe(self, pcm: bytes, *, model: str, language: str, prompt: str = "", raw: bytes | None = None) -> Transcript:
+        """raw: the same recording before high_pass(). Kroko hears both and errs less than with either one."""
         audio = prepare_audio(pcm16_to_float(pcm))
         if audio.size < 16000 * 0.3:
             return Transcript("", language if language in LANGS else "de", -9.0, 1.0)
@@ -146,7 +111,7 @@ class Recognizer:
             # Kroko is a German model; English-only households keep Whisper, as does an image without Kroko.
             model = "small"
         if model == KROKO:
-            return self._kroko(audio, language, prompt)
+            return self._kroko(audio, language, prepare_audio(pcm16_to_float(raw)) if raw and len(raw) == len(pcm) else None)
         return self._whisper(audio, model, language, prompt)
 
     def _kroko_installed(self) -> bool:
@@ -158,46 +123,19 @@ class Recognizer:
         return installed
 
     # ------------------------------------------------------------ kroko
-    def _kroko(self, audio: np.ndarray, language: str, prompt: str = "") -> Transcript:
-        text, confidence = self._listen(audio, hotwords_from_prompt(prompt) if self._bias else "")
+    def _kroko(self, audio: np.ndarray, language: str, raw: np.ndarray | None = None) -> Transcript:
+        engine = self._model(KROKO)
+        start, end = voiced(audio)
+        versions = [audio[start:end]] + ([raw[start:end]] if raw is not None else [])
+        with self._decode:
+            sound = engine.encode([np.ascontiguousarray(v) for v in versions])
+            readings = engine.listen(sound)
+        text = polish(readings[0].text) if readings else ""
         lang = language if language in LANGS else guess_language(text)
         if not text:
-            return Transcript("", lang, -9.0, 1.0)
-        return Transcript(text, lang, confidence, 0.0)
-
-    def again(self, pcm: bytes, words: list[str], score: float) -> str:
-        """The same recording once more, leaning on these words. Empty when Kroko is not the engine in use."""
-        if KROKO not in self._models or not self._bias:
-            return ""
-        audio = prepare_audio(pcm16_to_float(pcm))
-        if audio.size < 16000 * 0.3:
-            return ""
-        return self._listen(audio, "/".join(f"{word} :{score}" for word in words))[0]
-
-    def _listen(self, audio: np.ndarray, hotwords: str) -> tuple[str, float]:
-        recognizer = self._model(KROKO)
-        audio = trim_silence(audio)
-        tail = np.zeros(int(KROKO_TAIL_S * 16000), dtype=np.float32)
-        with self._decode:
-            try:
-                stream = recognizer.create_stream(hotwords) if hotwords else recognizer.create_stream()
-            except Exception:
-                log.debug("Namensliste übersprungen", exc_info=True)
-                stream = recognizer.create_stream()
-            # The streaming encoder expects short pieces. One long buffer leaves
-            # the start or the end of a sentence half decoded.
-            for start in range(0, audio.size, 1600):
-                stream.accept_waveform(16000, audio[start : start + 1600])
-                while recognizer.is_ready(stream):
-                    recognizer.decode_stream(stream)
-            stream.accept_waveform(16000, tail)
-            stream.input_finished()
-            while recognizer.is_ready(stream):
-                recognizer.decode_stream(stream)
-            result = recognizer.get_result_all(stream)
-        text = polish(re.sub(r"\s+", " ", result.text or "").strip())
-        probs = list(getattr(result, "ys_probs", None) or [])
-        return text, float(np.mean(probs)) if probs else 0.0
+            return Transcript("", lang, -9.0, 1.0, sound)
+        best = readings[0]
+        return Transcript(text, lang, best.score / max(best.tokens, 1), 0.0, sound, readings)
 
     # ---------------------------------------------------------- whisper
     def _whisper(self, audio: np.ndarray, model: str, language: str, prompt: str) -> Transcript:
@@ -259,35 +197,23 @@ def prepare_audio(audio: np.ndarray) -> np.ndarray:
     return np.clip(audio * (0.5 / level), -1.0, 1.0).astype(np.float32)
 
 
-def trim_silence(audio: np.ndarray, sample_rate: int = 16000) -> np.ndarray:
-    """Keep a short margin around the voice and drop a long quiet wait."""
+def voiced(audio: np.ndarray, sample_rate: int = 16000) -> tuple[int, int]:
+    """Where the voice starts and ends, with a short margin around it."""
     if audio.size < sample_rate:
-        return audio
+        return 0, audio.size
     frame = 320
     loud = [i for i in range(0, audio.size, frame) if float(np.max(np.abs(audio[i : i + frame]))) > 0.05]
     if len(loud) < 3:
-        return audio
+        return 0, audio.size
     start = max(0, loud[0] - int(0.2 * sample_rate))
     end = min(audio.size, loud[-1] + frame + int(0.6 * sample_rate))
-    if end - start < int(0.3 * sample_rate):
-        return audio
+    return (start, end) if end - start >= int(0.3 * sample_rate) else (0, audio.size)
+
+
+def trim_silence(audio: np.ndarray, sample_rate: int = 16000) -> np.ndarray:
+    """Keep a short margin around the voice and drop a long quiet wait."""
+    start, end = voiced(audio, sample_rate)
     return np.ascontiguousarray(audio[start:end])
-
-
-def hotwords_from_prompt(prompt: str) -> str:
-    """House names, one phrase per line, in the form Kroko's stream expects."""
-    seen: set[str] = set()
-    words: list[str] = []
-    for raw in re.split(r"[,/\n]+", prompt or ""):
-        word = raw.strip()
-        key = word.casefold()
-        if not 3 <= len(word) <= 40 or key in seen:
-            continue
-        seen.add(key)
-        words.append(word)
-        if len(words) >= 48:
-            break
-    return "/".join(words)
 
 
 def polish(text: str) -> str:
@@ -358,31 +284,6 @@ _MISHEARD = {
     "ahn": "an",
     "sagallo": "Sag Hallo",
 }
-
-
-def _bpe_vocab(tokens: Path) -> Path:
-    """The word pieces with scores, so a house name is split the way the model writes it.
-
-    A biased name only counts when its pieces are the ones the model emits. tokens.txt lists them by how
-    common they are but without the scores; a score that falls with the logarithm of the place splits
-    99 % of the words like the model does. ("Rollos" is "R-oll-o-s"; as "R-ol-lo-s" it was never found.)
-    """
-    lines = ["<unk>\t0", "<s>\t0", "</s>\t0"]
-    for raw in tokens.read_text(encoding="utf-8").splitlines():
-        piece, sep, place = raw.rpartition(" ")
-        if not sep or not piece or piece.startswith("<"):
-            continue
-        lines.append(f"{piece}\t{-2 - 0.9 * math.log(max(int(place), 1)):.4f}")
-    text = "\n".join(lines) + "\n"
-    dest = tokens.with_name("bpe.vocab")
-    try:
-        if not dest.exists() or dest.read_text(encoding="utf-8") != text:
-            dest.write_text(text, encoding="utf-8")
-        return dest
-    except OSError:
-        fallback = Path(tempfile.gettempdir()) / "jarvis-kroko-bpe.vocab"
-        fallback.write_text(text, encoding="utf-8")
-        return fallback
 
 
 def guess_language(text: str) -> str:

@@ -1,43 +1,41 @@
-"""A second try for a sentence the house does not understand.
+"""Which sentence was it? The step between the recogniser and the routing.
 
-An order that is understood goes its way untouched and costs nothing extra. Only when no local rule knows what to
-do with the words, Jarvis looks whether they sound nearly like an order of this house (grammar.py). If that is not
-clear enough, he listens to the same recording once more, now leaning on the words of orders, and needs both
-versions to point to the same sentence. Whatever stays unclear is passed on as it was heard.
+Kroko (kroko.py) writes down what it heard, and then looks at the same recording twice more, leaning on what is said
+in this house (wording.py). Every reading is rehearsed in a copy of the house (judge.py): does Jarvis know what to do
+with it, and would it switch something? The reading that fits best by sound, wording and sense is taken. Whatever
+would switch something without having been plainly heard must be close to what was heard and clearly ahead of any
+other order; otherwise the sentence is passed on as it was heard.
+
+With Whisper there is only the text. It is compared by sound with the orders of the house (grammar.py).
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from ..brain import quick, slots
-from . import grammar
+from . import grammar, wording
 from .correct import correct
+from .kroko import BOLD, CAREFUL
+from .stt import polish
 from .timing import mark
 from .wake import split_wake
 
 if TYPE_CHECKING:
     from ..areas import Area
     from ..house import House
+    from .judge import Verdict
     from .stt import Transcript
 
 log = logging.getLogger(__name__)
 
-# Words orders are made of. In the first try they would pull questions towards orders, so only the second try has them.
-_ORDER_WORDS = (
-    "Licht Lichter Lampe Rollos Rollo Rollladen Rollläden Jalousie Jalousien Raffstore Heizung Fenster Stimmung Szene Timer Prozent "
-    "Grad Musik Lautstärke runter hoch heller dunkler wärmer kälter Dimm Mach Schalte Fahr Stell Schließ Öffne Stopp Garagentor "
-    "Alarmanlage Einkaufsliste Erinnere Weck Bescheid einschalten ausschalten rückgängig"
-).split()
-_AGAIN_SCORE = 1.0
 _NETWORK_AGE_S = 600  # Moods arrive after the start and are renamed without a new revision.
-# Two versions of one sentence differ in a few sounds. More than that, and the second one is another sentence.
-_SAME_SENTENCE = 0.4
 
 _PARTS = re.compile(r",? und (?:dann |auch )?|, ")
 
@@ -75,73 +73,163 @@ def understood(house: "House", area: "Area", text: str) -> bool:
     return found is not None and found.command is not None and not found.question
 
 
-def words(house: "House", area_id: str | None) -> list[str]:
-    """Single words for the second try: those of the names in this house, then those of orders."""
-    names = re.findall(r"[A-Za-zÄÖÜäöüß]{3,}", house.coordinator._stt_prompt(area_id))
-    return list(dict.fromkeys([*names, *_ORDER_WORDS]))[:120]
+# ------------------------------------------------------------------------------ the readings of a recording
+# What speaks for a reading of the recording, learned on spoken test sentences (benchmarks/ear_weights.py).
+_WEIGHTS = {"sounds": 0.043, "tokens": 0.28, "wording": 0.029, "known_sentence": 0.73, "knows": 3.49, "orders": 1.12, "apart": -0.14, "off": -1.4}
+# A sentence that switches something and is not what was plainly heard has to be close to it, by sound and by score.
+_NEAR, _GAP, _CLEAR = 0.45, 25.0, 0.0
+_NEAR_QUESTION = 0.3
+_READINGS = 18
 
 
-def _first_part(text: str) -> str:
-    return _PARTS.split(text)[0]
+_ASKS = re.compile(r"(?:wie|was|wer|wen|wem|wann|wo|woher|wohin|warum|wieso|weshalb|welche[rsmn]?|ist|sind|hat|hast|habe?|haben|brennt|läuft|gibt|war|wird|darf|soll|muss)\b")
+_NO = re.compile(r"\b(?:kein\w*|nie|niemals|ohne)\b|\w*[ln]icht\w*")
+_KEEPS = re.compile(r"\b(?:morgens?|abends?|nachts?|heute|später|gleich|wenn|falls|sobald|täglich|werktags|\w+tags|uhr|minuten?|stunden?|sekunden?|"
+                    r"bescheid|erinnere?|timer|wecker|nur|außer|statt|oder|gestern)\b")
 
 
-async def _by_sound(house: "House", area: "Area", net: grammar.Network, text: str, other: str = "") -> str | None:
+@dataclass(frozen=True)
+class Reading:
+    text: str
+    clues: dict[str, float]
+    verdict: "Verdict"
+    plainly: bool = False  # what the recogniser wrote without any help
+
+    def worth(self, weights: dict[str, float] = _WEIGHTS) -> float:
+        return sum(weights[name] * value for name, value in self.clues.items())
+
+
+def _tidy(text: str) -> str:
+    """The search spells the same word in many ways: "im EsSzimmer" is "im Esszimmer"."""
+    return re.sub(r"(?<=\w)[A-ZÄÖÜ]+", lambda m: m[0].lower(), text)
+
+
+def _faithful(first: str, other: str) -> bool:
+    """Whether an order may stand for what was plainly heard. A question, a refusal and a time stay what they are."""
+    if _ASKS.match(first) and not _ASKS.match(other):
+        return False
+    if len(_NO.findall(first)) > len(_NO.findall(other)):
+        return False  # "Wohnzimmer nicht an" may be the "Wohnzimmerlicht", "Mach das Licht nicht an" stays a refusal.
+    return set(_KEEPS.findall(first)) <= set(_KEEPS.findall(other))
+
+
+def readings(house: "House", area: "Area", transcript: "Transcript", session=None) -> list[Reading]:
+    """Everything this recording could have been, each with what speaks for it. In a thread."""
+    engine = house.stt.kroko
+    words = wording.of(house)
+    heard: dict[str, tuple[str, float, int]] = {}
+    plainly = split_wake(transcript.text)[1] if split_wake(transcript.text)[0] else transcript.text
+    for reading in (*transcript.readings, *engine.listen(transcript.sound, words, lean=CAREFUL), *engine.listen(transcript.sound, words, lean=BOLD)):
+        woke, rest = split_wake(polish(reading.text))
+        text = _tidy(rest if woke else polish(reading.text))
+        key = wording.plain(text)
+        if key and (key not in heard or heard[key][1] < reading.score):
+            heard[key] = (heard[key][0] if key in heard else text, reading.score, reading.tokens)
+    first = wording.plain(plainly)
+    if not heard or not first:
+        return []
+    top = max(score for _, score, _ in heard.values())
+    if (like := _by_sound(house, area, network(house), plainly)) and wording.plain(like) not in heard:
+        heard[wording.plain(like)] = (like, top - 3 * grammar.distance(first, like), len(like) // 3)
+    ranked = sorted(heard.items(), key=lambda item: -(item[1][1] + 0.3 * words.of(item[0])))[:_READINGS]
+    if first in heard and first not in (key for key, _ in ranked):
+        ranked.append((first, heard[first]))
+    verdicts = house.judge.ask([text for _, (text, _, _) in ranked], area, session)
+    out = []
+    for (key, (text, score, tokens)), verdict in zip(ranked, verdicts):
+        apart = grammar.distance(first, key)
+        clues = {
+            "sounds": score - top, "tokens": float(tokens), "wording": words.of(key), "known_sentence": float(key in words.sentences),
+            "knows": float(verdict.knows), "orders": float(bool(verdict.orders) or verdict.critical), "apart": apart,
+            "off": apart / max(len(grammar.as_sounds(key)), 1),
+        }
+        out.append(Reading(plainly if key == first else text, clues, verdict, key == first))
+    return out
+
+
+def choose(found: list[Reading], weights: dict[str, float] = _WEIGHTS, near: float = _NEAR, gap: float = _GAP, clear: float = _CLEAR) -> Reading | None:
+    """The best reading. None when it is what was heard in the first place, or when nothing is sure enough."""
+    first = next((wording.plain(r.text) for r in found if r.plainly), "")
+    asks_gemini = any(r.plainly and r.verdict.open for r in found)
+    allowed = [r for r in found if r.plainly or not (r.verdict.orders or r.verdict.critical) or (
+        r.clues["off"] <= near and -r.clues["sounds"] <= gap and _faithful(first, wording.plain(r.text)))]
+    if asks_gemini:  # An open question only becomes one for the house when it nearly was one.
+        allowed = [r for r in allowed if r.plainly or r.verdict.orders or r.verdict.critical or r.clues["off"] <= _NEAR_QUESTION]
+    if not allowed:
+        return None
+    best = max(allowed, key=lambda r: r.worth(weights))
+    if best.plainly or best.verdict.open:
+        return None  # What Gemini answers stays as it was said: "Halogen" is not "hallo", however common that is here.
+    if best.verdict.orders or best.verdict.critical:
+        # Another order that is nearly as likely: "Küche" or "Kirche" may stay open, the room of a light may not.
+        rival = max((r.worth(weights) for r in found if r.verdict.knows and r.verdict.orders != best.verdict.orders), default=-math.inf)
+        if best.worth(weights) - rival < clear:
+            return None
+    return best
+
+
+# ------------------------------------------------------------------------------ by sound alone
+def _by_sound(house: "House", area: "Area", net: grammar.Network, text: str) -> str | None:
     """The order of this house these words sound like. Of several orders in one sentence each must be clear."""
     pieces = _PARTS.split(text.strip(" .!?"))
     if 1 < len(pieces) < 4:
-        found = [p if understood(house, area, p) else await _one(house, area, net, p, "") for p in pieces]
+        found = [p if understood(house, area, p) else _one(house, area, net, p) for p in pieces]
         if all(found):
             return " und ".join(found)
-    return await _one(house, area, net, text, other)
+    return _one(house, area, net, text)
 
 
-async def _one(house: "House", area: "Area", net: grammar.Network, text: str, other: str) -> str | None:
+def _one(house: "House", area: "Area", net: grammar.Network, text: str) -> str | None:
     fixed = correct(text, house)
-    if fixed != text and understood(house, area, fixed) and _apart(text, fixed) <= grammar.ONE[0]:
+    if fixed != text and understood(house, area, fixed) and grammar.distance(text, fixed) <= grammar.ONE[0] * max(len(grammar.as_sounds(fixed)), 1):
         return fixed
-    found = await asyncio.to_thread(grammar.guess, net, [text, other])
-    return found.text if found and found.safe(grammar.TWO if other else grammar.ONE) else None
+    found = grammar.guess(net, [text])
+    return found.text if found and found.safe(grammar.ONE) else None
 
 
-def _apart(first: str, second: str) -> float:
-    return grammar.distance(first, second) / max(len(grammar.as_sounds(second)), 1)
+# ------------------------------------------------------------------------------ the step itself
+def prepare(house: "House") -> None:
+    """Build everything the first sentence would otherwise wait for. In a thread."""
+    network(house)
+    wording.of(house)
+    house.judge.prepare()
 
 
-async def settle(house: "House", area_id: str | None, pcm: bytes, transcript: "Transcript", addressed: bool = True) -> "Transcript":
-    """The transcript, with better words if the first ones made no sense in this house. Never raises.
+async def settle(house: "House", area_id: str | None, transcript: "Transcript", addressed: bool = True, session=None) -> "Transcript":
+    """The transcript, with better words if there are any. Never raises.
 
     addressed: the sentence is surely meant for Jarvis. Without that it needs his name in front.
     """
     try:
-        return await _settle(house, area_id, pcm, transcript, addressed)
+        return await _settle(house, area_id, transcript, addressed, session)
     except Exception:  # noqa: BLE001 - The sentence as it was heard is always good enough to go on.
         log.warning("Zweiter Blick auf den Satz übersprungen", exc_info=True)
         return transcript
 
 
-async def _settle(house, area_id, pcm, transcript, addressed):
+async def _settle(house, area_id, transcript, addressed, session=None):
     area = house.areas.get(area_id) if area_id else None
-    if area is None or transcript.lang != "de" or not transcript.usable or not house.settings.get("brain.quick"):
+    if area is None or transcript.lang != "de" or not house.settings.get("brain.quick"):
         return transcript
+    session = session or house.coordinator.sessions.get(area_id)
+    if session is not None and (session.pending is not None or session.affair is not None):
+        return transcript  # The answer to a question of Jarvis is no order.
     woke, text = split_wake(transcript.text)
     if not woke:
         text = transcript.text
         if not addressed:
             return transcript
-    session = house.coordinator.sessions.get(area_id)
-    if session is not None and (session.pending is not None or session.affair is not None):
-        return transcript  # The answer to a question of Jarvis is no order.
-    if len(text) < 4 or len(text) > 90 or understood(house, area, text):
+    if len(text) > 160:
         return transcript
-    net = network(house)
-    better, how = await _by_sound(house, area, net, text), "sound"
-    if better is None and (grammar.may_be_order(text) or grammar.may_be_order(_first_part(text))):
-        again = await asyncio.to_thread(house.stt.again, pcm, words(house, area_id), _AGAIN_SCORE)
-        heard = split_wake(again)
-        again, how = heard[1] if heard[0] else again, "again"
-        if again and again != text and _apart(text, again) <= _SAME_SENTENCE and not grammar.invented(text, again):
-            better = again if understood(house, area, again) else await _by_sound(house, area, net, again, text)
-    if not better or re.findall(r"\w+", better.casefold()) == re.findall(r"\w+", text.casefold()):
+    if transcript.sound is not None and transcript.readings and house.stt.kroko is not None:
+        found = await asyncio.to_thread(readings, house, area, transcript, session)
+        best = choose(found)
+        better, how = (best.text, "search") if best else (None, "")
+    elif not transcript.usable or len(text) < 4 or understood(house, area, text):
+        return transcript
+    else:
+        better, how = await asyncio.to_thread(_by_sound, house, area, network(house), text), "sound"
+    if not better or wording.plain(better) == wording.plain(text):
         return transcript
     mark("misheard", how)
-    return replace(transcript, text=f"Jarvis, {better}" if woke else better)
+    return replace(transcript, text=f"Jarvis, {better}" if woke else better, confidence=max(transcript.confidence, -1.0), no_speech=0.0)

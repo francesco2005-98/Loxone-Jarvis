@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import asyncio
 import hashlib
 import json
 import logging
@@ -373,6 +372,8 @@ def recognise(recognizer, sounds, *, model: str = "kroko", house=None, area=None
     if house is None:
         house, area = the_house()
     house.stt = recognizer
+    if recognizer.kroko is not None:
+        ear.prepare(house)
     level = int(house.settings.get("mic.noise_filter"))
     prompt = house.coordinator._stt_prompt(area.id)
     out = []
@@ -382,9 +383,8 @@ def recognise(recognizer, sounds, *, model: str = "kroko", house=None, area=None
         if data is None:
             text, usable, confidence = "", False, -9.0
         else:
-            data = high_pass(data, level)
-            t = recognizer.transcribe(data, model=model, language="de", prompt=prompt)
-            t = asyncio.run(ear.settle(house, area.id, data, t))
+            t = recognizer.transcribe(high_pass(data, level), model=model, language="de", prompt=prompt, raw=data)
+            t = asyncio.run(ear.settle(house, area.id, t))
             text, usable, confidence = t.text, t.usable, t.confidence
         ms = (time.perf_counter() - started) * 1000
         wanted, got = words(item.text), words(correct(text, house))

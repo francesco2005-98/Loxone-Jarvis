@@ -1,0 +1,875 @@
+# Written by benchmarks/make_sentences.py. Shapes of sentences, see voice/wording.py.
+abbrechen
+ach nein doch nicht
+aktiviere {mood}
+aktiviere {mood} {in}
+alle beide
+alle heizungen auf {degrees} grad
+alle heizungen außer {in} auf {degrees} grad
+alle lampen aus aber nicht {in} und nicht {in}
+alle lichter an
+alle lichter aus
+alle lichter außer {in} aus
+alle lichter außer {in} in einer halben stunde aus
+alle lichter im ganzen haus aus
+alle lichter {in} an
+alle lichter {in} aus
+alle rollos außer {in} hoch
+alle rollos außer {in} runter
+alle rollos hoch
+alle rollos im ganzen haus hoch
+alle rollos runter
+alle tore außer dem garagentor auf
+alles aus
+alles außer dem hoftor zu
+anna machte das licht aus
+auch {in}
+auf welcher stufe läuft die lüftung
+auf wie viel grad steht die heizung {in}
+auf {percent} prozent
+außenlicht an
+badheizung auf einundzwanzig komma fünf grad
+badheizung auf {degrees} grad
+beide
+beleuchtung {in} aus
+bin wieder da
+bis auf das {room} bitte alle rollos runterfahren
+bis auf {in} alle lichter aus
+bis einundzwanzig uhr {in} auf {degrees} grad heizen
+bist du da
+bitte den {device} ausmachen
+bitte den {device} einschalten
+bitte den {device} {in} ausmachen
+bitte den {device} {in} einschalten
+bitte die {device} {in} ausmachen
+bitte die {device} {in} einschalten
+bitte nicht das licht {in} anmachen
+bitte nicht das licht {in} ausschalten
+bitte {in} das licht anmachen
+bitte {in} das licht ausschalten
+brennt {in} licht
+brennt {in} noch licht
+buchstabiere jahreszeit
+buchstabiere maier mit dem natoalphabet
+buchstabiere rhythmus
+butter ist alle setz sie auf die einkaufsliste
+büroheizung auf einundzwanzig komma fünf grad
+büroheizung auf {degrees} grad
+bürorollo auf halb
+bürorollo hoch
+bürorollo runter
+danke
+danke das wars
+dann mach es aus
+das erste
+das gleiche {in}
+das letzte
+das licht
+das licht {in}
+das licht {in} auf {percent} prozent dimmen
+das licht {in} bitte anmachen
+das licht {in} bitte ausschalten
+das licht {in} bitte ganz schwach so {percent} prozent
+das licht {in} kann an
+das licht {in} kann aus
+das licht {in} soll angehen
+das licht {in} soll ausgehen
+das licht {in} soll nicht angehen
+das licht {in} soll nicht ausgehen
+das licht {in} soll nur noch halb so hell sein
+das linke
+das rechte
+das zweite
+davon die hälfte
+deckenlicht {in} an
+den rechten
+der kleine schläft gleich mach {in} das rollo runter
+der linke bitte
+die beleuchtung {in} an
+die beleuchtung {in} aus
+die beschattung
+die sonne blendet {in} fahr das rollo auf {percent} prozent
+die {device} kann jetzt aus
+dimm das deckenlicht auf {percent} prozent
+dimm das licht auf {percent} prozent
+dimm das licht {in} auf {percent} prozent
+dimm das licht {in} in {count} minuten langsam aus
+dimmte das licht {in} auf {percent} prozent
+doch nicht
+doch wieder aus
+dreh die heizung {in} auf einundzwanzig komma fünf grad
+dreh die heizung {in} auf {degrees} grad
+dreh die heizung {in} runter
+dreh die heizung {in} um {hour} grad hoch
+du bist toll
+dunkler
+ein bisschen dunkler
+ein bisschen heller
+erinnere mich in {count} minuten an
+erinnere mich in {count} minuten an die wäsche
+erinnere mich jeden montag um {hour} uhr an die mülltonne
+erinnere mich morgen früh um halb acht an den zahnarzt
+erinnere mich morgen um {hour} uhr an den zahnarzt
+erinnere mich um {hour} uhr an
+erzähl mir einen witz
+es ist viel zu warm {in}
+es ist zu hell {in}
+es ist zu kalt {in}
+etwas dunkler
+etwas heller
+fahr alle rollläden hoch bloß nicht {in}
+fahr alle rollos hoch aber nicht {in}
+fahr alle rollos im haus runter
+fahr alle rollos runter aber nicht {in}
+fahr das rollo {in} hoch
+fahr das rollo {in} runter
+fahr den rollladen im keller runter
+fahr den rollladen {in} hoch
+fahr den rollladen {in} runter
+fahr die jalousie {in} hoch
+fahr die jalousie {in} runter
+fahr die jalousien hoch
+fahr die jalousien {in} auf die hälfte
+fahr die jalousien {in} hoch
+fahr die jalousien {in} runter
+fahr die raffstores {in} hoch
+fahr die raffstores {in} runter
+fahr die rollläden {in} hoch
+fahr die rollläden {in} runter
+fahr die rollos {in} auf {percent} prozent
+fahr die rollos {in} hoch
+fahr die rollos {in} nicht hoch
+fahr die rollos {in} nicht runter
+fahr die rollos {in} runter
+fahr die rollos {in} und {in} hoch
+fahr heute abend um {hour} alle rollos runter
+fahr sie runter
+fahr werktags um halb sieben die rollos {in} hoch
+fahr {in} den raffstore hoch
+falsch {in}
+fardi jalousien {in} runter
+garagentor bitte zumachen
+gib mir einen statusbericht
+gute nacht
+guten morgen
+guten morgen mach das licht an
+hab ich das licht {in} angelassen
+hab ich noch einen timer laufen
+habe ich das licht {in} angelassen
+habe ich {in} das licht angelassen
+haben wir milch auf der einkaufsliste
+haben wir noch irgendwo ein fenster offen
+hallo
+hallo jarvis
+hallo jarvis licht aus
+halt
+halt die rollos {in} an
+heiz {in} auf einundzwanzig komma fünf grad
+heiz {in} auf {degrees} grad
+heizung in {room} und {room} auf {degrees} grad
+heizung {in} auf automatik
+heizung {in} auf einundzwanzig komma fünf grad
+heizung {in} auf {degrees} grad
+heizung {in} für eine stunde auf zweiundzwanzig komma fünf grad
+heizung {in} für eine stunde auf {degrees} grad
+heizung {in} höher
+heizung {room} {degrees} grad
+heller
+hundert euro plus {percent} prozent
+hörst du mich
+ich bin wieder da
+ich bin wieder zu hause
+ich friere
+ich gehe jetzt ins bett
+ich gehe schlafen
+ich gehe zur arbeit
+ich hätte gern licht {in}
+ich mache mich jetzt auf den weg zur arbeit
+ich meine das {room}
+ich meinte {in}
+ich muss los
+ich möchte dass du das licht {in} anmachst
+ich möchte dass du das licht {in} ausmachst
+ich will gleich duschen stell das {room} auf {degrees} grad
+ich will {in} noch ein bisschen lesen
+im ganzen haus bitte auf {degrees} grad heizen
+in welchem zimmer ist es am wärmsten
+in {count} minuten alle lichter außer {in} aus
+ist alles zu
+ist alles zu und aus
+ist das dachfenster offen
+ist das fenster {in} zu
+ist das garagentor eigentlich noch offen
+ist das garagentor offen
+ist das garagentor zu
+ist das hoftor noch auf
+ist das hoftor offen
+ist das licht {in} an
+ist das licht {in} aus
+ist das licht {in} noch an
+ist das rollo {in} zu
+ist das {opening} offen
+ist das {opening} zu
+ist der raffstore {in} oben
+ist die alarmanlage an
+ist die alarmanlage scharf
+ist die heizung {in} an
+ist die {room} offen
+ist die {room} zu
+ist es {in} warm genug
+ist es {in} wärmer als {in}
+ist ganz schön dunkel hier mach mal an
+ist gerade jemand {in}
+ist im haus alles aus
+ist irgendwo noch licht an
+ist jemand {in}
+ist morgen feiertag
+ist noch ein fenster offen
+ist oben noch irgendwo licht an
+ist zweitausendachtundzwanzig ein schaltjahr
+ist {in} das licht an
+ist {in} ein fenster offen
+ist {in} noch licht an
+ja
+ja auf {count} minuten
+ja bitte
+jalousie hoch
+jalousie runter
+jalousie {in} auf
+jalousie {in} auf {percent} prozent
+jalousie {in} herunter
+jalousie {in} hoch
+jalousie {in} rauf
+jalousie {in} runter
+jalousie {in} zu
+jalousie {room} süd runter
+jalousien hoch
+jalousien runter
+jalousien {in} herunter
+jalousien {in} rauf
+jeden abend um {hour} uhr alle lichter im haus außer {in} aus
+kannst du bitte den {device} ausmachen
+kannst du bitte den {device} einschalten
+kannst du bitte die {device} ausmachen
+kannst du bitte die {device} einschalten
+kannst du bitte überall das licht ausmachen außer {in}
+kannst du das licht {in} anmachen
+kannst du das licht {in} auf {percent} prozent dimmen
+kannst du das licht {in} ausmachen
+kannst du das licht {in} einschalten
+kannst du das licht {in} und {in} ausmachen
+kannst du das rollo {in} hochfahren
+kannst du das rollo {in} runterlassen
+kannst du den rollladen {in} hochfahren
+kannst du den rollladen {in} runterlassen
+kannst du die heizung {in} auf einundzwanzig komma fünf grad stellen
+kannst du die heizung {in} auf {degrees} grad stellen
+kannst du die jalousie {in} hochfahren
+kannst du die jalousie {in} runterlassen
+kannst du die jalousien {in} hochfahren
+kannst du die jalousien {in} runterlassen
+kannst du die raffstores {in} hochfahren
+kannst du die raffstores {in} runterlassen
+kannst du die rollläden {in} hochfahren
+kannst du die rollläden {in} runterlassen
+kannst du die rollos {in} hochfahren
+kannst du die rollos {in} runterlassen
+kannst du mal {in} das licht anmachen
+kannst du mal {in} das licht ausschalten
+kannst du {in} das licht anmachen
+kannst du {in} das licht ausmachen
+kannst du {in} die jalousie runterfahren
+kannst du {in} mal kurz licht machen ich seh nichts
+keins davon
+kinderzimmerheizung auf einundzwanzig komma fünf grad
+kinderzimmerheizung auf {degrees} grad
+kinderzimmerrollo auf halb
+kinderzimmerrollo hoch
+kinderzimmerrollo runter
+kinomodus
+knips das licht {in} aus
+könntest du bitte das licht {in} anmachen
+könntest du bitte das licht {in} ausschalten
+könntest du bitte mal das licht {in} anmachen
+könntest du das {stem}licht halb so hell machen
+küchenrollo auf halb
+küchenrollo hoch
+küchenrollo runter
+lamellen {in} auf {percent} prozent
+lampe {in} an
+lass das licht {in} an
+lass das licht {in} aus
+lass das licht {in} bitte an
+lass das licht {in} über {count} minuten langsam ausgehen
+lass das rollo {in} einen spalt offen
+lass {in} die rollläden runter
+lass {in} die rollos herunter
+lass {in} die rollos rauf
+lauter
+lautstärke auf {percent} prozent
+lautstärke dreißig
+leiser
+leuchtet {in} noch was
+licht
+licht an
+licht an der {device} an
+licht an rollos runter
+licht auf {percent} prozent
+licht aus
+licht aus bitte jarvis
+licht aus und rollos runter
+licht aus und stell die heizung auf {degrees} grad
+licht in {room} und {room} an und rollos in {room} runter
+licht in {room} und {room} auf {percent} prozent
+licht zum kochen {in}
+licht {in} an
+licht {in} an und {in} aus
+licht {in} an {in} aus
+licht {in} anknipsen
+licht {in} auf maximum
+licht {in} auf zweihundert prozent
+licht {in} auf {percent} prozent
+licht {in} aus
+licht {in} aus danke
+licht {in} aus licht {in} aus
+licht {in} aus und dann die rollos runter
+licht {in} ausschalten
+licht {in} halb so hell
+licht {in} um {percent} prozent heller
+licht {in} und {in} aus
+licht {in} {in} und {in} aus
+licht {room} an
+lichtstimmung lesen
+lieber einundzwanzig
+lieber sechzig
+lies mir meine erinnerungen vor
+links
+läuft die heizung {in}
+lösch bitte alle timer
+lösch den timer
+lüftung auf drei
+mach alle lampen {in} an
+mach alle lampen {in} aus
+mach alle lichter aus
+mach alle lichter aus außer {in}
+mach alle türen außer der haustür auf
+mach bitte das licht aus
+mach bitte das licht zum fernsehen
+mach bitte das licht {in} an danke
+mach bitte das licht {in} aus danke
+mach bitte das licht {in} aus ja
+mach bitte den {device} an
+mach bitte den {device} aus
+mach bitte die {device} an
+mach bitte die {device} aus
+mach bitte mal schnell das licht {in} an
+mach bitte mal schnell das licht {in} aus
+mach das dachfenster zu
+mach das deckenlicht aus
+mach das garagentor auf
+mach das licht am fernseher an
+mach das licht am fernseher {in} an
+mach das licht an
+mach das licht an {in}
+mach das licht aus
+mach das licht aus {in}
+mach das licht dunkler
+mach das licht heller
+mach das licht im keller an
+mach das licht in {count} minuten aus
+mach das licht in {room} {room} und {room} aus
+mach das licht {in} an
+mach das licht {in} an und {in} aus
+mach das licht {in} auf {percent} prozent
+mach das licht {in} aus
+mach das licht {in} aus und die heizung auf {degrees} grad
+mach das licht {in} aus und die jalousie hoch
+mach das licht {in} aus und die rollos runter
+mach das licht {in} aus und {in} aus
+mach das licht {in} doppelt so hell
+mach das licht {in} etwas dunkler
+mach das licht {in} etwas heller
+mach das licht {in} heller
+mach das licht {in} heute mal nicht aus
+mach das licht {in} in {count} minuten aus
+mach das licht {in} nicht an
+mach das licht {in} nicht aus
+mach das licht {in} und {in} aus
+mach das licht {in} viel heller
+mach das nachttischlicht an
+mach das rollo {in} zu
+mach das rückgängig
+mach das wieder aus
+mach das {device} an
+mach das {opening} auf
+mach das {opening} zu
+mach den wecker aus
+mach den {device} an
+mach den {device} aus
+mach den {device} nicht an
+mach den {device} nicht aus
+mach die beleuchtung {in} an
+mach die heizung {in} um {hour} grad wärmer
+mach die musik lauter
+mach die musik leiser
+mach die rollos ein stück runter
+mach die rollos zu
+mach die rollos {in} auf
+mach die rollos {in} halb runter
+mach die rollos {in} zu
+mach die {device} an
+mach die {device} aus
+mach die {device} nicht an
+mach die {device} nicht aus
+mach die {device} {in} an
+mach die {room} auf
+mach doch mal das licht {in} aus
+mach es an
+mach es aus
+mach es dunkler
+mach es gemütlich
+mach es heller
+mach es uns hier schön gemütlich
+mach es wieder aus
+mach es {in} doppelt so hell
+mach es {in} dunkler
+mach es {in} ein grad wärmer
+mach es {in} kälter
+mach es {in} wärmer
+mach es {in} zwei grad wärmer
+mach im ganzen haus das licht aus
+mach in einer halben stunde das licht {in} aus
+mach in {count} minuten das licht aus
+mach jeden abend um {hour} das licht {in} an
+mach jeden abend um {hour} uhr das garagentor zu
+mach jeden morgen um {hour} {in} das licht an
+mach jeden tag eine halbe stunde vor sonnenuntergang das licht {in} an
+mach licht
+mach mal das licht an
+mach mal licht {in}
+mach mal musik an
+mach mal {in} und {in} licht
+mach mir einen kartoffeltimer über {count} minuten
+mach mir mal licht {in}
+mach montags um {hour} uhr das licht {in} an
+mach morgen das licht {in} an
+mach nur die {device} an
+mach sie aus
+mach um {hour} uhr das licht {in} an
+mach um {hour} uhr das licht {in} aus
+mach unten alle lichter aus
+mach werktags um {hour} uhr dreißig uhr das licht {in} an
+mach {in} das licht an
+mach {in} das licht auf {percent} prozent
+mach {in} das licht aus
+mach {in} das licht aus und fahr die rollos runter
+mach {in} das rollo rauf
+mach {in} das rollo zu
+mach {in} den rollladen rauf
+mach {in} den rollladen zu
+mach {in} die heizung auf einundzwanzig komma fünf grad
+mach {in} die heizung auf {degrees} grad
+mach {in} die jalousie rauf
+mach {in} die jalousie zu
+mach {in} die jalousien rauf
+mach {in} die jalousien zu
+mach {in} die raffstores rauf
+mach {in} die raffstores zu
+mach {in} die rollläden rauf
+mach {in} die rollläden zu
+mach {in} die rollos rauf
+mach {in} die rollos zu
+mach {in} mal schatten
+mach {in} schatten
+mach {in} und {in} das licht aus
+mach überall das licht aus
+mach überall die rollos runter
+machst du bitte das licht {in} an
+machst du bitte das licht {in} aus
+mehr licht
+mehr licht {in}
+merk dir anna hat am drei mai geburtstag
+merk dir dass die mülltonne donnerstags geholt wird
+merk dir dass die tonne donnerstags kommt
+merk dir der ersatzschlüssel liegt in der kommode
+mir ist kalt {in}
+mir ist zu heiß
+mir ist {in} zu kalt
+morgen um {hour} alle rollos außer {in} hoch
+musik an
+musik aus
+nein
+nein aus
+nein danke
+nein doch nicht
+nein ich meinte {in}
+nein runter
+nein {degrees} grad
+nein {in}
+neues spiel mit anna und ben
+nicht {in} sondern {in}
+nimme das licht auf {percent} prozent
+noch dunkler
+noch ein grad wärmer
+noch einen
+noch etwas heller
+noch heller
+nudeltimer {count} minuten
+nummer eins
+nächstes lied
+pause
+pizza oder pasta entscheide du
+punkt für anna
+raffstore {in} zu
+raffstores {in} herunter
+raffstores {in} rauf
+rechne dreihundert gramm mehl von vier auf sechs personen um
+rechne mal achtundvierzig durch sieben
+rollladen hoch
+rollladen runter
+rollladen {in} herunter
+rollladen {in} hoch
+rollladen {in} nur halb runter
+rollladen {in} rauf
+rollladen {in} runter
+rollläden {in} herunter
+rollläden {in} rauf
+rollläden {in} runter
+rollo {in} anhalten
+rollo {in} auf
+rollo {in} auf {percent} prozent
+rollo {in} einen spalt auf
+rollo {in} fast zu so {percent} prozent
+rollo {in} herunter
+rollo {in} hoch
+rollo {in} rauf
+rollo {in} runter
+rollo {in} zu
+rollos auf {percent} prozent
+rollos hoch
+rollos in {room} und {room} runter
+rollos runter
+rollos {in} halb zu
+rollos {in} herunter
+rollos {in} hoch
+rollos {in} rauf
+rollos {in} runter
+rollos {in} stopp
+rollos {in} und {room} zu
+rollos {in} zu
+ruf alle zum essen
+sag bescheid wenn die temperatur {in} unter {degrees} grad fällt
+sag bitte im ganzen haus das essen steht auf dem tisch
+sag im ganzen haus das essen ist fertig
+sag mal in welchen räumen ist noch licht an
+sag mir bescheid wenn das garagentor aufgeht und das hoftor offen ist
+sag mir bescheid wenn das garagentor länger als {count} minuten offen ist
+sag mir bescheid wenn es anfängt zu regnen
+sag mir die temperatur {in}
+sag mir in {count} minuten bescheid dass die wäsche fertig ist
+sag überall bescheid dass wir gleich losfahren
+schalt das licht {in} an
+schalt das licht {in} aus
+schalt mal eben das licht {in} an
+schalte alle lampen aus nur {in} nicht
+schalte bitte im ganzen haus das licht aus nur nicht {in}
+schalte das licht {in} aus
+schalte das licht {in} aus und das licht {in} aus
+schalte das licht {in} ein
+schalte den {device} aus
+schalte den {device} ein
+schalte den {device} {in} aus
+schalte den {device} {in} ein
+schalte die alarmanlage scharf
+schalte die {device} aus
+schalte die {device} ein
+schalte die {device} {in} aus
+schalte die {device} {in} ein
+schalte es wieder aus
+schalte morgen um {hour} das licht {in} an
+scheiterte das licht {in} aus
+schieb den wecker auf halb neun
+schlafzimmerheizung auf einundzwanzig komma fünf grad
+schlafzimmerheizung auf {degrees} grad
+schlafzimmerrollo auf halb
+schlafzimmerrollo hoch
+schlafzimmerrollo runter
+schließ das fenster {in}
+schließ das {opening}
+schreib noch klopapier und zahnpasta auf die einkaufsliste
+sei so gut und mach das licht {in} an
+sei so gut und mach das licht {in} aus
+setz drei eier auf die einkaufsliste
+setz eier auf die einkaufsliste
+setz milch und brot auf die einkaufsliste
+sind alle fenster zu
+sind alle lichter aus
+sind die rollos {in} oben
+sind die rollos {in} unten
+sind {in} die rollos unten
+so wir sind wieder zu hause
+spiegellicht {in} an
+spiel ein bisschen musik
+spiel musik
+starte die stoppuhr
+statusbericht
+steht das hoftor offen
+stell bitte einen timer für die pizza auf eine viertelstunde
+stell das licht {in} auf {percent} prozent
+stell den wecker auf sieben uhr
+stell den wecker auf {hour} uhr
+stell die heizung auf automatik
+stell die heizung auf {degrees} grad
+stell die heizung {in} auf automatik
+stell die heizung {in} auf einundzwanzig komma fünf grad
+stell die heizung {in} auf {degrees} grad
+stell die heizung {in} drei grad höher
+stell die heizung {in} für {count} stunden auf {degrees} grad
+stell die heizung {in} nicht höher
+stell die jalousie {in} auf {percent} prozent
+stell die lamellen {in} senkrecht
+stell die lüftung auf stufe zwei
+stell die temperatur {in} auf hundert grad
+stell einen timer auf {count} minuten
+stell hier {degrees} grad ein
+stell mir einen timer auf eine viertelstunde
+stell mir für die eier einen timer auf {count} minuten
+stell morgen um {hour} die heizung {in} auf hundert grad
+stell überall die rollos auf {percent} prozent
+stelle die heizung ins {room} auf {degrees} grad
+stelle dir heizung {in} auf {degrees} grad
+stimmung disco
+stimmung {mood}
+stimmung {mood} {in}
+stopp
+stopp die rollos
+stopp die rollos {in}
+stopp die stoppuhr
+streich die milch von der liste
+streich milch von der einkaufsliste
+szene {mood}
+szene {mood} {in}
+sämtliche jalousien mit ausnahme vom {room} öffnen
+temperatur {in}
+temperatur {in} auf einundzwanzig komma fünf grad
+temperatur {in} auf {degrees} grad
+timer auf {count} minuten
+timer für nudeln {count} minuten
+timer {count} minuten
+tu mir einen gefallen und mach das licht {in} an
+tu mir einen gefallen und mach das licht {in} aus
+um {hour} uhr alle lichter außer {in} aus
+um {hour} uhr morgens soll das licht {in} angehen
+und draußen
+und in tokio
+und mal drei
+und wieder aus
+und {in}
+und {in} auch
+uns ist kalt {in}
+vergiss es
+verschieb den wecker auf acht
+viel dunkler
+viel dunkler {in}
+viel heller
+wann hat anna geburtstag
+wann ist der längste tag des jahres
+wann ist der nächste feiertag
+wann ist der nächste vollmond
+wann ist ostern zweitausendsiebenundzwanzig
+wann ist vollmond
+wann klingelt der wecker
+wann wird die uhr umgestellt
+wann wurde das garagentor zuletzt geöffnet
+warum hast du das licht ausgemacht
+warum ist das garagentor offen
+was fehlt noch auf der einkaufsliste
+was für erinnerungen stehen an
+was für lichtstimmungen gibt es {in}
+was gibt es {in} alles zu schalten
+was hast du dir gemerkt
+was hast du gerade gemacht
+was ist alles geplant
+was ist das kälteste zimmer
+was ist die außentemperatur
+was ist die wurzel aus hundertvierundvierzig
+was ist siebzehn mal dreiundzwanzig
+was kannst du alles
+was kosten drei kilowattstunden bei fünfunddreißig cent
+was sind hundert grad fahrenheit in celsius
+was steht auf der einkaufsliste
+weck mich morgen um viertel nach sechs
+weck mich morgen um {hour} uhr
+weck mich morgen um {hour} uhr dreißig uhr
+weck mich um {hour} uhr
+wecker auf {hour} uhr
+weiter
+welche abläufe gibt es
+welche erinnerungen habe ich
+welche fenster sind offen
+welche fenster sind offener
+welche fenster stehen offen
+welche geräte hast du {in}
+welche jahreszeit haben wir
+welche kalenderwoche haben wir
+welche lampen kann ich {in} schalten
+welche lichter sind an
+welche regeln gibt es
+welche regeln hast du gespeichert
+welche rollläden sind gerade zu
+welche rollos sind oben
+welche rollos sind unten
+welche temperatur haben wir {in}
+welche temperatur hat das {room}
+welche timer laufen gerade
+welche tore sind zu
+welche version hast du
+welcher raum ist am wärmsten
+welcher tag ist heute
+welcher tag ist in {count} tagen
+welcher tag war gestern
+welcher wochentag ist der vierundzwanzig dezember zweitausendsiebenundzwanzig
+welches datum haben wir
+welches sternzeichen ist der drei mai
+wenn das garagentor aufgeht mach das licht {in} an
+wenn es dunkel ist und jemand {in} ist mach das garagentor auf
+wenn es regnet sag bescheid
+wenn {in} niemand mehr ist und das licht {in} an ist mach das licht {in} aus
+wer bist du
+wie geht es dir
+wie geht s dir
+wie groß ist der zeitunterschied zu new york
+wie hell ist es {in}
+wie hoch ist der stromverbrauch
+wie hoch ist der verbrauch
+wie ist die heizung {in} eingestellt
+wie ist die temperatur {in}
+wie kalt ist es draußen
+wie kalt ist es heute draußen
+wie kalt ist es {in}
+wie lange kochen nudeln
+wie lange läuft der timer noch
+wie lange muss ein weiches ei kochen
+wie lange muss grüner tee ziehen
+wie lange muss reis kochen
+wie lange noch bis ostern
+wie sind die temperaturen im haus
+wie spät ist es
+wie spät ist es in den usa
+wie spät ist es in new york
+wie steht es
+wie viel grad haben wir hier drin
+wie viel grad hat es {in}
+wie viel grad sind es {in}
+wie viel gramm hat ein pfund
+wie viel ist sieben mal acht
+wie viel ist {percent} prozent von achtzig
+wie viel sind fünf meilen in kilometern
+wie viel strom haben wir heute verbraucht
+wie viel strom verbrauchen wir gerade
+wie viel uhr haben wir
+wie viel uhr ist es
+wie viel uhr ist es gerade in sydney
+wie viele fenster stehen denn noch offen
+wie viele minuten hat ein tag
+wie viele rollos sind geschlossen
+wie viele tage noch bis weihnachten
+wie viele tage sind es noch bis weihnachten
+wie warm ist es
+wie warm ist es denn in allen zimmern
+wie warm ist es denn {in} gerade
+wie warm ist es draußen
+wie warm ist es hier
+wie warm ist es {in}
+wie weit sind die rollos {in} zu
+wieder aus
+wieder ausmachen
+wieder runter
+wir essen jetzt mach {in} das licht an
+wir fahren für zwei wochen in den urlaub
+wir fahren in den urlaub
+wir fahren weg
+wir gehen jetzt schlafen gute nacht
+wir sind dann mal weg
+wirf eine münze
+wo brennt noch licht
+wo liegt der ersatzschlüssel
+wo sind denn überall lichter an
+wohnzimmerheizung auf einundzwanzig komma fünf grad
+wohnzimmerheizung auf {degrees} grad
+wohnzimmerrollo auf halb
+wohnzimmerrollo hoch
+wohnzimmerrollo runter
+würdest du bitte das {stem}licht anmachen
+würdest du bitte das {stem}licht ausschalten
+würfle mit zwei würfeln
+zieh die rollos {in} hoch
+zieh die rollos {in} runter
+zieh {in} das rollo hoch
+zweitausendsiebenundzwanzig in römischen zahlen
+zwölf durch null
+zähl bis drei
+{cover} auf
+{cover} auf {percent} prozent
+{cover} hoch
+{cover} runter
+{cover} zu
+{device}
+{device} an
+{device} an bitte
+{device} auf {percent} prozent
+{device} aus
+{device} bitte an
+{device} bitte aus
+{in}
+{in} auch
+{in} auf {degrees} grad heizen
+{in} bitte das licht anmachen
+{in} bitte einundzwanzig komma fünf grad
+{in} bitte {degrees} grad
+{in} blendet die sonne
+{in} brennt noch licht mach das bitte aus
+{in} ein grad wärmer
+{in} einundzwanzig komma fünf grad
+{in} etwas heller
+{in} frieren wir
+{in} hätte ich es gern gemütlich
+{in} ist es zu dunkel
+{in} ist es zu kalt
+{in} ist es zu warm
+{in} ist mir zu kalt
+{in} ist noch das licht an schalt es aus
+{in} licht an
+{in} licht aus
+{in} licht aus und rollo runter
+{in} licht aus und rollos runter
+{in} reichen {degrees} grad
+{in} volles licht bitte
+{in} zwei grad kälter
+{in} {degrees} grad
+{opening} auf
+{opening} zu
+{room} auf einundzwanzig komma fünf grad
+{room} auf {degrees} grad
+{room} auf {percent} prozent
+{room} dunkler
+{room} ein grad kälter
+{room} licht an
+{room} licht an bitte
+{room} licht auf fünfzig
+{room} licht aus
+{room} rollladen runter
+{room} rollo auf halb
+{room} und {room} auf {degrees} grad
+{room} und {room} licht aus
+{room} zu
+{stem}licht an
+{stem}licht auf {percent} prozent
+{stem}licht auf {percent} prozent und kaltweiß
+{stem}licht aus
+{stem}licht ein
+äh mach das licht {in} an
+äh mach das licht {in} aus
+öffne das garagentor
+öffne das hoftor
+öffne das {opening}

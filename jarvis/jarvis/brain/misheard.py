@@ -62,8 +62,16 @@ _ENDING = re.compile(rf"(\s*(?:{normalize.WAKE}\b[\s,.!]*)?)(mach|schalt|stell|d
 _BACK_THEN = re.compile(r"\?|\b(?:gestern|vorhin|heute (?:früh|morgen)|damals|neulich|vorgestern|dann|danach|und)\b", re.I)
 
 
+# "Streicht die Milch von der Liste", "Butter ist alle, setzt sie auf die Einkaufsliste": one sound too many.
+_ONE_TOO_MANY = re.compile(rf"(^\s*(?:{normalize.WAKE}\b[\s,.!]*)?|, )(streich|schreib|setz|lösch|leg|pack|sag|merk|weck|erinner)t(?= )", re.I)
+_TO_JARVIS = re.compile(r"\w*(?:liste|bescheid|notiz|erinnerung|timer|wecker)\w*\b", re.I)
+
+
 def as_order(text: str) -> str:
     """ "Machte das Licht im Bad aus" is "Mach das Licht im Bad aus": nobody tells a story without saying who did it."""
+    if "?" not in text and (_TO_JARVIS.search(text) or re.search(r"t (?:mir|mich|uns)\b", text, re.I)):
+        text = _ONE_TOO_MANY.sub(lambda m: m[1] + m[2] + ("e" if m[2].lower() == "erinner" else ""), text)
+        text = re.sub(r"^ließ (?=(?:mir |uns )?(?:meine?|die|den) )", "Lies ", text, flags=re.I)
     return text if _BACK_THEN.search(text) else _ENDING.sub(lambda m: f"{m[1]}{m[2]}e", text)
 
 

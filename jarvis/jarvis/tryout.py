@@ -76,7 +76,8 @@ def _copy(house: "House", folder: Path) -> "House":
     return House(config)
 
 
-async def _ask(house: "House", shadow: "House", text: str, area: Area | None) -> dict[str, Any]:
+def rehearse(house: "House", shadow: "House") -> tuple[list[tuple[str, str]], list[str]]:
+    """Cut the copy off from everything outside. (what it would have sent, what it would have asked Gemini)"""
     sent: list[tuple[str, str]] = []
     gemini: list[str] = []
 
@@ -110,10 +111,9 @@ async def _ask(house: "House", shadow: "House", text: str, area: Area | None) ->
     def no_client():
         raise RuntimeError("the copy never asks Gemini")
 
-    live, copy = house.miniserver, shadow.miniserver
-    copy.structure, copy.values, copy.texts = live.structure, dict(live.values), dict(live.texts)
-    copy.status, copy.last_sync, copy.command = "verbunden", live.last_sync, command
-    shadow.catalog.sync(live.structure)
+    shadow.miniserver.command = command
+    refresh(house, shadow)
+    shadow.catalog.sync(house.miniserver.structure)
     # With a key, so that a sentence takes the same way as in the real house. Nothing can use it: there is no client.
     shadow.secrets.set("gemini.api_key", "probe")
     shadow.brain._genai = no_client
@@ -125,7 +125,18 @@ async def _ask(house: "House", shadow: "House", text: str, area: Area | None) ->
     shadow._favorites = dict(house._favorites)
     shadow._load_favorites = nothing
     shadow.play_query = play_query
+    return sent, gemini
 
+
+def refresh(house: "House", shadow: "House") -> None:
+    """The copy sees the house as it is now."""
+    live, copy = house.miniserver, shadow.miniserver
+    copy.structure, copy.values, copy.texts = live.structure, dict(live.values), dict(live.texts)
+    copy.status, copy.last_sync = "verbunden", live.last_sync
+
+
+async def _ask(house: "House", shadow: "House", text: str, area: Area | None) -> dict[str, Any]:
+    sent, gemini = rehearse(house, shadow)
     session = AreaSession("probe")
     place = area or Area("probe", "Probe", None, None, [])
     said = polish(_WAKE.sub("", text)) or text
@@ -153,5 +164,5 @@ async def _ask(house: "House", shadow: "House", text: str, area: Area | None) ->
         "asks": asks,
         "reason": str(session.route.get("reason", "")),
         "gemini_ready": house.secrets.has("gemini.api_key"),
-        "connected": live.connected,
+        "connected": house.miniserver.connected,
     }

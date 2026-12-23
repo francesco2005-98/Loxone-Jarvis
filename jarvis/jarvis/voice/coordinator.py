@@ -716,8 +716,9 @@ class Coordinator:
             model=house.settings.get("stt.model"),
             language=house.settings.get("stt.language"),
             prompt=self._stt_prompt(area_id),
+            raw=audio,
         )
-        return pcm, await ear.settle(house, area_id, pcm, transcript)
+        return pcm, await ear.settle(house, area_id, transcript)
 
     async def on_stop(self, mic: "Mic", abort: bool) -> None:
         run = self.runs.get(mic.id)
