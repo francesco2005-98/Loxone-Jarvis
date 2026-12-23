@@ -1,4 +1,4 @@
-import { busy, card, clear, confirmDialog, h, modal, pageHead, pill, selectEl, toast } from "../dom.js";
+import { busy, card, clear, confirmDialog, form, h, modal, pageHead, pill, redraw, selectEl, toast } from "../dom.js";
 import { pair, pairSupported } from "../flasher.js";
 
 const NOISE = [
@@ -25,7 +25,9 @@ function since(ts) {
   const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
   if (s < 60) return `vor ${s} s`;
   if (s < 3600) return `vor ${Math.round(s / 60)} Min.`;
-  return new Date(ts * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  const date = new Date(ts * 1000);
+  const time = date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  return date.toDateString() === new Date().toDateString() ? time : `${date.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} ${time}`;
 }
 
 // What the server last saw from this board. Answers "the board woke up, did anything arrive?".
@@ -149,6 +151,10 @@ export default function micsPage(view, ctx) {
     h("div", { class: "row", style: { "margin-top": "12px" } }, h("span", { class: "spacer" }), savePair, pairBtn),
   );
   pairBtn.disabled = !!support;
+
+  const voiceForm = form(saveVoice, lang, noise, stt, sens, vol, silence);
+  const pairForm = form(savePair, ssid, address);
+  let loaded = false;
 
   // -------------------------------------------------------------- areas
   const areaList = h("div", { class: "areas-list" });
@@ -400,6 +406,7 @@ export default function micsPage(view, ctx) {
           },
         },
       });
+      voiceForm.saved();
       toast("Gespeichert");
     } catch (e) {
       toast(e.message, "bad");
@@ -418,6 +425,7 @@ export default function micsPage(view, ctx) {
         await ctx.api("/secrets", { method: "PUT", body: { key: "mics.wifi_password", value: wifiPw.value } });
         wifiPw.value = "";
       }
+      pairForm.saved();
       toast("Gespeichert");
       load();
     } catch (e) {
@@ -569,21 +577,24 @@ export default function micsPage(view, ctx) {
       settings = settingsRes.values;
       secrets = settingsRes.secrets;
       renderReco(micRes.recommendation);
-      lang.value = settings["stt.language"];
-      noise.value = settings["mic.noise_filter"];
-      stt.value = settings["stt.model"];
-      sens.value = settings["mic.sensitivity"];
-      vol.value = settings["announce.volume"];
-      silence.value = settings["announce.silence_ms"];
+      voiceForm.put(lang, settings["stt.language"]);
+      voiceForm.put(noise, settings["mic.noise_filter"]);
+      voiceForm.put(stt, settings["stt.model"]);
+      voiceForm.put(sens, settings["mic.sensitivity"]);
+      voiceForm.put(vol, settings["announce.volume"]);
+      voiceForm.put(silence, settings["announce.silence_ms"]);
+      voiceForm.ready();
       updSens();
       updVol();
       updSil();
-      ssid.value = settings["mics.wifi_ssid"];
-      address.value = settings["mics.jarvis_address"];
+      pairForm.put(ssid, settings["mics.wifi_ssid"]);
+      pairForm.put(address, settings["mics.jarvis_address"]);
+      pairForm.ready();
+      loaded = true;
       wifiState.textContent = secrets["mics.wifi_password"] ? "Passwort gesetzt" : "Kein Passwort gesetzt";
       renderSources();
-      renderAreas();
-      renderMics();
+      redraw(areaList, renderAreas);
+      redraw(micGrid, renderMics);
       dirty = true;
     } catch (e) {
       toast(e.message, "bad");
@@ -595,6 +606,7 @@ export default function micsPage(view, ctx) {
     relayout: () => (dirty = true),
     destroy: () => cancelAnimationFrame(raf),
     onLive(msg) {
+      if (msg.type === "hello") load(); // Also after a lost connection: the boards may have changed meanwhile.
       if (msg.type === "board_wake") {
         const trial = wakeTests.get(msg.mic);
         if (trial && !trial.summary) { trial.wakes++; renderMics(); }
@@ -606,7 +618,7 @@ export default function micsPage(view, ctx) {
         const i = mics.findIndex((m) => m.id === msg.mic.id);
         if (i >= 0) mics[i] = msg.mic;
         else mics.push(msg.mic);
-        renderMics();
+        redraw(micGrid, renderMics);
       }
     },
   };

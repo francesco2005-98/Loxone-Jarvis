@@ -1,3 +1,4 @@
+import { sessionEnded } from "../api.js";
 import { h } from "../dom.js";
 
 // Live: this device is microphone and speaker. The microphone is only open while this page is.
@@ -8,6 +9,8 @@ const VOICE_FLOOR = 0.012;
 const VOICE_RATIO = 3.2;
 const VOICE_ON_PACKETS = 2;
 const VOICE_OFF_PACKETS = 8;
+const LOST_MS = 3000;
+const CAPTION_MS = 12000;
 
 const installed = () =>
   window.matchMedia("(display-mode: fullscreen)").matches || window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -33,10 +36,14 @@ export default function live(view, ctx) {
     installBox,
     h("a", { class: "hint", href: "/jarvis-ca.crt" }, "Zertifikat für dieses Gerät laden"),
   );
+  const heardLine = h("div", { class: "heard" });
+  const replyLine = h("div", { class: "reply" });
+  const caption = h("div", { class: "live-caption", "aria-live": "polite" }, heardLine, replyLine);
   const version = document.querySelector("#foot-left");
   root.append(
     h("div", { class: "live-version" }, version ? version.textContent : "JARVIS OS"),
     h("div", { class: "live-clock" }, clockTime, clockDate),
+    caption,
     notice,
     panel,
   );
@@ -59,6 +66,9 @@ export default function live(view, ctx) {
   let voicePackets = 0;
   let quietPackets = 0;
   let attention = false;
+  let lost = 0;
+  let captionTimer = 0;
+  let captionTurn = null;
 
   // ------------------------------------------------------------ clock
   const tick = () => {
@@ -127,6 +137,23 @@ export default function live(view, ctx) {
   function showNotice(content) {
     notice.replaceChildren(...(Array.isArray(content) ? content : [content]));
     notice.classList.toggle("show", !!content);
+  }
+
+  // What was understood and answered, to read along. A new sentence starts a new caption.
+  function showCaption({ heard, reply, turn }) {
+    if (heard !== undefined) {
+      heardLine.textContent = heard ? `„${heard}“` : "";
+      replyLine.textContent = "";
+      captionTurn = null;
+    }
+    if (reply) {
+      const more = turn && turn === captionTurn;
+      replyLine.textContent = more ? `${replyLine.textContent} ${reply}` : reply;
+      captionTurn = turn || null;
+    }
+    caption.classList.add("show");
+    clearTimeout(captionTimer);
+    captionTimer = setTimeout(() => caption.classList.remove("show"), CAPTION_MS);
   }
 
   // -------------------------------------------------------------- menu
@@ -233,7 +260,13 @@ export default function live(view, ctx) {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/api/live/voice`);
     ws.binaryType = "arraybuffer";
-    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", area: localStorage.getItem(AREA_KEY) || "" }));
+    ws.onopen = () => {
+      clearTimeout(lost);
+      lost = 0;
+      if (notice.dataset.kind === "lost") showNotice(null);
+      delete notice.dataset.kind;
+      ws.send(JSON.stringify({ type: "hello", area: localStorage.getItem(AREA_KEY) || "" }));
+    };
     ws.onmessage = (event) => {
       let msg;
       try {
@@ -243,9 +276,15 @@ export default function live(view, ctx) {
       }
       onMessage(msg);
     };
-    ws.onclose = () => {
+    ws.onclose = async () => {
       if (stopped) return;
       setPhase("connecting");
+      // A short break heals unnoticed, a longer one must be visible: a silent tablet looks like a deaf one.
+      lost = lost || setTimeout(() => {
+        notice.dataset.kind = "lost";
+        showNotice([h("div", { class: "big" }, "Verbindung getrennt"), h("p", {}, "Jarvis ist gerade nicht erreichbar. Es wird weiter versucht.")]);
+      }, LOST_MS);
+      if ((await sessionEnded()) || stopped) return;
       retry = setTimeout(connect, 2000);
     };
   }
@@ -256,9 +295,15 @@ export default function live(view, ctx) {
     } else if (msg.type === "stop") {
       stopPlayback();
     } else if (msg.type === "reply") {
+      showCaption({ reply: msg.text, turn: msg.turn });
       if (msg.audio) enqueue(msg.audio, true, msg.turn);
     } else if (msg.type === "announce") {
+      showCaption({ heard: "", reply: msg.text });
       if (msg.audio) enqueue(msg.audio, false);
+    } else if (msg.type === "heard") {
+      showCaption({ heard: msg.text });
+    } else if (msg.type === "error") {
+      showCaption({ reply: msg.text });
     }
   }
 
@@ -350,6 +395,8 @@ export default function live(view, ctx) {
       stopped = true;
       clearInterval(clockTimer);
       clearTimeout(retry);
+      clearTimeout(lost);
+      clearTimeout(captionTimer);
       clearTimeout(menuTimer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("jarvis:installable", refreshInstall);

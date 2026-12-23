@@ -67,7 +67,10 @@ class ConfigAgent:
         state["contents"].append(
             types.Content(
                 role="user",
-                parts=[types.Part.from_function_response(name="ask_confirmation", response={"confirmed": True})],
+                # Gemini expects one response per call of its last message, in the same order.
+                parts=[*state.pop("before", []),
+                       types.Part.from_function_response(name="ask_confirmation", response={"confirmed": True}),
+                       *state.pop("after", [])],
             )
         )
         result = await self._loop(state, turn)
@@ -97,13 +100,18 @@ class ConfigAgent:
                     self.house.events.log("config", "Loxone Config geändert", state["task"][:200])
                 return {"result": text or "Erledigt."}
             parts = []
-            for call in calls:
+            for index, call in enumerate(calls):
                 args = dict(call.args or {})
                 if call.name == "ask_confirmation":
                     if state["confirmed"]:
                         parts.append(types.Part.from_function_response(name=call.name, response={"confirmed": True}))
                         continue
                     summary = str(args.get("summary", "")).strip()
+                    state["before"] = parts
+                    state["after"] = [
+                        types.Part.from_function_response(name=later.name, response={"error": "Noch nicht ausgeführt, bitte erneut aufrufen."})
+                        for later in calls[index + 1:]
+                    ]
                     turn.pending = Pending("config", summary, state=state, lang=turn.lang, person_id=turn.person_id)
                     return {
                         "status": "needs_confirmation",

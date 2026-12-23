@@ -139,6 +139,20 @@ class BulkBody(BaseModel):
 def build_router(house: House) -> APIRouter:
     router = APIRouter(prefix="/api")
     limiter = LoginLimiter()
+    # X-Forwarded-For can be made up by anyone in the house network. The real sender gets a limit of its own, wider
+    # because behind a reverse proxy everybody shares it.
+    peers = LoginLimiter(attempts=20)
+    sockets: dict[WebSocket, str | None] = {}
+
+    async def close_ended_sessions() -> None:
+        """After a logout or a new password: the open live channels of those sessions end too."""
+        for ws, token in list(sockets.items()):
+            if not house.auth.session_valid(token):
+                sockets.pop(ws, None)
+                try:
+                    await ws.close(code=1008)
+                except RuntimeError:
+                    pass
 
     def require(request: Request) -> None:
         if not house.auth.session_valid(request.cookies.get(SESSION_COOKIE)):
@@ -162,9 +176,14 @@ def build_router(house: House) -> APIRouter:
 
     # ---------------------------------------------------------------- session
     @router.get("/session")
-    async def session(request: Request) -> dict:
+    async def session(request: Request, response: Response) -> dict:
+        token = request.cookies.get(SESSION_COOKIE)
+        valid = house.auth.session_valid(token)
+        if valid:
+            set_cookie(response, token)  # Lives on with every visit, like the session itself.
+            house.certs.observe(request.headers.get("host"))
         return {
-            "authenticated": house.auth.session_valid(request.cookies.get(SESSION_COOKIE)),
+            "authenticated": valid,
             "setup_required": not house.auth.has_password(),
             "version": __version__,
             "https_port": house.config.https_port or None,
@@ -186,14 +205,17 @@ def build_router(house: House) -> APIRouter:
     @router.post("/login")
     async def login(body: PasswordBody, request: Request) -> Response:
         ip = ip_of(request)
-        if limiter.blocked(ip):
+        peer = request.client.host if request.client else ""
+        if limiter.blocked(ip) or peers.blocked(peer):
             raise HTTPException(429, "Zu viele Versuche. Bitte fünf Minuten warten.")
         if not house.auth.check_password(body.password):
             limiter.fail(ip)
+            peers.fail(peer)
             await asyncio.sleep(0.8)
             house.events.log("security", "Fehlgeschlagene Anmeldung", ip)
             raise HTTPException(401, "Passwort falsch")
         limiter.reset(ip)
+        house.certs.observe(request.headers.get("host"))
         response = JSONResponse({"ok": True})
         set_cookie(response, house.auth.create_session(ip))
         return response
@@ -201,6 +223,7 @@ def build_router(house: House) -> APIRouter:
     @router.post("/logout")
     async def logout(request: Request) -> Response:
         house.auth.end_session(request.cookies.get(SESSION_COOKIE))
+        await close_ended_sessions()
         response = JSONResponse({"ok": True})
         response.delete_cookie(
             SESSION_COOKIE,
@@ -219,6 +242,8 @@ def build_router(house: House) -> APIRouter:
             house.auth.set_password(body.password)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        await close_ended_sessions()
+        house.events.log("security", "Oberflächen-Passwort geändert", ip_of(request))
         response = JSONResponse({"ok": True})
         set_cookie(response, house.auth.create_session(ip_of(request)))
         return response
@@ -751,6 +776,7 @@ def build_router(house: House) -> APIRouter:
             await ws.close(code=1008)
             return
         await ws.accept()
+        sockets[ws] = ws.cookies.get(SESSION_COOKIE)
         session = LiveSession(house, ws.send_json)
         house.live_sessions.add(session)
         worker = asyncio.create_task(session.run(), name="live-voice")
@@ -768,6 +794,7 @@ def build_router(house: House) -> APIRouter:
         except (WebSocketDisconnect, RuntimeError, ValueError):
             pass
         finally:
+            sockets.pop(ws, None)
             worker.cancel()
             await asyncio.gather(worker, return_exceptions=True)
             await session.cancel_turns()
@@ -779,6 +806,7 @@ def build_router(house: House) -> APIRouter:
             await ws.close(code=1008)
             return
         await ws.accept()
+        sockets[ws] = ws.cookies.get(SESSION_COOKIE)
         queue = house.events.subscribe()
         await ws.send_json({"type": "hello", "status": status(), "ts": time.time()})
         try:
@@ -791,6 +819,7 @@ def build_router(house: House) -> APIRouter:
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
+            sockets.pop(ws, None)
             house.events.unsubscribe(queue)
 
     return router

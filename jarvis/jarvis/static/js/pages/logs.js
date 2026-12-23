@@ -18,7 +18,7 @@ const FILTERS = [
   { id: "drop", label: "Ohne Ergebnis" },
 ];
 const HINTS = {
-  pause: "Jarvis wartet diese Zeit auf Stille, bevor ein Satz als beendet gilt. Einstellbar auf der KI-Seite unter „Satzende-Pause“.",
+  pause: "Jarvis wartet diese Zeit auf Stille, bevor ein Satz als beendet gilt. Einstellbar auf der KI-Seite unter „Satzende nach“.",
   stt: "Die lokale Spracherkennung. Lange Zeiten deuten auf einen ausgelasteten Server oder ein größeres Erkennungsmodell hin.",
   gemini: "Wartezeit auf Google bis zum ersten sprechbaren Satz. Websuche, mehrere Anfragen und höheres Nachdenken verlängern sie.",
   local: "Zuordnen von Raum, Gerät und Stimme sowie das Senden an den Miniserver.",

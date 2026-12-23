@@ -51,7 +51,7 @@ class Field:
     validate: Callable[[Any], Any]
 
 
-def _str(max_len: int = 200, pattern: str | None = None) -> Callable[[Any], str]:
+def _str(max_len: int = 200, pattern: str | None = None, required: bool = False) -> Callable[[Any], str]:
     def check(value: Any) -> str:
         if value is None:
             value = ""
@@ -62,6 +62,8 @@ def _str(max_len: int = 200, pattern: str | None = None) -> Callable[[Any], str]
             raise ValueError(f"höchstens {max_len} Zeichen")
         if pattern and value and not re.fullmatch(pattern, value):
             raise ValueError("Format ungültig")
+        if required and not value:
+            raise ValueError("darf nicht leer sein")
         return value
 
     return check
@@ -131,12 +133,12 @@ MODEL = r"[a-z0-9][a-z0-9.\-]{2,80}"
 VOICE = r"[a-z]{2}_[A-Z]{2}-[A-Za-z0-9_]+-(x_low|low|medium|high)(#[A-Za-z0-9_]+)?"
 
 FIELDS: dict[str, Field] = {
-    "gemini.model": Field(DEFAULT_MODEL, _str(80, MODEL)),
+    "gemini.model": Field(DEFAULT_MODEL, _str(80, MODEL, required=True)),
     # "auto" picks a light current Flash model, "off" asks no second model.
     "gemini.fallback_model": Field("auto", _str(80, MODEL)),
     "gemini.system_prompt": Field(DEFAULT_PERSONA, _str(4000)),
-    "voice.de": Field("de_DE-thorsten-high", _str(80, VOICE)),
-    "voice.en": Field("en_GB-alan-medium", _str(80, VOICE)),
+    "voice.de": Field("de_DE-thorsten-high", _str(80, VOICE, required=True)),
+    "voice.en": Field("en_GB-alan-medium", _str(80, VOICE, required=True)),
     "voice.speed": Field(1.0, _float(0.7, 1.4)),
     "stt.model": Field("kroko", _choice("kroko", "small", "base")),
     "stt.language": Field("auto", _choice("auto", "de", "en")),
@@ -195,6 +197,10 @@ class Settings:
             self._cache[row["key"]] = loads(row["value"])
         for key, old in LEGACY_DEFAULTS.items():
             if key in self._cache and self._cache[key] in old:
+                db.execute("DELETE FROM settings WHERE key = ?", (key,))
+                del self._cache[key]
+        for key in ("gemini.model", "voice.de", "voice.en"):
+            if self._cache.get(key) == "":  # Wiped by an earlier version of the interface.
                 db.execute("DELETE FROM settings WHERE key = ?", (key,))
                 del self._cache[key]
         self._upgrade_recognition()

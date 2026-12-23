@@ -49,6 +49,7 @@ export function modal({ title, body, actions = [], onClose }) {
   const close = () => {
     backdrop.remove();
     document.removeEventListener("keydown", onKey);
+    window.removeEventListener("hashchange", close);
     if (onClose) onClose();
   };
   const onKey = (e) => {
@@ -61,6 +62,7 @@ export function modal({ title, body, actions = [], onClose }) {
   const backdrop = h("div", { class: "backdrop", on: { mousedown: (e) => e.target === backdrop && close() } }, box);
   document.body.append(backdrop);
   document.addEventListener("keydown", onKey);
+  window.addEventListener("hashchange", close); // The browser's back button leaves the dialog too.
   const first = box.querySelector("input, select, textarea, button");
   if (first) first.focus();
   return { close, box };
@@ -140,6 +142,61 @@ export function timeAgo(ts) {
   if (s < 3600) return `vor ${Math.round(s / 60)} Min.`;
   if (s < 86400) return `vor ${Math.round(s / 3600)} Std.`;
   return new Date(ts * 1000).toLocaleDateString("de-DE");
+}
+
+// A form that belongs to one "save" button. The button stays off until the values were read from the server, so a
+// failed page load can never write empty fields back. Fields changed by hand are not overwritten by later loads.
+export function form(button, ...inputs) {
+  const fields = inputs.map((el) => (el.matches("input, select, textarea") ? el : el.querySelector("input")));
+  const touched = new Set();
+  button.disabled = true;
+  button.title = "Wird geladen …";
+  for (const el of fields) {
+    for (const kind of ["input", "change"]) {
+      el.addEventListener(kind, () => {
+        touched.add(el);
+        button.classList.add("changed");
+      });
+    }
+  }
+  return {
+    get touched() {
+      return touched.size > 0;
+    },
+    put(input, value) {
+      const el = fields[inputs.indexOf(input)];
+      if (touched.has(el)) return;
+      if (el.type === "checkbox") el.checked = !!value;
+      else el.value = value ?? "";
+    },
+    ready() {
+      button.disabled = false;
+      button.title = "";
+    },
+    saved() {
+      touched.clear();
+      button.classList.remove("changed");
+    },
+  };
+}
+
+// Redraws a list, but not under the hands of somebody typing in it.
+const waiting = new WeakMap();
+export function redraw(box, draw) {
+  const active = document.activeElement;
+  if (!active || !box.contains(active) || !active.matches("input:not([type=checkbox]), textarea")) {
+    waiting.delete(box);
+    draw();
+    return;
+  }
+  const first = !waiting.has(box);
+  waiting.set(box, draw);
+  if (!first) return;
+  active.addEventListener("blur", () => setTimeout(() => {
+    const next = waiting.get(box);
+    waiting.delete(box);
+    if (next && box.isConnected) redraw(box, next);
+  }), { once: true });
 }
 
 export function debounce(fn, ms = 500) {

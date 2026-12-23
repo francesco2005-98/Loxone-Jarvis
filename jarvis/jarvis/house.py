@@ -102,9 +102,17 @@ class House:
         self.settings.on_change(self._settings_changed)
 
     # ------------------------------------------------------------ lifecycle
-    async def start(self) -> None:
+    def _use_initial_password(self) -> None:
         if self.config.initial_password and not self.auth.has_password():
-            self.auth.set_password(self.config.initial_password)
+            try:
+                self.auth.set_password(self.config.initial_password)
+            except ValueError as exc:
+                # Not a reason to stop the house: the first visit asks for a password instead.
+                log.error("JARVIS_INITIAL_PASSWORD wird nicht verwendet: %s", exc)
+                self.events.log("security", "Startpasswort nicht verwendet", str(exc))
+
+    async def start(self) -> None:
+        self._use_initial_password()
         self.miniserver.start()
         self.audioserver.start()
         self.timers.start(self._timer_due, self._timer_missed)

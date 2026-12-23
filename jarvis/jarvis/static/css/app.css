@@ -423,9 +423,7 @@ body.live-menu .live-panel { opacity: 1; transform: none; pointer-events: auto; 
   .reco { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {
-  .topbar { grid-template-columns: 1fr; height: auto; padding-top: 10px; }
-  .nav { height: 52px; overflow-x: auto; }
-  .top-right { justify-content: flex-start; padding-bottom: 10px; }
+  .brand .sub, .top-right .pill { display: none; }
   .stats { grid-template-columns: 1fr; }
   .kv { grid-template-columns: 1fr; }
 }
@@ -483,3 +481,30 @@ body.live-menu .live-panel { opacity: 1; transform: none; pointer-events: auto; 
 .mic-diag .label { margin-bottom: 6px; }
 .mic-diag-row { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
 .mic-diag-row span:last-child { text-align: right; overflow-wrap: anywhere; }
+
+/* Unsaved changes and a lost connection */
+.btn.changed::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: currentColor; vertical-align: middle; }
+.controls-table details input, .controls-table details select { max-width: 100%; }
+.device-search { width: 260px; max-width: 100%; }
+
+/* Live page: what was understood and answered */
+.live-caption { position: absolute; left: 50%; top: 76%; transform: translateX(-50%); width: min(820px, 88vw); text-align: center; opacity: 0; transition: opacity 0.5s; pointer-events: none; }
+.live-caption.show { opacity: 1; }
+.live-caption .heard { color: var(--muted); font-size: clamp(14px, 1.1vw, 20px); overflow-wrap: anywhere; }
+.live-caption .reply { color: var(--text); font-size: clamp(17px, 1.6vw, 30px); font-weight: 550; line-height: 1.35; margin-top: 8px; max-height: 5.4em; overflow: hidden; overflow-wrap: anywhere; }
+
+/* Loxone page on tablets and phones */
+.topology.compact { height: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.topology.compact svg, .topology.compact .hub { display: none; }
+.topology.compact .node { position: static; width: auto; }
+@media (max-width: 1180px) {
+  .card-title { flex-wrap: wrap; }
+  .controls-table, .controls-table tbody, .controls-table tr { display: block; }
+  .controls-table thead { display: none; }
+  .controls-table tr { padding: 12px 0; border-bottom: 1px solid var(--line-mid); }
+  .controls-table td { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; align-items: center; justify-items: start; padding: 5px 0; border-bottom: 0; overflow-wrap: anywhere; }
+  .controls-table td::before { content: attr(data-label); font-family: var(--mono); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .topbar { grid-template-columns: 1fr auto; height: auto; padding-top: 10px; row-gap: 4px; }
+  .nav { grid-column: 1 / -1; grid-row: 2; height: 52px; overflow-x: auto; }
+  .user { white-space: nowrap; }
+}

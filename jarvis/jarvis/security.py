@@ -22,6 +22,8 @@ SESSION_TTL = 7 * 24 * 3600
 PASSWORD_KEY = "ui.password_hash"
 MIN_PASSWORD = 10
 
+LOOPBACK = (ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128"))
+
 _hasher = PasswordHasher()
 
 CSP = (
@@ -93,7 +95,13 @@ class Auth:
         row = self._db.one(
             "SELECT expires_at FROM sessions WHERE token_hash = ?", (_token_hash(token),)
         )
-        return bool(row and row["expires_at"] > time.time())
+        now = time.time()
+        if not row or row["expires_at"] <= now:
+            return False
+        if row["expires_at"] - now < SESSION_TTL - 86400:
+            # In use, so it lives on: the tablet on the wall must not be logged out every seven days.
+            self._db.execute("UPDATE sessions SET expires_at = ? WHERE token_hash = ?", (now + SESSION_TTL, _token_hash(token)))
+        return True
 
     def end_session(self, token: str | None) -> None:
         if token:
@@ -159,7 +167,8 @@ class LanOnlyMiddleware:
 
     def __init__(self, app: ASGIApp, networks):
         self.app = app
-        self.networks = networks
+        # The health check of the container asks from inside, whatever networks the household allows.
+        self.networks = (*networks, *LOOPBACK)
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] not in ("http", "websocket"):

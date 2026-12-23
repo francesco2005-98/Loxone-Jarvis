@@ -1,9 +1,9 @@
-import { busy, card, clear, confirmDialog, countUp, h, modal, pageHead, pill, selectEl, timeAgo, toast } from "../dom.js";
+import { busy, card, clear, confirmDialog, countUp, form, h, modal, pageHead, pill, selectEl, timeAgo, toast } from "../dom.js";
 
 const ANREDE = [
   { value: "name", label: "Eigener Name" },
   { value: "sir", label: "Sir" },
-  { value: "mam", label: "Mam" },
+  { value: "mam", label: "Ma'am" },
 ];
 
 export default function overview(view, ctx) {
@@ -69,6 +69,9 @@ export default function overview(view, ctx) {
     "sir",
   );
   const saveHouse = h("button", { class: "btn primary", type: "button" }, "Speichern");
+
+  const houseForm = form(saveHouse, notes, tzSelect, anredeSelect);
+  let loaded = false;
 
   // Location: picked from the search, from the device, or found automatically when saving a typed address.
   const site = { label: "", lat: null, lon: null };
@@ -179,6 +182,7 @@ export default function overview(view, ctx) {
         },
       });
       showPlace();
+      houseForm.saved();
       toast("Haushalt gespeichert");
     } catch (e) {
       toast(e.message, "bad");
@@ -384,6 +388,7 @@ export default function overview(view, ctx) {
               sentences = res.sentences;
               started = true;
               micSelect.disabled = true;
+              state.textContent = "Gleich geht es los …";
             } catch (e) {
               toast(e.message, "bad");
             }
@@ -396,7 +401,17 @@ export default function overview(view, ctx) {
         loadPeople();
       },
     });
-    enrollBox = { person, sentence, state, bar, close: m.close };
+    enrollBox = {
+      person,
+      sentence,
+      state,
+      bar,
+      close: m.close,
+      again: () => {
+        started = false;
+        micSelect.disabled = false;
+      },
+    };
   }
 
   function onEnroll(msg) {
@@ -410,8 +425,10 @@ export default function overview(view, ctx) {
     } else if (msg.state === "done") {
       enrollBox.sentence.textContent = "Fertig.";
       enrollBox.state.textContent = "Stimmprofil gespeichert.";
+      enrollBox.again();
     } else if (msg.state === "failed") {
-      enrollBox.state.textContent = "Abgebrochen: zu leise oder zu kurz. Näher ans Board und erneut starten.";
+      enrollBox.state.textContent = "Abgebrochen: zu leise oder zu kurz. Näher ans Board und erneut auf Start.";
+      enrollBox.again();
     }
   }
 
@@ -430,15 +447,18 @@ export default function overview(view, ctx) {
       renderStatus(data.status);
       renderEvents(data.events);
       renderUsage(data.usage);
-      notes.value = data.notes || "";
-      tzSelect.value = data.timezone;
-      anredeSelect.value = data.default_anrede ?? "sir";
+      houseForm.put(notes, data.notes);
+      if (![...tzSelect.options].some((o) => o.value === data.timezone)) tzSelect.append(h("option", { value: data.timezone }, data.timezone));
+      houseForm.put(tzSelect, data.timezone);
+      houseForm.put(anredeSelect, data.default_anrede ?? "sir");
       const loc = data.location || {};
       Object.assign(site, { label: loc.label || "", lat: loc.lat ?? null, lon: loc.lon ?? null });
       locInput.value = site.label || loc.suggestion || "";
       if (!site.label && loc.suggestion) locInput.placeholder = `Aus Loxone: ${loc.suggestion}`;
       showPlace();
-      loadPeople();
+      await loadPeople();
+      loaded = true;
+      houseForm.ready();
     } catch (e) {
       toast(e.message, "bad");
     }
@@ -466,6 +486,16 @@ export default function overview(view, ctx) {
     relayout: () => place(true),
     destroy: () => window.removeEventListener("scroll", onScroll),
     onLive(msg) {
+      if (msg.type === "connection" && !msg.online) {
+        for (const item of [sysAi, sysVoice, sysLox]) {
+          item.el.classList.add("off");
+          item.sub.textContent = "Keine Verbindung zu Jarvis";
+        }
+        leadEl.textContent = "Keine Verbindung zu Jarvis. Es wird weiter versucht.";
+        coreLabel.textContent = "Keine Verbindung";
+        coreLabel.classList.add("idle");
+      }
+      if (msg.type === "hello" && !loaded) load();
       if (msg.type === "hello" || msg.type === "status") renderStatus(msg.status);
       if (msg.type === "phase") renderPhase();
       if (msg.type === "event") {

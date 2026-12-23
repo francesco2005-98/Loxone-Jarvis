@@ -1,4 +1,4 @@
-import { busy, card, clear, h, pageHead, pill, selectEl, timeAgo, toast, toggle } from "../dom.js";
+import { busy, card, clear, confirmDialog, form, h, pageHead, pill, selectEl, timeAgo, toast, toggle } from "../dom.js";
 
 export default function ai(view, ctx) {
   const root = h("div", { class: "page" });
@@ -10,6 +10,8 @@ export default function ai(view, ctx) {
   const keyState = h("span", { class: "mask" }, "–");
   const keyInput = h("input", { class: "input", type: "password", autocomplete: "off", placeholder: "Neuen Schlüssel aus Google AI Studio einfügen" });
   const keySave = h("button", { class: "btn", type: "button" }, "Setzen");
+  const keyClear = h("button", { class: "btn small danger", type: "button" }, "Schlüssel löschen");
+  keyClear.style.setProperty("display", "none");
   const modelSelect = selectEl([], "");
   const fallbackSelect = selectEl([], "auto");
   const prompt = h("textarea", { class: "input", rows: 7, maxlength: 4000 });
@@ -31,7 +33,7 @@ export default function ai(view, ctx) {
       "div",
       { class: "kv" },
       h("div", { class: "label" }, "API-Schlüssel"),
-      h("div", { class: "stack" }, keyState, h("div", { class: "row" }, keyInput, keySave)),
+      h("div", { class: "stack" }, h("div", { class: "row between" }, keyState, keyClear), h("div", { class: "row" }, keyInput, keySave)),
       h("div", { class: "label" }, "Modell"),
       h("div", { class: "stack" }, modelSelect, h("div", { class: "hint" }, "Der Verbindungstest prüft das gespeicherte Gemini-Modell.")),
       h("div", { class: "label" }, "Ausweichmodell"),
@@ -69,6 +71,8 @@ export default function ai(view, ctx) {
   );
 
   root.append(h("div", { class: "grid ai-grid" }, gemini, voices));
+  const geminiForm = form(saveBtn, modelSelect, fallbackSelect, prompt);
+  const voiceForm = form(voiceSave, voiceDe, voiceEn, speed);
 
   // ------------------------------------------------------------ tuning
   const slider = (min, max, step, fmt) => {
@@ -155,6 +159,10 @@ export default function ai(view, ctx) {
   );
   root.append(h("div", { class: "grid", style: { "margin-top": "clamp(14px, 1.2vw, 24px)" } }, tuning));
 
+  const tuneForm = form(tuneSave, endSilence.input, knownSpeakers, noticeAreas, quietFrom, quietUntil, rainSensor, freeFollowup,
+    followup.input, conversation.input, thinking, suggestions, declineHours.input, speculative, fastEnd, confirmStyle, quickToggle, quietLights, earlyWake);
+  let loaded = false;
+
   function renderPhrases(res) {
     clear(phraseList);
     for (const text of res.examples) phraseList.append(h("div", { class: "notice" }, `„${text}“`));
@@ -202,6 +210,7 @@ export default function ai(view, ctx) {
             },
           },
         });
+        tuneForm.saved();
         toast("Feinabstimmung gespeichert");
       } catch (e) {
         toast(e.message, "bad");
@@ -230,10 +239,21 @@ export default function ai(view, ctx) {
     speedLabel.textContent = `${Number(speed.value).toFixed(2)}×`;
   });
 
+  keyClear.addEventListener("click", async () => {
+    if (!(await confirmDialog("Schlüssel löschen", "Ohne Schlüssel beantwortet Jarvis keine offenen Fragen mehr. Lokale Befehle gehen weiter.", "Löschen"))) return;
+    await ctx.api("/secrets", { method: "PUT", body: { key: "gemini.api_key", value: "" } });
+    toast("Schlüssel gelöscht");
+    await load();
+  });
   keySave.addEventListener("click", () =>
     busy(keySave, async () => {
+      const key = keyInput.value.trim();
+      if (!key) {
+        toast("Erst den Schlüssel in das Feld einfügen.", "bad");
+        return;
+      }
       try {
-        await ctx.api("/secrets", { method: "PUT", body: { key: "gemini.api_key", value: keyInput.value } });
+        await ctx.api("/secrets", { method: "PUT", body: { key: "gemini.api_key", value: key } });
         keyInput.value = "";
         toast("Schlüssel gespeichert");
         await load();
@@ -247,6 +267,7 @@ export default function ai(view, ctx) {
     busy(saveBtn, async () => {
       try {
         await ctx.api("/settings", { method: "PUT", body: { values: { "gemini.model": modelSelect.value, "gemini.fallback_model": fallbackSelect.value, "gemini.system_prompt": prompt.value } } });
+        geminiForm.saved();
         toast("Gespeichert");
         setTimeout(() => ctx.api("/phrases").then(renderPhrases).catch(() => {}), 8000);
       } catch (e) {
@@ -273,6 +294,7 @@ export default function ai(view, ctx) {
     busy(voiceSave, async () => {
       try {
         await ctx.api("/settings", { method: "PUT", body: { values: { "voice.de": voiceDe.value, "voice.en": voiceEn.value, "voice.speed": Number(speed.value) } } });
+        voiceForm.saved();
         toast("Stimmen gespeichert");
       } catch (e) {
         toast(e.message, "bad");
@@ -299,8 +321,9 @@ export default function ai(view, ctx) {
   async function loadModels() {
     const res = await ctx.api("/ai/models");
     const models = [...new Set([res.current, ...res.models].filter(Boolean))];
-    fill(modelSelect, models.map((m) => ({ value: m, label: m })), res.current);
-    fillFallback(models, res.fallback || fallbackSelect.value);
+    const chosen = geminiForm.touched ? modelSelect.value : res.current;
+    fill(modelSelect, [...new Set([chosen, ...models])].map((m) => ({ value: m, label: m })), chosen);
+    fillFallback(models, geminiForm.touched ? fallbackSelect.value : res.fallback || fallbackSelect.value);
     if (res.error) testResult.textContent = res.error;
   }
 
@@ -309,40 +332,47 @@ export default function ai(view, ctx) {
       const settings = await ctx.api("/settings");
       const v = settings.values;
       keyState.textContent = settings.secrets["gemini.api_key"] ? "•••• •••• •••• ••••" : "Noch kein Schlüssel";
-      prompt.value = v["gemini.system_prompt"];
-      endSilence.input.value = v["voice.end_silence_ms"];
+      keyClear.style.setProperty("display", settings.secrets["gemini.api_key"] ? "" : "none");
+      geminiForm.put(prompt, v["gemini.system_prompt"]);
+      tuneForm.put(endSilence.input, v["voice.end_silence_ms"]);
       endSilence.update();
-      knownSpeakers.querySelector("input").checked = v["voice.known_speakers_only"];
-      noticeAreas.value = v["house.notice_areas"];
-      quietFrom.value = v["house.quiet_from"];
-      quietUntil.value = v["house.quiet_until"];
-      rainSensor.value = v["house.rain_contact"];
-      freeFollowup.querySelector("input").checked = v["voice.free_followup"];
-      followup.input.value = v["voice.followup_s"];
+      tuneForm.put(knownSpeakers, v["voice.known_speakers_only"]);
+      tuneForm.put(noticeAreas, v["house.notice_areas"]);
+      tuneForm.put(quietFrom, v["house.quiet_from"]);
+      tuneForm.put(quietUntil, v["house.quiet_until"]);
+      tuneForm.put(rainSensor, v["house.rain_contact"]);
+      tuneForm.put(freeFollowup, v["voice.free_followup"]);
+      tuneForm.put(followup.input, v["voice.followup_s"]);
       followup.update();
-      conversation.input.value = v["voice.conversation_s"];
+      tuneForm.put(conversation.input, v["voice.conversation_s"]);
       conversation.update();
-      thinking.value = v["brain.thinking"];
-      suggestions.value = v["brain.suggestions"];
-      declineHours.input.value = v["brain.decline_hours"];
+      tuneForm.put(thinking, v["brain.thinking"]);
+      tuneForm.put(suggestions, v["brain.suggestions"]);
+      tuneForm.put(declineHours.input, v["brain.decline_hours"]);
       declineHours.update();
-      speculative.querySelector("input").checked = v["voice.speculative"];
-      fastEnd.querySelector("input").checked = v["voice.fast_end"];
-      confirmStyle.value = v["brain.confirm_style"];
-      quickToggle.querySelector("input").checked = v["brain.quick"];
-      quietLights.querySelector("input").checked = v["brain.quiet_lights"];
-      earlyWake.querySelector("input").checked = v["live.early_wake"];
+      tuneForm.put(speculative, v["voice.speculative"]);
+      tuneForm.put(fastEnd, v["voice.fast_end"]);
+      tuneForm.put(confirmStyle, v["brain.confirm_style"]);
+      tuneForm.put(quickToggle, v["brain.quick"]);
+      tuneForm.put(quietLights, v["brain.quiet_lights"]);
+      tuneForm.put(earlyWake, v["live.early_wake"]);
+      tuneForm.ready();
       ctx.api("/phrases").then(renderPhrases).catch(() => {});
-      speed.value = v["voice.speed"];
-      speedLabel.textContent = `${Number(v["voice.speed"]).toFixed(2)}×`;
-      fill(modelSelect, [{ value: v["gemini.model"], label: v["gemini.model"] }], v["gemini.model"]);
-      fillFallback([], v["gemini.fallback_model"]);
+      voiceForm.put(speed, v["voice.speed"]);
+      speedLabel.textContent = `${Number(speed.value).toFixed(2)}×`;
+      if (!geminiForm.touched) {
+        fill(modelSelect, [{ value: v["gemini.model"], label: v["gemini.model"] }], v["gemini.model"]);
+        fillFallback([], v["gemini.fallback_model"]);
+      }
+      geminiForm.ready();
       const res = await ctx.api("/voices");
       const label = (voice) => `${voice.name} · ${voice.quality} (${voice.locale})`;
       const de = res.voices.filter((x) => x.lang === "de").map((x) => ({ value: x.id, label: label(x) }));
       const en = res.voices.filter((x) => x.lang === "en").map((x) => ({ value: x.id, label: label(x) }));
-      fill(voiceDe, de.length ? de : [{ value: v["voice.de"], label: v["voice.de"] }], v["voice.de"]);
-      fill(voiceEn, en.length ? en : [{ value: v["voice.en"], label: v["voice.en"] }], v["voice.en"]);
+      fill(voiceDe, de.length ? de : [{ value: v["voice.de"], label: v["voice.de"] }], (voiceForm.touched && voiceDe.value) || v["voice.de"]);
+      fill(voiceEn, en.length ? en : [{ value: v["voice.en"], label: v["voice.en"] }], (voiceForm.touched && voiceEn.value) || v["voice.en"]);
+      voiceForm.ready();
+      loaded = true;
       voiceHint.textContent = res.error ? `Piper nicht erreichbar: ${res.error}` : "";
       if (settings.secrets["gemini.api_key"]) loadModels().catch(() => {});
     } catch (e) {
@@ -352,6 +382,9 @@ export default function ai(view, ctx) {
 
   load();
   return {
+    onLive(msg) {
+      if (msg.type === "hello" && !loaded) load();
+    },
     destroy() {
       audio.pause();
       if (audio.src) URL.revokeObjectURL(audio.src);

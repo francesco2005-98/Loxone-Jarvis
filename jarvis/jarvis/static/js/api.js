@@ -6,6 +6,18 @@ export class ApiError extends Error {
   }
 }
 
+// How the interface calls a setting, for messages about a value the server refuses.
+const FIELD_NAMES = {
+  "gemini.model": "Modell", "gemini.fallback_model": "Ausweichmodell", "gemini.system_prompt": "System-Prompt",
+  "voice.de": "Deutsche Stimme", "voice.en": "Englische Stimme", "voice.speed": "Tempo", "voice.end_silence_ms": "Satzende nach",
+  "voice.followup_s": "Nachfrage-Fenster", "voice.conversation_s": "Gespräch endet nach", "brain.decline_hours": "Abgelehnte Vorschläge merken",
+  "house.quiet_from": "Ruhezeit ab", "house.quiet_until": "Ruhezeit bis", "house.notice_areas": "Hinweisbereiche", "house.rain_contact": "Regenhinweis",
+  "house.timezone": "Zeitzone", "house.notes": "Notizen", "house.location": "Standort", "house.lat": "Breitengrad", "house.lon": "Längengrad",
+  "loxone.host": "Miniserver-Adresse", "loxone.user": "Miniserver-Benutzer", "audioserver.host": "Audioserver-Adressen", "mcp.url": "MCP-Adresse",
+  "mics.wifi_ssid": "WLAN der Mikrofone", "mics.jarvis_address": "Jarvis im Hausnetz", "mic.sensitivity": "Empfindlichkeit",
+  "announce.volume": "Ansage-Lautstärke", "announce.silence_ms": "Stille vor Ansage",
+};
+
 export async function api(path, { method = "GET", body, raw = false } = {}) {
   const options = { method, headers: {}, credentials: "same-origin", cache: "no-store" };
   if (method !== "GET") options.headers["X-Jarvis"] = "1";
@@ -13,22 +25,40 @@ export async function api(path, { method = "GET", body, raw = false } = {}) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }
-  const res = await fetch(`/api${path}`, options);
+  let res;
+  try {
+    res = await fetch(`/api${path}`, options);
+  } catch {
+    throw new ApiError("Jarvis ist gerade nicht erreichbar.", 0);
+  }
   if (res.status === 401 && !["/login", "/password"].includes(path)) {
     window.dispatchEvent(new CustomEvent("jarvis:logout"));
   }
   if (raw) {
-    if (!res.ok) throw new ApiError(`Fehler ${res.status}`, res.status);
-    return res;
+    if (res.ok) return res;
+    const failed = await res.json().catch(() => ({}));
+    throw new ApiError(typeof failed.detail === "string" ? failed.detail : failed.error || `Fehler ${res.status}`, res.status, failed);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     let message = data.detail || data.error || `Fehler ${res.status}`;
     if (Array.isArray(message)) message = "Eingabe ungültig";
-    if (data.fields) message = Object.values(data.fields).join(", ");
+    if (data.fields) message = Object.entries(data.fields).map(([key, why]) => `${FIELD_NAMES[key] || key}: ${why}`).join(", ");
     throw new ApiError(message, res.status, data);
   }
   return data;
+}
+
+// A closed channel means either no network or an ended session. The second one has to lead back to the login.
+export async function sessionEnded() {
+  try {
+    const session = await api("/session");
+    if (session.authenticated) return false;
+  } catch {
+    return false;
+  }
+  window.dispatchEvent(new CustomEvent("jarvis:logout"));
+  return true;
 }
 
 // Live channel with automatic reconnect. Messages are dispatched by type.
@@ -45,6 +75,16 @@ export class Live {
     return () => this.handlers.delete(handler);
   }
 
+  emit(msg) {
+    for (const handler of this.handlers) {
+      try {
+        handler(msg);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  }
+
   connect() {
     this.closed = false;
     const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -57,19 +97,16 @@ export class Live {
       } catch {
         return;
       }
-      for (const handler of this.handlers) {
-        try {
-          handler(msg);
-        } catch (err) {
-          console.error(err);
-        }
-      }
+      this.emit(msg);
     };
     ws.onopen = () => {
       this.delay = 1000;
+      this.emit({ type: "connection", online: true });
     };
-    ws.onclose = () => {
+    ws.onclose = async () => {
       if (this.closed) return;
+      this.emit({ type: "connection", online: false });
+      if (await sessionEnded()) return;
       setTimeout(() => this.connect(), this.delay);
       this.delay = Math.min(this.delay * 2, 15000);
     };

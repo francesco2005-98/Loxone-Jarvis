@@ -1,4 +1,4 @@
-import { busy, card, clear, countUp, h, pageHead, pill, selectEl, svg, timeAgo, toast, toggle } from "../dom.js";
+import { busy, card, clear, confirmDialog, countUp, form, h, pageHead, pill, redraw, selectEl, svg, timeAgo, toast, toggle } from "../dom.js";
 
 const GROUPS = [
   { id: "light", label: "Licht", unit: "Kreise", count: (c) => c.light },
@@ -34,6 +34,12 @@ export default function loxonePage(view, ctx) {
   const sourceForSample = h("select", { "aria-label": "Mikrofonquelle" },
     h("option", {value: "esp"}, "ESP-Mikrofon"), h("option", {value: "browser"}, "Browser"));
   const sampleState = h("span");
+  const sampleBox = h("p");
+  async function openSample() {
+    const blob = await (await ctx.api("/voice/sample.wav", { raw: true })).blob();
+    const url = URL.createObjectURL(blob);
+    sampleBox.replaceChildren(h("audio", { controls: true, src: url }), " ", h("a", { href: url, download: "sprachdiagnose.wav" }, "Speichern"));
+  }
   const sampleAction = (label, method) => h("button", {type: "button", on: {click: async () => {
     try {
       const state = await ctx.api("/voice/sample", {method,
@@ -46,7 +52,7 @@ export default function loxonePage(view, ctx) {
   const diagnosis = h("details", {}, h("summary", {}, "Sprachdiagnose"),
     h("p", {}, "Eine angesprochene Äußerung im gewählten Bereich aufnehmen. Aktivierung gilt 60 Sekunden. Maximal 15 Sekunden Audio, zehn Minuten im Arbeitsspeicher. Zugriff nur nach Anmeldung."),
     areaForSample, sourceForSample, sampleAction("Einmal aufnehmen", "POST"), sampleAction("Status", "GET"),
-    sampleAction("Löschen", "DELETE"), sampleState, h("p", {}, h("a", {href: "/api/voice/sample.wav"}, "Aufnahme öffnen")),
+    sampleAction("Löschen", "DELETE"), h("button", {type: "button", on: {click: openSample}}, "Aufnahme anhören"), sampleState, sampleBox,
     h("p", {}, h("a", {href: "/api/voice/traces", download: "sprachdiagnose.json"}, "Letzte 512 Sprachvorgänge exportieren")),
     h("p", {}, h("a", {href: "/api/loxone/controls", download: "haus-inventar.json"}, "Bausteine und erlaubte Aktionen exportieren")));
   diagnosis.addEventListener("toggle", async () => {
@@ -67,8 +73,7 @@ export default function loxonePage(view, ctx) {
   const user = h("input", { class: "input", maxlength: 64, placeholder: "jarvis" });
   const password = h("input", { class: "input", type: "password", autocomplete: "off", placeholder: "Passwort neu setzen" });
   const pwState = h("span", { class: "hint" }, "");
-  let tlsValue = false;
-  const tls = toggle(false, (v) => (tlsValue = v), { label: "TLS" });
+  const tls = toggle(false, () => {}, { label: "TLS" });
   const connect = h("button", { class: "btn primary", type: "button" }, "Verbinden");
   const info = h("div", { class: "stack", style: { "margin-top": "16px" } });
   const left = h(
@@ -100,13 +105,15 @@ export default function loxonePage(view, ctx) {
   // ------------------------------------------------------------ devices
   const devicesBox = h("div", {});
   const devicesTitle = h("span", {}, "Bausteine");
+  const search = h("input", { class: "input device-search", type: "search", placeholder: "Suchen: Name, Raum, Sprechweise", "aria-label": "Bausteine durchsuchen" });
+  search.addEventListener("input", () => renderDevices());
   const bulkOn = h("button", { class: "btn small", type: "button" }, "Alle freigeben");
   const bulkOff = h("button", { class: "btn small", type: "button" }, "Alle sperren");
   const structureLink = h("a", { class: "btn small", href: "/api/loxone/structure", download: "jarvis-loxone-struktur.json" }, "Struktur herunterladen");
   const devicesCard = h(
     "section",
     { class: "card", style: { "margin-top": "clamp(14px, 1.2vw, 24px)" } },
-    h("div", { class: "card-title" }, devicesTitle, h("span", { class: "row" }, bulkOn, bulkOff, structureLink)),
+    h("div", { class: "card-title" }, devicesTitle, h("span", { class: "row wrap" }, search, bulkOn, bulkOff, structureLink)),
     h("p", { class: "hint" }, "Nur freigegebene Bausteine sieht Gemini, und nur diese schaltet Jarvis. Sprechweisen sind weitere Namen, z. B. „indirekte Beleuchtung am Fernseher“. Tore, Alarm und Schlösser verlangen ein gesprochenes Ja."),
     devicesBox,
   );
@@ -135,10 +142,17 @@ export default function loxonePage(view, ctx) {
     ),
   );
 
+  const linkForm = form(connect, host, user, tls);
+  const asForm = form(asSave, asHost);
+  const mcpForm = form(mcpSave, mcpUrl);
+  let loaded = false;
+
   // ------------------------------------------------------------ render
   function renderTopology(counts) {
     clear(topo);
     const w = topo.clientWidth || 800;
+    const narrow = w < 640; // No room for a drawing: the four groups become a plain grid.
+    topo.classList.toggle("compact", narrow);
     const hh = topo.clientHeight || 360;
     const cx = w / 2;
     const cy = hh / 2;
@@ -171,7 +185,7 @@ export default function loxonePage(view, ctx) {
       const value = h("span", {}, "0");
       const node = h(
         "button",
-        { class: `node ${selected === g.id ? "active" : ""}`, type: "button", style: { left: `${p.x}px`, top: `${p.y}px`, width: `${nodeW}px`, "animation-delay": `${0.1 * i}s` } },
+        { class: `node ${selected === g.id ? "active" : ""}`, type: "button", style: narrow ? {} : { left: `${p.x}px`, top: `${p.y}px`, width: `${nodeW}px`, "animation-delay": `${0.1 * i}s` } },
         h("div", { class: "label" }, g.label),
         h("div", { class: "v" }, value, ` ${g.unit}`),
       );
@@ -197,7 +211,7 @@ export default function loxonePage(view, ctx) {
 
   function renderStatus(d) {
     const s = d.status;
-    statusPill.replaceChildren(s === "verbunden" ? pill("Sicher verbunden", "live") : s === "fehler" ? pill("Fehler", "bad") : pill(s, "dim"));
+    statusPill.replaceChildren(s === "verbunden" ? pill("Verbunden", "live") : s === "fehler" ? pill("Fehler", "bad") : pill(s, "dim"));
     msName.textContent = d.name ? `Miniserver · ${d.name}` : "Miniserver · Zuhause";
     const as = d.audioserver;
     asState.replaceChildren(as.status === "verbunden" ? pill("Angemeldet", "live") : pill(as.status, as.error ? "bad" : "dim"));
@@ -264,14 +278,23 @@ export default function loxonePage(view, ctx) {
     clear(devicesBox);
     const label = [...GROUPS, ...EXTRA].find((g) => g.id === selected);
     devicesTitle.textContent = selected ? `Bausteine · ${label ? label.label : ""}` : "Bausteine";
-    const list = controls.filter((c) => !selected || c.group === selected);
+    // A search looks through the whole house, not only through the group that is open.
+    const words = search.value.toLocaleLowerCase("de").split(/\s+/).filter(Boolean);
+    const text = (c) => [c.name, c.room, c.type, c.id, ...(c.aliases || [])].join(" ").toLocaleLowerCase("de");
+    const list = controls.filter((c) => (words.length ? words.every((w) => text(c).includes(w)) : !selected || c.group === selected));
     bulkOn.disabled = bulkOff.disabled = !selected;
+    if (words.length) devicesTitle.textContent = `Bausteine · ${list.length} gefunden`;
+    if (!list.length && words.length) {
+      devicesBox.append(h("p", { class: "muted small" }, "Nichts gefunden."));
+      return;
+    }
     if (!list.length) {
       devicesBox.append(h("p", { class: "muted small" }, data && data.status === "verbunden" ? "Keine Bausteine in dieser Gruppe." : "Erscheinen, sobald der Miniserver verbunden ist."));
       return;
     }
     const table = h("table", { class: "controls-table" });
-    table.append(h("thead", {}, h("tr", {}, ["Kennung", "Name", "Raum", "Art", "Lichtart", "Zustand", "Freigabe", "Ja nötig", "Sprechweisen"].map((t) => h("th", {}, t)))));
+    const COLUMNS = ["Kennung", "Name", "Raum", "Art", "Lichtart", "Zustand", "Freigabe", "Ja nötig", "Sprechweisen"];
+    table.append(h("thead", {}, h("tr", {}, COLUMNS.map((t) => h("th", {}, t)))));
     const KIND_LABEL = { direct: "direkt", indirect: "indirekt", unknown: "offen" };
     const body = h("tbody");
     for (const c of list) {
@@ -344,6 +367,8 @@ export default function loxonePage(view, ctx) {
         ),
       );
     }
+    // On a phone the rows turn into blocks, and every value carries its own heading.
+    for (const row of body.children) [...row.children].forEach((cell, i) => (cell.dataset.label = COLUMNS[i]));
     table.append(body);
     devicesBox.append(table);
   }
@@ -361,7 +386,8 @@ export default function loxonePage(view, ctx) {
   // ------------------------------------------------------------ actions
   connect.addEventListener("click", () => busy(connect, async () => {
     try {
-      await ctx.api("/settings", { method: "PUT", body: { values: { "loxone.host": host.value, "loxone.user": user.value, "loxone.tls": tlsValue } } });
+      await ctx.api("/settings", { method: "PUT", body: { values: { "loxone.host": host.value, "loxone.user": user.value, "loxone.tls": tls.querySelector("input").checked } } });
+      linkForm.saved();
       if (password.value) {
         await ctx.api("/secrets", { method: "PUT", body: { key: "loxone.password", value: password.value } });
         password.value = "";
@@ -376,6 +402,10 @@ export default function loxonePage(view, ctx) {
 
   const bulk = (allowed) => async () => {
     if (!selected) return;
+    if (allowed && (selected === "gate" || selected === "alarm")) {
+      const what = selected === "gate" ? "Alle Tore und Türen" : "Alle Alarm-Bausteine";
+      if (!(await confirmDialog("Alle freigeben", `${what} lassen sich danach per Sprache bedienen. Jarvis verlangt weiter ein gesprochenes Ja.`, "Freigeben"))) return;
+    }
     await ctx.api("/loxone/controls/bulk", { method: "POST", body: { group: selected, allowed } });
     await loadControls();
   };
@@ -383,7 +413,8 @@ export default function loxonePage(view, ctx) {
   bulkOff.addEventListener("click", bulk(false));
 
   asSave.addEventListener("click", () => busy(asSave, async () => {
-    await ctx.api("/settings", { method: "PUT", body: { values: { "audioserver.host": asHost.value } } }).catch((e) => toast(e.message, "bad"));
+    await ctx.api("/settings", { method: "PUT", body: { values: { "audioserver.host": asHost.value } } });
+    asForm.saved();
     const res = await ctx.api("/audioserver/test", { method: "POST" });
     const count = (res.servers || []).length;
     toast(res.ok ? `${count === 1 ? "Audioserver" : `${count} Audioserver`} angemeldet: ${res.host}` : `Audioserver: ${res.error}`, res.ok ? "info" : "bad");
@@ -393,6 +424,7 @@ export default function loxonePage(view, ctx) {
   mcpSave.addEventListener("click", () => busy(mcpSave, async () => {
     try {
       await ctx.api("/settings", { method: "PUT", body: { values: { "mcp.url": mcpUrl.value } } });
+      mcpForm.saved();
     } catch (e) {
       toast(e.message, "bad");
       return;
@@ -407,25 +439,28 @@ export default function loxonePage(view, ctx) {
   async function loadControls() {
     const res = await ctx.api("/loxone/controls");
     controls = res.controls;
-    renderDevices();
+    redraw(devicesBox, renderDevices);
   }
 
   async function load() {
     try {
       data = await ctx.api("/loxone");
-      host.value = data.host || "";
-      user.value = data.user || "jarvis";
-      tlsValue = !!data.tls;
-      tls.querySelector("input").checked = tlsValue;
+      linkForm.put(host, data.host);
+      linkForm.put(user, data.user || "jarvis");
+      linkForm.put(tls, data.tls);
+      linkForm.ready();
       const settings = await ctx.api("/settings");
       pwState.textContent = settings.secrets["loxone.password"] ? "Passwort gesetzt" : "Kein Passwort gesetzt";
-      asHost.value = settings.values["audioserver.host"] || "";
-      mcpUrl.value = settings.values["mcp.url"] || "";
+      asForm.put(asHost, settings.values["audioserver.host"]);
+      mcpForm.put(mcpUrl, settings.values["mcp.url"]);
+      asForm.ready();
+      mcpForm.ready();
       renderStatus(data);
       renderInfo(data);
       renderTopology(data.counts);
       renderLast(data.last);
       await loadControls();
+      loaded = true;
     } catch (e) {
       toast(e.message, "bad");
     }
@@ -435,6 +470,9 @@ export default function loxonePage(view, ctx) {
   return {
     relayout: () => data && renderTopology(data.counts),
     onLive(msg) {
+      if (msg.type === "hello" && !loaded) load();
+      if (msg.type === "connection" && !msg.online) statusPill.replaceChildren(pill("Keine Verbindung zu Jarvis", "bad"));
+      if (msg.type === "hello" && loaded && data) renderStatus(data);
       if (msg.type === "utterance") renderLast(msg.utterance);
       if (msg.type === "event" && msg.event.kind === "loxone") load();
     },

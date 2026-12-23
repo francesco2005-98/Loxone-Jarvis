@@ -27,7 +27,6 @@ def create_app(house: House) -> FastAPI:
     app.add_middleware(HardeningMiddleware)
     app.add_middleware(LanOnlyMiddleware, networks=house.config.trusted_networks)
     app.include_router(build_router(house))
-    app.add_middleware(_HostObserver, certs=house.certs)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)
@@ -59,21 +58,6 @@ def create_app(house: House) -> FastAPI:
         return {"ok": True}
 
     return app
-
-
-class _HostObserver:
-    """Every address the interface is opened with ends up in the HTTPS certificate."""
-
-    def __init__(self, app, certs):
-        self.app = app
-        self.certs = certs
-
-    async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] in ("http", "websocket") and self.certs.ready:
-            host = dict(scope.get("headers") or []).get(b"host", b"").decode("latin-1")
-            if host:
-                self.certs.observe(host)
-        await self.app(scope, receive, send)
 
 
 class _SecondaryServer(uvicorn.Server):

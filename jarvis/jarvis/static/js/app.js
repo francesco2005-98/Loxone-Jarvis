@@ -1,5 +1,5 @@
-import { api, Live } from "./api.js";
-import { $, clear, toast } from "./dom.js";
+import { api, ApiError, Live } from "./api.js";
+import { $, clear, h, modal, toast } from "./dom.js";
 import { Scene } from "./scene.js";
 import overview from "./pages/overview.js";
 import ai from "./pages/ai.js";
@@ -79,6 +79,15 @@ function setStatus(status) {
 }
 
 function onLive(msg) {
+  if (msg.type === "connection") {
+    document.body.classList.toggle("offline", !msg.online);
+    if (!msg.online) {
+      $("#system-pill").className = "pill bad";
+      $("#system-text").textContent = "Keine Verbindung";
+      for (const area of Object.keys(phases)) phases[area] = "idle";
+      if (!livePhase) scene.setPhase("idle");
+    }
+  }
   if (msg.type === "hello" || msg.type === "status") setStatus(msg.status);
   if (msg.type === "phase") {
     phases[msg.area] = msg.phase;
@@ -186,6 +195,46 @@ window.addEventListener("beforeinstallprompt", (event) => {
   window.dispatchEvent(new CustomEvent("jarvis:installable"));
 });
 
+function changePassword() {
+  const field = (label, name) => h("input", { class: "input", type: "password", autocomplete: name, maxlength: 200, "aria-label": label, placeholder: label });
+  const old = field("Aktuelles Passwort", "current-password");
+  const fresh = field("Neues Passwort, mindestens 10 Zeichen", "new-password");
+  const again = field("Neues Passwort wiederholen", "new-password");
+  const error = h("div", { class: "error-text", role: "alert" });
+  modal({
+    title: "Passwort ändern",
+    body: h("div", { class: "stack" }, old, fresh, again, h("p", { class: "hint" }, "Alle anderen Geräte werden dabei abgemeldet."), error),
+    actions: [
+      { label: "Abbrechen", onClick: (close) => close() },
+      {
+        label: "Ändern",
+        kind: "primary",
+        onClick: async (close) => {
+          if (fresh.value !== again.value) {
+            error.textContent = "Die neuen Passwörter stimmen nicht überein.";
+            return;
+          }
+          try {
+            await api("/password", { method: "POST", body: { current: old.value, password: fresh.value } });
+            close();
+            toast("Passwort geändert");
+          } catch (e) {
+            error.textContent = e.message;
+          }
+        },
+      },
+    ],
+  });
+}
+
+// Whatever a page did not handle itself still reaches the person in front of it.
+window.addEventListener("unhandledrejection", (event) => {
+  if (event.reason instanceof ApiError && event.reason.status !== 401) {
+    event.preventDefault();
+    toast(event.reason.message, "bad");
+  }
+});
+
 async function boot() {
   if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
   scene = new Scene($("#scene"));
@@ -202,6 +251,7 @@ async function boot() {
   window.addEventListener("jarvis:logout", () => {
     if (entered) location.reload();
   });
+  $("#password").addEventListener("click", changePassword);
   $("#logout").addEventListener("click", async () => {
     await api("/logout", { method: "POST" }).catch(() => {});
     location.reload();
