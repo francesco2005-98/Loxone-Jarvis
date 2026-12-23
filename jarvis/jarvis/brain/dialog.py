@@ -24,6 +24,19 @@ VALID_S = 120.0
 HOUSE = "*"
 OUTSIDE = "draußen"
 
+# An order beside a remark: "Ich will gleich duschen, stell das Bad auf 24 Grad".
+ORDER_START = re.compile(r"(?:(?:dann|also|bitte|und|kannst du|könntest du|würdest du) )*(?:mache?|schalte?|stelle?|fahre?|drehe?|dimme?|ziehe?|licht|rollos?|heizung)\b"
+                         r"|(?:kannst|könntest|würdest) du\b", re.I)
+# A condition, a refusal, another moment or somebody's words: then the order is not meant as it stands.
+MEANS_MORE = re.compile(r"\b(?:nicht|nie|kein\w*|wenn|falls|sobald|solange|ob|dass|oder|aber|außer|ausser|sondern|nur|erst|bevor|nachdem|bis|weil|sonst|sag\w*|gesagt|mein\w*|ruf\w*|rief\w*|gerufen|schrei\w*|schrieb\w*|sprach|sprich\w*|erzähl\w*|glaub\w*|dachte?n?|denk\w*|woll\w*|bat|bittet|behaupt\w*|"
+                        r"frag\w*|sing\w*|heiß\w*|hieß|steht|les\w*|film|buch|lied|später|nachher|morgen|minuten?|stunden?|uhr|wer|was|wie|wo|wann|warum|wieso|welche\w*|tor|garage\w*|alarm\w*|wecker|timer)\b", re.I)
+# "Hat jemand gerufen, …": asked, not remarked.
+ASKS = re.compile(r"(?:hat|hast|haben|habt|war|waren|kann\w*|könn\w*|wird|werden|soll\w*|darf|ist(?! (?:es |ja |hier )?(?:\w+ ){0,2}dunkel)|sind)\b", re.I)
+# A second order in the words around the first one. Dropping it silently would leave half the wish undone.
+MORE_TO_DO = re.compile(r"^(?:und|auch|dann|dazu|danach|sowie|noch)\b|\b(?:an|aus|ein|auf|zu|hoch|rauf|runter|herunter|heller|dunkler|wärmer|kälter|lauter|leiser|prozent|%|grad)$|"
+                        r"\b(?:licht\w*|lampen?|\w*leuchten?|rollos?|rol{2,3}[aä]den|jalousien?|raffstores?|heizung(?:en)?|musik|radio|fernseher|fenster|tür|spiel\w*|setz\w*|schreib\w*|erinner\w*|weck\w*|stopp\w*)\b", re.I)
+TOLD = re.compile(r"\b(?:ist|sind|war|waren|brennt|brennen)\b", re.I)
+DARK = re.compile(r"\bdunkel\b|\bseh\w* (?:hier |ja |fast |gar )*(?:nichts|kaum)\b", re.I)
 _ORDINALS = {"erste": 0, "zweite": 1, "dritte": 2, "vierte": 3, "fünfte": 4, "letzte": -1}
 _LEAD = re.compile(r"^(?:(?:nein|nee|nö|ja|ach|also|na|gut|ok|okay|ich mein(?:e|te)|ich will|ich möchte|ich nehme|nimm|dann|die|der|das|den|dem|natürlich|"
                    r"lieber|doch|eher|am besten|und|bitte) )+")

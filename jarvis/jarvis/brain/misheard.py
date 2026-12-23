@@ -1,0 +1,86 @@
+"""One misheard first word: "Scheiterte das Licht im Bad aus", "Fardi Jalousien im Wohnzimmer runter".
+
+The recognition loses the verb far more often than the rest. When the rest is a complete order by itself, for light,
+blinds or heating that exist, the word in front may go. Everything here is an allow list: each word of the rest has to
+be known, and the word in front has to sound like the verb of an order. Gates, locks, alarm, windows and scenes never
+come this way, and neither does a word that changes the meaning, a past tense or a report about somebody.
+"""
+
+from __future__ import annotations
+
+import re
+from difflib import SequenceMatcher
+from typing import TYPE_CHECKING
+
+from . import normalize, slots
+from .when import word_number
+
+if TYPE_CHECKING:
+    from ..house import House
+
+_ORDERS = ("schalte", "schalt", "mache", "mach", "stelle", "stell", "fahre", "fahr", "dimme", "dimm", "drehe", "dreh", "ziehe", "zieh")
+# "Fardi" is "fahr die": the article was swallowed as well.
+_SOUNDS = tuple(verb + article for verb in _ORDERS for article in ("", "die", "das", "den"))
+ALIKE = 0.66
+_GROUPS = ("light", "shading", "climate")
+_STATES = slots.ON | slots.OFF | slots.UP | slots.DOWN | {"heller", "dunkler", "wärmer", "kälter"}
+_GLUE = {"zu", "das", "die", "den", "der", "dem", "im", "in", "auf", "alle", "prozent", "grad", "halb"}
+# Words that turn the sentence into something else, however much they sound like a verb.
+_MEANING = frozenset(
+    "nicht nichts nie niemand kein keine keinen keiner wenn falls sobald ob warum wieso weshalb wer was wie wo wann welche welcher welches "
+    "hat hatte habe haben hast ist sind war waren wäre wird wurde werden soll sollte kann konnte muss musste darf will wollte dass weil als "
+    "ich du er sie es wir ihr man jemand nach vor ohne statt mit von vom bis seit nur auch schon noch erst oder aber außer sagte meinte "
+    "halt halte haltet behalt behalte lass lasse lasst schade schau schaue achte dachte denk denke sag sage stimmt fast macht schaltet stellt "
+    "daher dein deine deren die dies diesen durch ehe eher ihnen ihre immer jede jeden jeder manche manchmal mich nachdem nachher bevor während "
+    "schlecht schlechtes still zehn zwischen sonst gestern heute morgen "
+    # Verbs that report something or ask for something else.
+    "schlaf schlafe schläft schlägt schreib schreibe schickt schick schieb schneit scheint schein schafft schaffe steh stehe stehen sieh zeige "
+    "wache wach lache suche rede fahrt droht dumm ziemlich himmel dame marie michael matthias stella "
+    "fährt dreht zieht dimmt nacht acht drei mal ja nein doch danke bitte spiel spiele stopp stoppe öffne schließ schließe".split())
+_PAST = re.compile(r"(?:ge\w+t|ge\w+en|\w+ierte?n?|(?!sch(?!alt))\w+te[nt]?|schaltete[nt]?|fuhr\w*|zog\w*|ließ\w*)")
+
+
+def _sounds_like_an_order(word: str) -> bool:
+    if len(word) < 3 or word in _MEANING or _PAST.fullmatch(word) and word not in _ORDERS or word.endswith("halte"):
+        return False
+    # "Scheiterte" for "schalte": the beginning that no other order has may stand for a little more of the word.
+    alike = 0.55 if re.match(r"sch\w*t", word) else ALIKE
+    return any(SequenceMatcher(None, word, sound).ratio() >= alike for sound in _SOUNDS)
+
+
+_REPORT = re.compile(rf"\s*(?:{normalize.WAKE}\b[\s,.!]*)?(?:hat|hatten?|haben|machten?|schalteten?|stellten?|drehten?|dimmten?|"
+                     r"fuhr(?:en)?|nachdem|nacht|bevor|während)\b", re.I)
+
+
+def reports(text: str) -> bool:
+    """ "Machte das Licht im Bad auf 50 Prozent": told, not ordered, even where the rest would fit a pattern."""
+    return _REPORT.match(text) is not None
+
+
+def without_lead(text: str, house: "House", area) -> str | None:
+    """The order without its misheard first word, or None when there is any doubt."""
+    coordinator = house.coordinator
+    text = re.sub(rf"^\s*{normalize.WAKE}\b[\s,.!]*", "", text, flags=re.I)
+    if "?" in text or not (word := re.match(r"\s*([^\W\d]+)[,.!]?\s+(?=\S)", text)):
+        return None
+    lead, rest = word[1].lower(), text[word.end():].strip()
+    rooms = coordinator.room_names()
+    entries = [e for e in house.catalog.entries(only_allowed=True) if e.group in _GROUPS and not e.critical]
+    kinds = {w for group in _GROUPS for w in slots.TYPE_WORDS.get(group, set()) | house.aliases.type_words(group)}
+    places = {w for spoken in rooms for w in spoken.split()}
+    names = {w for e in entries for name in (e.name, *e.aliases) for w in re.findall(r"[a-zäöüß]+", name.lower())} - places
+    if lead in slots.VERBS | kinds | places | names or not _sounds_like_an_order(lead):
+        return None
+    if any(lead == part.lower() for person in house.people.list() for part in str(person.get("name", "")).split()):
+        return None
+    norm = coordinator.normalized(rest)
+    words = re.findall(r"[a-zäöüß]+|\d+(?:\.\d+)?", norm)
+    known = _GLUE | _STATES | kinds | places | names
+    if not 2 <= len(words) <= 9 or any(w not in known and word_number(w) is None for w in words) or normalize.basic(rest).split()[0] in slots.VERBS:
+        return None
+    if not set(words) & (kinds | names) or not (set(words) & _STATES or words[-1] == "zu" or re.search(r"\bauf \d+(?:\.\d+)? (?:prozent|grad)\b|\bauf halb\b", norm)):
+        return None
+    found = coordinator._resolve_part(area, None, norm)
+    if found is None or found[0].kind == "mood" or any(e.critical or e.group not in _GROUPS for e in found[1]):
+        return None
+    return rest

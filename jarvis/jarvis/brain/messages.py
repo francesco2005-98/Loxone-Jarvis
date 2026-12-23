@@ -25,7 +25,8 @@ _SAY = re.compile(rf"^{_LEAD}(?:sag|sage|richte|ruf|rufe|melde)(?: (?:bitte|mal|
 _SAY_ALL = re.compile(rf"^{_LEAD}(?:sag|sage|ruf|rufe|melde)(?: (?:bitte|mal|doch))* (?P<where>(?!alle\b){_ALL})(?: bescheid| durch)?,? (?!(?:bescheid|durch|wenn|sobald|falls|ob|wie|was|wer|wann)\b)(?P<what>\S+ .+)$", re.I)
 _DINNER = re.compile(rf"^{_LEAD}(?:ruf|rufe|hol|hole) (?:(?:bitte|mal) )*(?:alle|die familie|die kinder|alle leute) zum (?P<meal>essen|frühstück|mittagessen|abendessen)$", re.I)
 _CALL = re.compile(rf"^{_LEAD}(?:(?:mach|mache)(?: (?:bitte|mal))? (?:eine )?)?durchsage(?: (?P<where>{_ALL}|(?:im|in der) [\w-]+))?\s*[:,]?\s+(?P<what>\S.*)$", re.I)
-_THANKS = re.compile(r"(?:(?:ok|okay|super|gut|prima|perfekt|toll|sehr gut) )?(?:vielen |herzlichen |besten |lieben |tausend )?(?:dank|danke(?:schön| schön| sehr| dir| ihnen| vielmals)?)(?: (?:jarvis|dir|dafür|schön))*")
+_THANKS = re.compile(r"(?:(?:ok|okay|super|gut|prima|perfekt|toll|sehr gut) )?(?:vielen |herzlichen |besten |lieben |tausend )?(?:dank|danke(?:schön| schön| sehr| dir| ihnen| vielmals)?)(?: (?:jarvis|dir|dafür|schön))*(?: das (?:wars|war s|war es|war alles|wäre alles|ist alles)(?: (?:schon|für heute|erstmal|dann))*)?|"
+                     r"das (?:wars|war es|war alles)(?: (?:schon|für heute|erstmal|dann|danke))*")
 _WELCOME = ("Gern geschehen", "Jederzeit", "Stets zu Diensten")
 MAX_TEXT = 300
 
