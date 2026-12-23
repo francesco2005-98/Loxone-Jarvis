@@ -281,5 +281,5 @@ def test_partial_group_names_unconfirmed_room(project):
 def test_unspecified_device_needs_a_question(project):
     house, _, say, sent = project
     house.brain._genai = lambda: pytest.fail("Ambiguous target must be clarified locally")
-    assert "Welches Gerät" in say("Mach das da aus")
+    assert "Was genau meinen Sie" in say("Mach das da aus")
     assert not sent

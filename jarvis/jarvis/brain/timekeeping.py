@@ -10,12 +10,13 @@ from __future__ import annotations
 import math
 import re
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from .. import overview, undo
 from ..agenda import RuleError, date_text
-from . import normalize, when
+from . import normalize, quick, when
 from .orders import _CLOCK, _GET_UP, _clock, words_of
 from .tools import Pending, Turn
 
@@ -45,10 +46,11 @@ _STOP = re.compile(rf"(?:stopp?e?|lösche?|beende?|streiche?|brich|vergiss|abbre
                    r"(?:den )?(?P<name3>[a-zäöüß]{3,20})[- ]?timer (?:aus|stoppen|stopp|abbrechen|löschen|beenden)")
 _EXTEND = re.compile(rf"(?:verlängere?|gib) (?:den |dem )?(?P<name>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:um|noch) )*(?P<span>{_SPAN})(?: mehr)?|"
                      rf"(?:den |dem )?(?P<name2>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:um|noch) )*(?P<span2>{_SPAN}) (?:länger|verlängern|mehr)")
-_STOP_ANY = re.compile(r"(?:stopp?e?|lösche?|beende?|streiche?|brich|cancel)(?: (?:den|meinen|die|(?P<all>alle)))* (?P<what>timer|wecker)(?: ab| aus)?|(?:(?:den|(?P<all2>alle)) )?(?P<what2>timer|wecker) (?:aus|stopp|stoppen|abbrechen|löschen|beenden|abstellen)")
+_STOP_ANY = re.compile(r"(?:stopp?e?|lösche?|beende?|streiche?|brich|cancel)(?: (?:den|meinen|die|(?P<all>alle)))* (?P<what>timer|wecker)(?: ab| aus)?|(?:mache?|schalte?|stelle?)(?: (?:den|meinen))? (?P<what3>timer|wecker) (?:aus|ab)|(?:(?:den|(?P<all2>alle)) )?(?P<what2>timer|wecker) (?:aus|stopp|stoppen|abbrechen|löschen|beenden|abstellen)")
 _EXTEND_ANY = re.compile(rf"(?:mach|stell|verlängere?)e? (?:den |meinen )?timer (?:(?:um|noch) )*(?P<span>{_SPAN})(?: (?:länger|mehr))?|gib (?:dem )?timer noch (?P<span2>{_SPAN})")
 _LEFT_ANY = re.compile(r"(?:und )?wie (?:lange|viel zeit)(?: (?:ist|bleibt|dauert es))? noch(?: übrig)?")
-_RUNNING = re.compile(r"(?:welche|was für|wie viele) (?:timer|countdowns?) (?:laufen|sind|gibt es|habe ich|haben wir)(?: \w+){0,3}|(?:läuft|laufen)(?: \w+){0,2} timer(?: noch| gerade)?|was läuft (?:für ein|an) timer")
+_RUNNING = re.compile(r"(?:welche|was für|wie viele) (?:timer|countdowns?) (?:laufen|sind|gibt es|habe ich|haben wir)(?: \w+){0,3}|(?:läuft|laufen)(?: \w+){0,2} timer(?: noch| gerade)?|"
+                      r"(?:habe? ich|haben wir|hast du|gibt es|ist|sind)(?: (?:noch|gerade|denn|da|irgendein|irgendeinen|irgendwelche|ein|einen|der|aktuell|momentan))* timer(?: (?:noch|gerade|aktuell))*(?: (?:laufen|am laufen|gestellt|aktiv|an|offen|laufend))?|was läuft (?:für ein|an) timer")
 _REMINDERS = re.compile(r"(?:welche|was für|wie viele) erinnerungen (?:habe ich|haben wir|gibt es|sind|stehen|hast du|laufen)(?: (?!an \w|von\b)\w+){0,4}|"
                         r"(?:zeig|lies|nenn|sag)e?(?: mir)? (?:meine|die|alle) erinnerungen(?: vor| an)?|(?:woran|an was) (?:wirst|willst|sollst|musst) du (?:mich|uns)(?: \w+){0,2} erinnern|"
                         r"(?:habe ich|gibt es|stehen)(?: \w+){0,2} erinnerungen(?: \w+){0,2}|meine erinnerungen")
@@ -66,6 +68,10 @@ def _stem(word: str) -> str:
     return re.sub(r"(?:en|n|e|s|er)$", "", word) if len(word) > 4 else word
 
 
+# "Sag mir in zwanzig Minuten Bescheid, dass die Wäsche fertig ist" is a reminder in other words.
+_TELL_ME = re.compile(rf"(?:sage?|gib|gebe|melde?)(?: (?:mir|uns|dich))+ (?P<when>in {_SPAN}|um (?!die\b)[\w:.]+(?: uhr(?: \w+)?)?)(?: bescheid)?(?: (?P<why>dass .+))?")
+
+
 class Timekeeping:
     def __init__(self, house: "House"):
         self.house = house
@@ -75,6 +81,11 @@ class Timekeeping:
             return None
         text = re.sub(r"\b(?:bitte|mal|doch|jetzt)\b ?", "", words_of(turn.text)).strip()
         text = re.sub(r"^(?:(?:kannst|könntest|würdest) du |ich möchte |ich will )", "", text)
+        if told := _TELL_ME.fullmatch(text):
+            asked = f"erinnere mich {told['when']} daran, {quick.original_words(turn.text, told['why'])}" if told["why"] else f"stell einen timer {told['when'].replace('in ', 'auf ', 1)}"
+            command = quick.parse(asked)
+            if command is not None and command.kind in ("timer", "reminder"):
+                return self.house.coordinator._quick_timer(replace(turn, text=asked), command, self.house.coordinator._anrede(turn))
         for part in (self._snooze, self._set, self._move, self._extend, self._extend_any, self._stop, self._stop_any, self._left, self._left_any, self._timers, self._reminders, self._forget):
             if (reply := part(text, turn)) is not None:
                 return reply
@@ -175,7 +186,7 @@ class Timekeeping:
         match = _STOP_ANY.fullmatch(text)
         if match is None:
             return None
-        if (match["what"] or match["what2"]) == "wecker":
+        if (match["what"] or match["what2"] or match["what3"]) == "wecker":
             rows = [t for t in self._rows(turn, "timer") if t["label"] == "Wecker"]
             if not rows:
                 return "Es ist kein Wecker gestellt."

@@ -638,13 +638,13 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
     return None
 
 
-_FOLLOW_FILL = re.compile(r"\b(?:bitte|mal|doch|jetzt|dann|gleich|lieber)\b")
-_PRONOUN = r"(?:(?P<pro>es|das|sie|ihn|die|den) )?"
+_FOLLOW_FILL = re.compile(r"\b(?:bitte|mal|doch|jetzt|dann|gleich|lieber|auch)\b|(?<=\bsie )alle\b|(?<=\bdie )alle\b|(?<=\balle )beide\b")
+_PRONOUN = r"(?:(?P<pro>es|das|sie|ihn|die|den|diese|alle|beide|alles davon) )?"
 _AGAIN = r"(?:(?P<again>wieder|nochmal|noch mal) )?"
 _FOLLOW_SWITCH = re.compile(rf"^(?:(?:mach|mache|schalte|schalt) )?{_PRONOUN}{_AGAIN}(?P<state>an|aus|ein)(?:schalten|machen)?$")
 _FOLLOW_MOVE = re.compile(rf"^(?:(?:mach|mache|fahr|fahre) )?{_PRONOUN}{_AGAIN}(?P<state>hoch|rauf|auf|runter|zu|stopp|anhalten)(?:fahren|machen)?$")
-_FOLLOW_REL = re.compile(r"^(?:(?:mach|mache|dimm|dimme) )?(?:(?:es|das|sie) )?(?:noch )?(?P<degree>deutlich |viel |etwas |ein bisschen |ein wenig |ein stück )?(?P<rel>heller|dunkler)$")
-_FOLLOW_LEVEL = re.compile(r"^(?:(?:mach|mache|stell|stelle|dimm|dimme|fahr|fahre) )?(?:(?:es|das|sie|ihn) )?auf (?P<value>\d{1,3}|[a-zäöüß]+) ?(?:prozent|%)?$")
+_FOLLOW_REL = re.compile(r"^(?:(?:mach|mache|dimm|dimme) )?(?:(?:es|das|sie|ihn|diese|alle|beide) )?(?:noch )?(?P<degree>deutlich |viel |etwas |ein bisschen |ein wenig |ein stück )?(?P<rel>heller|dunkler)$")
+_FOLLOW_LEVEL = re.compile(r"^(?:(?:mach|mache|stell|stelle|dimm|dimme|fahr|fahre) )?(?:(?:es|das|sie|ihn|diese|alle|beide) )?auf (?P<value>\d{1,3}|[a-zäöüß]+) ?(?:prozent|%)?$")
 _FOLLOW_TEMP = re.compile(r"^(?:(?:mach|mache|stell|stelle|dreh|drehe) )?(?:(?:es|sie|das) )?(?:noch )?(?P<amount>ein grad |zwei grad |drei grad |etwas |ein bisschen |ein wenig )?(?P<dir>wärmer|kälter|kühler)$")
 
 
