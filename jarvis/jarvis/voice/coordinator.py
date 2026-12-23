@@ -1652,6 +1652,8 @@ class Coordinator:
             session.history = history
             if turn.search_sources is not None:
                 session.last_sources = turn.search_sources
+            if turn.pending is not None:
+                session.pending = turn.pending  # A gate asked about in passing: the next "Ja" belongs to it.
         except BrainUnavailable as exc:
             self.house.events.log("ai", "Gemini nicht erreichbar", str(exc)[:200])
             output = current_output.get()
