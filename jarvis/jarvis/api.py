@@ -164,10 +164,6 @@ class PairBody(Body):
     name: str = Field(max_length=64)
 
 
-class RecordingBody(Body):
-    expected: str = Field(default="", max_length=200)
-
-
 class SampleBody(Body):
     area: str
     source: str
@@ -864,49 +860,6 @@ def build_router(house: House) -> APIRouter:
     async def clear_voice_logs() -> dict:
         removed = await asyncio.to_thread(house.voicelog.clear)
         house.events.log("security", "Sprachlog geleert", f"{removed} Einträge")
-        return {"removed": removed}
-
-    # Sound of misheard sentences (recordings.py). It never leaves the house on its own.
-    @router.get("/recordings", dependencies=auth)
-    async def recordings() -> dict:
-        return house.recordings.status()
-
-    @router.get("/recordings/export.zip", dependencies=auth)
-    async def export_recordings() -> Response:
-        data = await asyncio.to_thread(house.recordings.export, house.recordings.list())
-        return Response(data, media_type="application/zip", headers={
-            "Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="jarvis-aufnahmen.zip"'})
-
-    @router.post("/recordings/check", dependencies=auth)
-    async def check_recordings() -> dict:
-        if not house.recordings.start_check() and not house.recordings.check["running"]:
-            raise HTTPException(400, "Zu keiner Aufnahme steht bisher, was wirklich gesagt wurde")
-        return house.recordings.status()
-
-    @router.get("/recordings/{key}/audio", dependencies=auth)
-    async def recording_audio(key: str) -> Response:
-        audio = house.recordings.audio(key)
-        if audio is None:
-            raise HTTPException(404, "Aufnahme nicht vorhanden")
-        return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
-
-    @router.put("/recordings/{key}", dependencies=auth)
-    async def mark_recording(key: str, body: RecordingBody) -> dict:
-        """Note what was really said. A sentence still in memory is kept from now on."""
-        if not house.recordings.keep(key, "Auf der Seite Logs gemeldet") or not house.recordings.expect(key, body.expected):
-            raise HTTPException(404, "Diese Aufnahme ist nicht mehr da")
-        return house.recordings.status()
-
-    @router.delete("/recordings/{key}", dependencies=auth)
-    async def delete_recording(key: str) -> dict:
-        if not house.recordings.remove(key):
-            raise HTTPException(404, "Aufnahme nicht vorhanden")
-        return house.recordings.status()
-
-    @router.delete("/recordings", dependencies=auth)
-    async def clear_recordings() -> dict:
-        removed = house.recordings.clear()
-        house.events.log("security", "Aufnahmen gelöscht", f"{removed} Aufnahmen")
         return {"removed": removed}
 
     @router.get("/loxone/controls", dependencies=auth)

@@ -192,18 +192,6 @@ Die **Mikrofonseite** zeigt pro Board, was beim Server zuletzt ankam: das letzte
 
 Das Log bleibt klein: höchstens 1000 Befehle und 200 Auslösungen ohne Ergebnis, Texte gekürzt, zusammen rund ein Megabyte. Älteres als die Protokollfrist (`log.retention_days`, Standard 3 Tage) wird gelöscht. „Leeren“ entfernt alles sofort.
 
-### Missverstandene Sätze aufheben
-
-Unten auf der Seite **Logs** lässt sich einschalten, dass Jarvis den Ton missverstandener Sätze aufhebt. Ab Werk ist das aus.
-
-- **Was gespeichert wird:** Sätze, die Jarvis nicht verstanden hat, und Sätze, die innerhalb von 45 Sekunden zurückgenommen werden („Rückgängig“, „Nein, das war falsch“). Hat er etwas anderes verstanden, meldet es der Knopf „Falsch verstanden“ im aufgeklappten Eintrag. Dafür liegen die letzten 30 Sätze im Arbeitsspeicher, längstens einen Tag und nie über einen Neustart hinaus.
-- **Was nicht gespeichert wird:** Sätze, die nicht an Jarvis gerichtet waren, und fremde Stimmen, wenn „Nur bekannte Stimmen“ eingeschaltet ist.
-- **Wo und wie lange:** als WAV im Datenvolume unter `aufnahmen/`, höchstens 200 Stück zu je 15 Sekunden (unter 100 MB) und 30 Tage. Die Aufnahmen liegen nicht in der Datenbank und damit nicht in der täglichen Sicherung; Löschen ist endgültig. Nichts wird verschickt, auch nicht an Gemini.
-- **Messen:** Zu jeder Aufnahme eintragen, was wirklich gesagt wurde, dann „Erkennung prüfen“. Die aktuelle Erkennung hört alle noch einmal und zeigt, wie viele sie heute richtig versteht. Richtig heißt: gleiche Worte oder genau dieselbe Schaltung. Dabei wird nichts geschaltet, und die Prüfung wartet, solange jemand mit Jarvis spricht.
-- **Weitergeben:** „Exportieren“ lädt alles als ZIP herunter, wenn jemand die Erkennung damit verbessern soll.
-
-Ausschalten beendet das Aufnehmen sofort und leert den Arbeitsspeicher. Schon gespeicherte Aufnahmen bleiben bis zum Löschen oder zum Ablauf.
-
 ### Latenz und Weckwort im Haus messen
 
 Die Loxone-Seite zeigt vom fertigen Transkript bis zum ersten WebSocket-Schreibversuch, die Zeit bis zur Miniserver-Quittung und den gemeldeten Wiedergabestart. Das erkannte Wortende ist eine Schätzung aus dem Audiostrom. Die letzten 50 gesendeten Sprachaufträge liefern außerdem die Anzahl unter 2 ms, vollständige Quittungen und das Maximum. Verlorene Weckwörter sind in dieser Stichprobe nicht enthalten. Für unterstützte Schalter, Dimmer, Rollos, Fenster und Tore protokolliert Jarvis gesondert, ob der vom Gerät gemeldete Zustand zum Auftrag passt.

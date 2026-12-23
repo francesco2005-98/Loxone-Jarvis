@@ -41,7 +41,6 @@ from .brain.phrases import PhraseBook, fill
 from .brain import saying
 from .brain.aliases import Aliases
 from .usage import Usage
-from .recordings import Recordings
 from .voicelog import VoiceLog
 from .voice.coordinator import Coordinator
 from .voice.sample import DiagnosticSample
@@ -77,7 +76,6 @@ class House:
         self.auth = Auth(self.db)
         self.usage = Usage(self.db, self.settings)
         self.areas = Areas(self.db)
-        self.recordings = Recordings(self)
         self.people = People(self.db)
         self.timers = TimerService(self.db, self.settings)
         self.catalog = Catalog(self.db)
@@ -292,8 +290,7 @@ class House:
 
     async def _housekeeping(self) -> None:
         while True:
-            for step in (lambda: self.events.prune(int(self.settings.get("log.retention_days"))), self.auth.prune, self.certs.renew,
-                         self.recordings.prune):
+            for step in (lambda: self.events.prune(int(self.settings.get("log.retention_days"))), self.auth.prune, self.certs.renew):
                 try:
                     step()
                 except Exception:  # noqa: BLE001
