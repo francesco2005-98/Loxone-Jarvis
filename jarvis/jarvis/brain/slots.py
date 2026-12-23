@@ -36,7 +36,7 @@ OPEN = {
     "muss", "müssen", "musst", "darf", "dürfen", "laut", "gesetz",
     "meisten", "durch", "normal", "schädlich", "augen", "lebens", "sinn", "normalerweise", "schimmel", "feucht",
 }
-_QUESTION_START = re.compile(r"^(?:was|wer|wann|wo|wofür|wozu|welcher tag|hast du|bist du|kannst du mir|kann man|wie geht|wie oft|wie lange|wie viel kostet)\b")
+_QUESTION_START = re.compile(r"^(?:wird|werden|was|wer|wann|wo|wofür|wozu|welcher tag|hast du|bist du|kannst du mir|kann man|wie geht|wie oft|wie lange|wie viel kostet)\b")
 # "Wie ..." is a question about the house only in a few fixed forms (see STATUS_START); otherwise it is for Gemini.
 _HOW = re.compile(r"^wie\b")
 STATUS_START = re.compile(

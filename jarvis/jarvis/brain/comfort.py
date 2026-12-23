@@ -60,7 +60,7 @@ _PURPOSE = (
     (re.compile(rf"{_VERB}(?:licht )?(?:zum|fürs|für den|für) (?:fernsehen|film|filmabend|fernsehabend|kino)(?: an)?|"
                 r"(?:wir |ich )?(?:schau\w*|guck\w*|seh\w*)? ?(?:jetzt )?(?:einen|den|nen) film(?: (?:schauen|ansehen|gucken|anschauen|sehen))?"),
      ("fernsehen", "kino", "film", "tv"), 15),
-    (re.compile(rf"{_VERB}(?:das )?(?:licht )?(?:zum|fürs) (?:essen|abendessen)(?: an)?|wir essen(?: jetzt)?"), ("essen", "abendessen", "dinner"), 60),
+    (re.compile(rf"{_VERB}(?:das )?(?:licht )?(?:zum|fürs) (?:essen|abendessen)(?: an)?|wir essen jetzt"), ("essen", "abendessen", "dinner"), 60),
     (re.compile(rf"{_VERB}(?:das )?(?:licht )?(?:zum|fürs) (?:kochen|arbeiten|putzen|aufräumen|basteln|schreiben)(?: an)?|"
                 r"(?:mach|stell)e?(?: (?:es|hier|uns|mir))+ (?:(?:ganz|richtig|schön) )*hell"),
      ("kochen", "arbeiten", "putzen", "hell"), 100),
@@ -75,8 +75,9 @@ LOW_C, HOLIDAY_C = 16.0, 17.0
 _SHADE_WORD = r"(?:(?:die|das|den|der|alle) )?(?:rollos?|rollladen|rollläden|rolladen|rolläden|jalousien?|raffstores?|beschattung)"
 _SLATS = re.compile(r"\blamellen\b.*?\b(?P<how>waage?recht|horizontal|offen|auf|senkrecht|geschlossen|zu|schräg|halb)(?: (?:stellen|drehen|machen))?$")
 _SLAT = {"waagerecht": 0, "waagrecht": 0, "horizontal": 0, "offen": 0, "auf": 0, "senkrecht": 100, "geschlossen": 100, "zu": 100, "schräg": 50, "halb": 50}
-_SHADOW = re.compile(r"(?:(?:mach|gib|stell)e? )?(?:(?:es|mir|uns|hier|etwas|den raum|das zimmer) )*(?:schatten|beschatten?|sonnenschutz(?: (?:an|runter|ein))?)|"
+_SHADOW = re.compile(r"(?:mach|gib|stell)e? (?:(?:es|mir|uns|hier|etwas) )*schatten|(?:(?:mach|stell)e? )?(?:(?:es|mir|uns|hier|den raum|das zimmer) )*(?:beschatten?|sonnenschutz(?: (?:an|runter|ein))?)|"
                      r"(?:die )?sonne blendet(?: mich| uns)?|es blendet(?: mich)?")
+_GLARE = re.compile(r"(?:(?:(?:es|hier) ist|(?:mir|uns) ist) (?:es |hier |mir )*)?(?:viel )?zu hell(?: hier)?")
 _PRIVACY = re.compile(r"(?:(?:mach|stell|schalte)e? )?(?:(?:den|mir|uns) )?sichtschutz(?: (?:an|runter|ein|zu))?|(?:damit )?(?:keiner|niemand) (?:mehr )?reinschaue?n? (?:kann|soll)")
 _PART = re.compile(rf"(?:(?:mach|fahr|stell|lass|zieh)e? )?{_SHADE_WORD} (?:(?:nur|zu|um|einen|ein|bis auf einen|auf) )*"
                    r"(?P<part>spalt|spalt breit|schlitz|(?:drittel|viertel|(?:3|drei) viertel|dreiviertel|(?:2|zwei) drittel)n?)(?: (?P<way>auf|offen|öffnen|hoch|zu|runter|herunter|geschlossen|schließen))?")
@@ -189,6 +190,8 @@ class Comfort:
             return None
         word = match["word"] or match["word2"] or match["word3"]
         rooms = dialog.places(match["rooms"] or match["rooms2"] or match["rooms3"], self._co.room_names(), None)
+        if not rooms and (match["word"] or match["word2"]):
+            return "Einen solchen Raum kenne ich nicht. Ich habe nichts geändert."
         if not rooms or dialog.HOUSE in rooms or dialog.OUTSIDE in rooms:
             return None
         self.house.aliases.learn_floor(word, rooms)
@@ -470,6 +473,8 @@ class Comfort:
         if unclear:
             return None
         command = None
+        if _GLARE.fullmatch(rest) and (question := self._glare(room, turn)):
+            return question
         if match := _SLATS.search(rest):
             command = quick.QuickCommand("slat", room, "im" if room else None, "slat", _SLAT[match["how"]])
         elif match := _PART.fullmatch(rest):
@@ -492,6 +497,17 @@ class Comfort:
         if not entries:
             return self._missing(room, "keine Beschattung, die das kann")
         return await self._run(turn, [(command, entries)])
+
+    def _glare(self, room: str | None, turn: Turn) -> str | None:
+        """ "Es ist zu hell" while every light is off: then it is the sun, and the blinds may help."""
+        rooms = [room] if room else list(turn.area.rooms)
+        lights = self._pool("light", "off", rooms)
+        blinds = [e for e in self._pool("shading", "shade", rooms) if (quick.shade_position(self.house, e) or 0) < 50]
+        if not lights or not blinds or any(quick.lit(self.house, e) is not False for e in lights):
+            return None
+        question = "Das Licht ist schon aus. Soll ich beschatten?"
+        self._ask(turn, question, [(e, "shade", None) for e in blinds])
+        return question
 
     # ------------------------------------------------------------- heating
     async def _heating(self, norm: str, turn: Turn) -> str | None:

@@ -36,7 +36,7 @@ _YESTERDAY = re.compile(rf"ist es{_FILL}(?: (?P<where>.+?))? (?P<how>wärmer|kä
 _TREND = re.compile(rf"(?:wird es{_FILL}(?: (?P<where>.+?))? (?P<how>wärmer|kälter|kühler)|(?P<move>steigt|fällt|sinkt) die temperatur(?: (?P<where2>.+?))?)")
 _OUT_OF_RANGE = re.compile(rf"(?:welche {_ROOMS_WORD} sind{_FILL} (?P<how>zu kalt|zu warm|zu kühl)|(?:wo|ist es irgendwo|ist es wo){_FILL}(?: ist es)?{_FILL} (?P<how2>zu kalt|zu warm|zu kühl)|"
                            rf"(?:welche {_ROOMS_WORD} sind|wo ist es){_FILL} (?P<side>wärmer|kälter|unter|über)(?: als)? (?P<limit>\d+(?:\.\d+)?) grad)")
-_MEAN = re.compile(r"(?:wie (?:warm|kalt) (?:war|ist) es|(?:wie|was) (?:war|ist) die)\b(?P<rest>.*)")
+_MEAN = re.compile(r"(?:wie (?:warm|kalt) (?:war|ist) es|(?:wie|was) (?:war|ist)(?: die)?)\b(?P<rest>.*)")
 _STAT = {"mean": re.compile(r"\b(?:im (?:schnitt|durchschnitt|mittel)|durchschnitt\w*|durchschnittlich\w*|mittlere\w*)\b"),
          "max": re.compile(r"\b(?:höchste\w*|höchst\w*|maximal\w*|höchstens)\b"), "min": re.compile(r"\b(?:niedrigste\w*|tiefste\w*|tiefst\w*|minimal\w*)\b")}
 _SPANS = ((r"(?:in |während )?(?:den|der) (?:letzten|vergangenen) (?P<n>\d+) (?P<unit>stunden|tagen?)|(?P<n2>\d+) (?P<unit2>stunden|tage)", None),
@@ -48,7 +48,7 @@ _LIT = re.compile(rf"(?:welche[s]? (?:licht(?:er)?|lampen?) (?:sind|ist|brennt|b
                   rf"wo (?:brennt|brennen|ist|sind|leuchtet){_FILL}(?: das| die)?{_FILL} (?:licht(?:er)?|lampen?){_FILL}(?: an)?|"
                   rf"in welche[mn] {_ROOMS_WORD} (?:brennt|ist){_FILL}(?: das)? licht{_FILL}(?: an)?|wie viele (?:lichter|lampen) (?:sind|brennen){_FILL}(?: an)?)")
 _BLINDS = re.compile(rf"welche (?:rollos|rollläden|rolläden|rolladen|jalousien|raffstores|beschattung(?:en)?) (?:sind|stehen){_FILL} (?P<how>unten|zu|geschlossen|runter|oben|offen|auf|hoch|halb(?: \w+)?)")
-_SOMEONE = re.compile(rf"(?:wo ist{_FILL} jemand|in welche[mn] {_ROOMS_WORD} ist{_FILL} jemand|ist{_FILL} jemand{_FILL}(?: (?:da|zu ?hause|daheim|im haus))|ist{_FILL} (?:einer|wer) (?:da|zu ?hause))")
+_SOMEONE = re.compile(rf"(?:wo ist{_FILL} jemand|in welche[mn] {_ROOMS_WORD} ist{_FILL} jemand|ist{_FILL} jemand{_FILL}(?: (?:da|zu ?hause|daheim|im haus))|ist{_FILL} (?:einer|wer) (?:da|zu ?hause)|ist da(?: noch)? jemand)")
 _MOODS = re.compile(rf"(?:welche|was für) (?:licht)?(?:stimmungen|szenen) (?:gibt es|hast du|habe ich|haben wir|kennst du|kann ich (?:schalten|einstellen)){_FILL}")
 _DEVICES = re.compile(rf"(?:(?:welche|was für) (?P<kind>geräte|lichter|lampen|rollos|jalousien|rollläden|rolläden|heizungen|sensoren|fenster) "
                       rf"(?:gibt es|hast du|habe ich|haben wir|kennst du|sind (?:hier |dort )?(?:freigegeben|eingerichtet|vorhanden)|kann ich{_FILL} (?:schalten|steuern|bedienen)|kannst du{_FILL} (?:schalten|steuern|bedienen))|"
@@ -188,8 +188,8 @@ class Survey:
 
     def _trend(self, text: str, turn: Turn) -> str | None:
         match = _TREND.fullmatch(text)
-        if match is None or (spot := self._spot(match["where"] or match["where2"], turn)) is None:
-            return None
+        if match is None or not (match["where"] or match["move"]) or (spot := self._spot(match["where"] or match["where2"], turn)) is None:
+            return None  # A bare "Wird es wärmer?" asks about the weather.
         past = [c for c in self.house.history.changes(spot[1].uuid, time.time() - 3 * 3600) if c.number is not None and c.ts < time.time() - 1200]
         where = spot[0][:1].upper() + spot[0][1:]
         if not past:
@@ -246,7 +246,7 @@ class Survey:
                 break
         for pattern in _STAT.values():
             rest = pattern.sub(" ", rest)
-        rest = re.sub(r"^(?:wie (?:warm|kalt) (?:war|ist) es|(?:wie|was) (?:war|ist) die)\b|\b(?:die|temperatur|raumtemperatur|grad|heute)\b", " ", rest)
+        rest = re.sub(r"^(?:wie (?:warm|kalt) (?:war|ist) es|(?:wie|was) (?:war|ist)(?: die)?)\b|\b(?:die|temperatur|raumtemperatur|grad|heute)\b", " ", rest)
         spot = self._spot(re.sub(r"\s+", " ", rest).strip() or None, turn)
         if spot is None:
             return None

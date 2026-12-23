@@ -23,6 +23,7 @@ from ..brain import affair, block_voice, dialog, normalize, saying, slots
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.comfort import FADE, Comfort
 from ..brain.scenes import SceneNames
+from ..brain.messages import Messages
 from ..brain.survey import Survey
 from ..brain.timekeeping import Timekeeping
 from ..brain.routines import SPLIT, Routines
@@ -143,6 +144,7 @@ class Coordinator:
         self.comfort = Comfort(house)
         self.survey = Survey(house)
         self.timekeeping = Timekeeping(house)
+        self.messages = Messages(house)
         self.switches = deque(maxlen=50)
         self.latencies: deque[int] = deque(maxlen=20)
         self.last: dict | None = None
@@ -1132,7 +1134,7 @@ class Coordinator:
             taught = (area.id, text.strip(" .!?").casefold()) in self.scene_names.names or any(
                 op == "bound" for _, op, *_ in getattr(block_voice.resolve(self.house.catalog, area, text), "actions", ()))
             # A sentence bound to a block or taught as a scene keeps its meaning.
-            for part, why in () if taught else ((self.timekeeping, "Timer, Wecker oder Erinnerung"), (self.survey, "Auskunft über das Haus"),
+            for part, why in () if taught else ((self.messages, "Durchsage oder Höflichkeit"), (self.timekeeping, "Timer, Wecker oder Erinnerung"), (self.survey, "Auskunft über das Haus"),
                               (self.comfort, "mehrere Geräte oder Ablauf im Haus")):
                 reply = await part.handle(turn)
                 if reply is not None:
@@ -2393,8 +2395,8 @@ class Coordinator:
             log.exception("quick music failed")
             return book.pick("failed", turn.lang, anrede=anrede)
         spoken = {
-            "pause": "pausiert",
-            "play": "läuft weiter",
+            "pause": "die Musik pausiert",
+            "play": "die Musik läuft",
             "next": "nächster Titel",
             "previous": "vorheriger Titel",
             "louder": "deutlich lauter" if command.value else "lauter",
@@ -2402,7 +2404,8 @@ class Coordinator:
             "volume": f"auf {int(command.value or 0)} Prozent",
         }.get(command.action, command.action)
         turn.done.append(f"Musik {command.action}")
-        return book.pick("music", turn.lang, anrede=anrede, wert=spoken, raum="")
+        said = book.pick("music", turn.lang, anrede=anrede, wert=spoken, raum="")
+        return re.sub(r"(?<=[.!?] )[a-zäöü]", lambda m: m[0].upper(), said)
 
     def _quick_timer(self, turn: Turn, command: quick.QuickCommand, anrede: str | None) -> str | None:
         house = self.house

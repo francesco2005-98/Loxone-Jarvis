@@ -676,7 +676,7 @@ class Orders:
         turn.done.append(f"Ablauf {rule.title}")
         if (last := undo.record(turn)) is not None:
             last.rules.append(rule.id)
-        reply = self.house.agenda.promise(rule)
+        reply = f"Sehr wohl. {self.house.agenda.when_text(rule)} wecke ich Sie." if say == _GET_UP else self.house.agenda.promise(rule)
         if trigger["kind"] == "state" and not trigger.get("for") and self.house.agenda._truth.get(rule.id):
             reply += " Im Moment ist das schon so, ich achte auf das nächste Mal."
         return reply

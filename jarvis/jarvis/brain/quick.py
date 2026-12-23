@@ -111,7 +111,7 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("status", re.compile(rf"^(?:ist|sind) {_SHADE}(?: {_PREP} {_ROOM})? (?:gerade )?(?P<state>oben|unten|auf|zu|offen|geschlossen)$")),
     ("status", re.compile(rf"^(?:ist jemand|ist wer)(?: {_PREP} {_ROOM}| da| zuhause| zu hause)?$")),
     ("status", re.compile(r"^(?:wie viel|wieviel) (?:strom|verbrauch|energie)(?: verbrauchen wir| ziehen wir| haben wir)?(?: gerade| aktuell| momentan| im moment)?$")),
-    ("status", re.compile(r"^(?:wie hoch ist (?:der |unser )?(?:strom)?verbrauch|was verbrauchen wir)(?: gerade| aktuell| momentan| im moment)?$")),
+    ("status", re.compile(r"^(?:(?:wie hoch|was|wie) ist (?:der |unser )?(?:aktuelle |momentane |derzeitige )?(?:strom)?verbrauch|welchen (?:strom)?verbrauch haben wir|was verbrauchen wir)(?: gerade| aktuell| momentan| im moment)?$")),
     ("music", re.compile(r"^(?:dreh |drehe |mach |mache )?(?:die |das )?(?:musik )?(?:(?P<much>viel |deutlich )|etwas |ein bisschen |noch )?(?P<music>lauter|leiser)(?: machen)?$")),
     ("music", re.compile(r"^(?:halt|halte|stoppe|stopp|stop)(?: mal)? (?:die |das )?musik(?: (?P<music>an|ab|aus))?$")),
     ("music", re.compile(r"^(?:dreh |drehe |mach |mache |schalte |schalt )?(?:die |das )?musik (?P<music>aus|an|pause|weiter|lauter|leiser|stopp|anhalten)$")),
@@ -573,7 +573,9 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             if groups.get("fav"):
                 return QuickCommand("favorite", room, groups.get("prep"), "music", scene=groups["fav"].strip())
             if groups.get("query"):
-                query = groups["query"].strip()
+                query = re.sub(r"^musik von ", "", groups["query"].strip())
+                if _ANY_MUSIC.fullmatch(query):
+                    return QuickCommand("play", room, groups.get("prep"), "music")  # "Spiel etwas Musik" is no title.
                 if re.search(r"\b(?:licht|lampe|rollo|fenster|tor|heizung|alarm)\b", query):
                     return None
                 return QuickCommand("search", room, groups.get("prep"), "music", scene=query)
@@ -734,6 +736,7 @@ def carry_noun(text: str) -> str:
     return " und ".join(said) if changed else text
 
 
+_ANY_MUSIC = re.compile(r"(?:(?:ein bisschen|bisschen|ein wenig|etwas|irgendwelche|irgendeine|gute|schöne|die|mal|uns|mir) )*(?:musik|irgendwas|irgendetwas|was)")
 _SPARING = re.compile(r"\b(?:außer|ausser|bis auf|ausgenommen)\b")
 
 

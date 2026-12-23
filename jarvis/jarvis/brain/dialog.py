@@ -203,6 +203,10 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
     if wants == "percent":
         number = word_number(re.sub(r"^auf | ?(?:prozent|%)$", "", rest))
         return template.replace("{}", f"{number:g}") if number is not None and 0 <= number <= 100 else None
+    if wants == "timer":
+        name = re.sub(r"[- ]?timer$", "", re.sub(r"^(?:für|bei|mit) ", "", rest)).strip()
+        name = re.sub(r"^(?:die|der|das|den|dem) ", "", name)
+        return template.replace("{}", name) if re.fullmatch(r"[a-zäöüß]{2,20}", name) else None
     if wants == "clock":
         clock = re.sub(r"^(?:um|gegen|so um) ", "", rest)
         if not re.fullmatch(r"(?:halb |viertel (?:vor|nach) |\w+ (?:vor|nach) (?:halb )?)?(?:\d{1,2}(?:[:.]\d{2})?|[a-zäöüß]+)(?: uhr(?: \w+)?)?(?: (?:früh|morgens|vormittags|mittags|nachmittags|abends|nachts))?", clock):

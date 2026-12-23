@@ -17,7 +17,7 @@ from .. import overview, undo
 from ..agenda import RuleError, date_text
 from . import normalize, when
 from .orders import _CLOCK, _GET_UP, _clock, words_of
-from .tools import Turn
+from .tools import Pending, Turn
 
 if TYPE_CHECKING:
     from ..house import House
@@ -33,6 +33,7 @@ _ART = r"(?:(?:einen|den|nen|ein|noch einen|einen zweiten|zweiten|meinen) )?"
 _NAMED = re.compile(rf"{_SET_VERB}{_ART}(?!(?:einen|den|ein|nen|noch) ?)(?P<name>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:auf|für|über|von|mit) )?(?P<span>{_SPAN})(?: (?:stellen|starten|an))?|"
                     rf"{_SET_VERB}{_ART}timer (?:für|namens) (?:(?:die|den|das|der) )?(?P<name2>[a-zäöüß]{{3,20}}) (?:(?:auf|für|über|von) )?(?P<span2>{_SPAN})(?: (?:stellen|starten))?|"
                     rf"{_SET_VERB}{_ART}timer (?P<name3>[a-zäöüß]{{3,20}}) (?:auf )?(?P<span3>{_SPAN})")
+_ANOTHER = re.compile(rf"{_SET_VERB}(?:noch einen|(?:einen |den )?(?:neuen|weiteren|zweiten|kurzen)) timer (?:auf|für|über|von) (?P<span>{_SPAN})(?: (?:stellen|starten))?")
 _NO_NAME = {"neuen", "neuer", "weiteren", "weiterer", "zweiten", "zweiter", "kurzen", "kurzzeit", "count", "einen", "den", "ein", "auf", "für", "über", "von", "mit",
             "der", "die", "das", "stelle", "stell", "halbe", "eine"}
 _SEVERAL = {"nudel": "Nudeln", "kartoffel": "Kartoffeln", "ei": "Eier"}
@@ -43,12 +44,15 @@ _STOP = re.compile(rf"(?:stopp?e?|lösche?|beende?|streiche?|brich|vergiss|abbre
                    r"(?:den )?(?P<name3>[a-zäöüß]{3,20})[- ]?timer (?:aus|stoppen|stopp|abbrechen|löschen|beenden)")
 _EXTEND = re.compile(rf"(?:verlängere?|gib) (?:den |dem )?(?P<name>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:um|noch) )*(?P<span>{_SPAN})(?: mehr)?|"
                      rf"(?:den |dem )?(?P<name2>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:um|noch) )*(?P<span2>{_SPAN}) (?:länger|verlängern|mehr)")
+_STOP_ANY = re.compile(r"(?:stopp?e?|lösche?|beende?|streiche?|brich|cancel)(?: (?:den|meinen|die|(?P<all>alle)))* (?P<what>timer|wecker)(?: ab| aus)?|(?:(?:den|(?P<all2>alle)) )?(?P<what2>timer|wecker) (?:aus|stopp|stoppen|abbrechen|löschen|beenden|abstellen)")
+_EXTEND_ANY = re.compile(rf"(?:mach|stell|verlängere?)e? (?:den |meinen )?timer (?:(?:um|noch) )*(?P<span>{_SPAN})(?: (?:länger|mehr))?|gib (?:dem )?timer noch (?P<span2>{_SPAN})")
+_LEFT_ANY = re.compile(r"(?:und )?wie (?:lange|viel zeit)(?: (?:ist|bleibt|dauert es))? noch(?: übrig)?")
 _RUNNING = re.compile(r"(?:welche|was für|wie viele) (?:timer|countdowns?) (?:laufen|sind|gibt es|habe ich|haben wir)(?: \w+){0,3}|(?:läuft|laufen)(?: \w+){0,2} timer(?: noch| gerade)?|was läuft (?:für ein|an) timer")
-_REMINDERS = re.compile(r"(?:welche|was für|wie viele) erinnerungen (?:habe ich|haben wir|gibt es|sind|stehen|hast du|laufen)(?: \w+){0,4}|"
+_REMINDERS = re.compile(r"(?:welche|was für|wie viele) erinnerungen (?:habe ich|haben wir|gibt es|sind|stehen|hast du|laufen)(?: (?!an\b|von\b)\w+){0,4}|"
                         r"(?:zeig|lies|nenn|sag)e?(?: mir)? (?:meine|die|alle) erinnerungen(?: vor| an)?|(?:woran|an was) (?:wirst|willst|sollst|musst) du (?:mich|uns)(?: \w+){0,2} erinnern|"
                         r"(?:habe ich|gibt es|stehen)(?: \w+){0,2} erinnerungen(?: \w+){0,2}|meine erinnerungen")
 _FORGET = re.compile(r"(?:lösche?|streiche?|vergiss|entferne?|storniere?|nimm) (?P<all>alle |meine |die ganzen )?(?:(?:die|meine) )?erinnerung(?P<many>en)?(?: (?:an|für|mit|wegen|zu|zum|zur|ans) (?P<what>.+?))?(?: (?:raus|weg))?")
-_THING = r"(?:(?:den|die|meinen|meine|das) )?(?:(?P<wake>wecker|weckzeit|weckruf)|erinnerung(?: (?:an|für|mit|wegen|ans|zum|zur) (?P<what>.+?))?|(?P<timer>[a-zäöüß]{3,20})[- ]?timer)"
+_THING = r"(?:(?:den|die|meinen|meine|das) )?(?:(?P<wake>wecker|weckzeit|weckruf)|erinnerung(?: (?:an|für|mit|wegen|ans|zum|zur) (?P<what>(?:(?:die|den|das|der|dem|meine|meinen) )?.+?))?|(?P<timer>[a-zäöüß]{3,20})[- ]?timer)"
 _MOVE = re.compile(rf"(?:verschieb\w*|verleg\w*|änder\w*|stell\w*|setz\w*|rück\w*|schieb\w*) {_THING} (?P<to>(?:auf|um|nach|ab) .+|{_SPAN} (?:später|früher|nach hinten|nach vorne?|vor|zurück))(?: (?:um|vor|verschieben|stellen|verlegen))?")
 _BY = re.compile(rf"(?:um )?(?P<span>{_SPAN}) (?P<way>später|früher|nach hinten|nach vorne?|vor|zurück|verschieben)")
 _SNOOZE = re.compile(rf"(?:snooze|schlummern|schlummertaste|(?:nur )?noch (?:mal )?(?P<span>{_SPAN})(?: schlafen| liegen bleiben| länger)?|(?:weck|erinnere?) (?:mich|uns) (?:(?:in )?(?P<span2>{_SPAN}) (?:nochmal|noch mal|noch einmal|wieder)|"
@@ -70,7 +74,7 @@ class Timekeeping:
             return None
         text = re.sub(r"\b(?:bitte|mal|doch|jetzt)\b ?", "", words_of(turn.text)).strip()
         text = re.sub(r"^(?:(?:kannst|könntest|würdest) du |ich möchte |ich will )", "", text)
-        for part in (self._snooze, self._set, self._move, self._extend, self._stop, self._left, self._timers, self._reminders, self._forget):
+        for part in (self._snooze, self._set, self._move, self._extend, self._extend_any, self._stop, self._stop_any, self._left, self._left_any, self._timers, self._reminders, self._forget):
             if (reply := part(text, turn)) is not None:
                 return reply
         return None
@@ -120,6 +124,9 @@ class Timekeeping:
 
     # --------------------------------------------------------------- timers
     def _set(self, text: str, turn: Turn) -> str | None:
+        if (another := _ANOTHER.fullmatch(text)) and (seconds := when.parse_duration(another["span"])):
+            self._add(turn, kind="timer", due_at=time.time() + seconds, label="Timer", text="")
+            return f"Der Timer läuft{self._anrede(turn)}, {when.human_duration(seconds)}."
         match = _NAMED.fullmatch(text)
         if match is None:
             return None
@@ -143,7 +150,7 @@ class Timekeeping:
     def _stop(self, text: str, turn: Turn) -> str | None:
         match = _STOP.fullmatch(text)
         name = match and (match["name"] or match["name2"] or match["name3"])
-        if not name or name in _NO_NAME:
+        if not name or name in _NO_NAME or name in {"alle", "meine", "meinen"}:
             return None
         rows = self._rows(turn, "timer", "reminder")
         found = self._called(rows, name)
@@ -152,6 +159,53 @@ class Timekeeping:
             return f"Einen Timer für „{self._wear(turn, name)}“ gibt es nicht." + (f" Es läuft: {overview.joined(running)}." if running else "")
         self._remove(turn, found)
         return f"Der Timer für {found[0]['label']} ist gestoppt."
+
+    def _own(self, turn: Turn) -> list[dict]:
+        """The timers alone: neither the alarm clock nor a reminder may vanish with "Stopp den Timer"."""
+        return [t for t in self._rows(turn, "timer") if t["label"] != "Wecker"]
+
+    def _which(self, turn: Turn, rows: list[dict], template: str) -> str:
+        names = [t["label"] if t["label"].casefold() != "timer" else f"der mit noch {self._remaining(t)}" for t in rows]
+        question = f"Es laufen {len(rows)} Timer: {overview.joined(names)}. Welchen meinen Sie?"
+        turn.pending = Pending("gap", question, person_id=turn.person_id, lang="de", state={"wants": "timer", "text": template})
+        return question
+
+    def _stop_any(self, text: str, turn: Turn) -> str | None:
+        match = _STOP_ANY.fullmatch(text)
+        if match is None:
+            return None
+        if (match["what"] or match["what2"]) == "wecker":
+            rows = [t for t in self._rows(turn, "timer") if t["label"] == "Wecker"]
+            if not rows:
+                return "Es ist kein Wecker gestellt."
+            self._remove(turn, rows)
+            return "Der Wecker ist gelöscht." if len(rows) == 1 else f"{len(rows)} Wecker sind gelöscht."
+        rows = self._own(turn)
+        if not rows:
+            return "Es läuft gerade kein Timer."
+        if len(rows) > 1 and not (match["all"] or match["all2"]):
+            return self._which(turn, rows, "stopp den {}-timer")
+        self._remove(turn, rows)
+        return "Der Timer ist gestoppt." if len(rows) == 1 else f"{len(rows)} Timer sind gestoppt."
+
+    def _extend_any(self, text: str, turn: Turn) -> str | None:
+        match = _EXTEND_ANY.fullmatch(text)
+        seconds = when.parse_duration(match["span"] or match["span2"]) if match else None
+        if not seconds or text.startswith("stell") and "länger" not in text:
+            return None  # "Stell den Timer auf zehn Minuten" sets one.
+        rows = self._own(turn)
+        if not rows:
+            return "Es läuft gerade kein Timer."
+        if len(rows) > 1:
+            return self._which(turn, rows, f"verlänger den {{}}-timer um {match['span'] or match['span2']}")
+        self._shift(turn, rows[0], rows[0]["due_at"] + seconds)
+        return f"Noch {self._remaining({**rows[0], 'due_at': rows[0]['due_at'] + seconds})}."
+
+    def _left_any(self, text: str, turn: Turn) -> str | None:
+        """A bare "Wie lange noch?" while something is running."""
+        if not _LEFT_ANY.fullmatch(text) or not (rows := self._own(turn)):
+            return None
+        return f"Noch {self._remaining(rows[0])}." if len(rows) == 1 else self._timers("welche timer laufen", turn)
 
     def _remove(self, turn: Turn, rows: list[dict]) -> None:
         for row in rows:
@@ -185,7 +239,7 @@ class Timekeeping:
         lines = [f"{self._text(t)}: {t['text'] or t['label']}" for t in self._rows(turn, "reminder")]
         for rule in self.house.agenda.list(turn.area.id):
             if rule.say and not rule.actions and rule.trigger["kind"] in ("time", "date", "sun") and rule.say != _GET_UP:
-                lines.append(f"{self.house.agenda.when_text(rule)}: {rule.say.rstrip('.')}")
+                lines.append(f"{self.house.agenda.when_text(rule)}: {rule.say.rstrip('.').removeprefix('Zur Erinnerung: ')}")
         if not lines:
             return "Es ist keine Erinnerung vorgemerkt."
         lines = [line[:1].upper() + line[1:] for line in lines]
@@ -252,7 +306,7 @@ class Timekeeping:
             return "Dieser Zeitpunkt ist schon vorbei. Ich habe nichts geändert."
         self._shift(turn, rows[0], new.timestamp())
         what = "Der Wecker klingelt" if match["wake"] else f"Der Timer für {rows[0]['label']} klingelt" if match["timer"] else "Ich erinnere Sie"
-        return f"{what} jetzt {date_text(new, now)}{self._anrede(turn)}."
+        return f"Geändert{self._anrede(turn)}. {what} {date_text(new, now)}."
 
     def _move_rule(self, turn: Turn, at: tuple[int, int] | None, seconds: int) -> str:
         """A returning alarm clock ("werktags um halb sieben") keeps its days."""
@@ -274,7 +328,7 @@ class Timekeeping:
         undo.also(turn, lambda: self.house.agenda.remove(new.id) and self.house.agenda.restore(rule))
         turn.done.append("Wecker verschoben")
         moment = self.house.agenda.when_text(new)
-        return f"Der Wecker klingelt jetzt {moment[:1].lower()}{moment[1:]}{self._anrede(turn)}."
+        return f"Geändert{self._anrede(turn)}. Der Wecker klingelt {moment[:1].lower()}{moment[1:]}."
 
     def _snooze(self, text: str, turn: Turn) -> str | None:
         match = _SNOOZE.fullmatch(text)
