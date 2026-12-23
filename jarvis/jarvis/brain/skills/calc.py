@@ -429,7 +429,7 @@ def _special(text: str, last: Result | None) -> tuple[str, Result | None] | None
     if match := re.fullmatch(r"(?:die )?quersumme (?:von|aus|der zahl) (?P<n>\d+)", body):
         total = sum(int(d) for d in match["n"])
         return f"Die Quersumme ist {number(total)}.", Result(Fraction(total))
-    if match := re.fullmatch(rf"(?:der |das |den )?(?P<what>größte[rn]? gemeinsame[rn]? teiler|ggt|kleinste[sn]? gemeinsame[sn]? vielfache[sn]?|kgv) (?:von|aus) (?P<a>\d+) und (?P<b>\d+)", body):
+    if match := re.fullmatch(r"(?:der |das |den )?(?P<what>größte[rn]? gemeinsame[rn]? teiler|ggt|kleinste[sn]? gemeinsame[sn]? vielfache[sn]?|kgv) (?:von|aus) (?P<a>\d+) und (?P<b>\d+)", body):
         a, b = int(match["a"]), int(match["b"])
         if not a or not b:
             return None

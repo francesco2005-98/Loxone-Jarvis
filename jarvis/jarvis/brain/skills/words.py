@@ -179,7 +179,7 @@ def normal(text: str) -> str:
 _N = r"\d+(?:\.\d+)?(?: (?:euro|cent)(?: \d\d?)?)?"
 # Other ways to say the same: verbs of arithmetic, a turned question. Whole sentences only.
 _SAME = tuple((re.compile(pattern), form) for pattern, form in (
-    (rf"wie ?viel (?=minus \d|\d|klammer|die |wurzel)(?P<a>.+) (?:ist|sind|ergibt|macht)", r"wie viel ist \g<a>"),
+    (r"wie ?viel (?=minus \d|\d|klammer|die |wurzel)(?P<a>.+) (?:ist|sind|ergibt|macht)", r"wie viel ist \g<a>"),
     (rf"(?:teile?|dividiere?) (?:die rechnung (?:von|über) )?(?P<a>{_N}) (?:durch|auf) (?P<b>\d+)(?: (?:personen|leute|teile))?", r"\g<a> geteilt durch \g<b>"),
     (rf"(?:multipliziere?|nimm) (?P<a>{_N}) mit (?P<b>{_N})", r"\g<a> mal \g<b>"), (rf"(?:addiere?|zähle?) (?P<a>{_N}) (?:und|zu|plus|mit) (?P<b>{_N})(?: zusammen| dazu)?", r"\g<a> plus \g<b>"),
     (rf"(?:subtrahiere?|ziehe?) (?P<a>{_N}) von (?P<b>{_N})(?: ab)?", r"\g<b> minus \g<a>"), (rf"verdopp(?:le|el|ele) (?P<a>{_N})", r"\g<a> mal 2"), (rf"halbiere? (?P<a>{_N})", r"\g<a> geteilt durch 2"),

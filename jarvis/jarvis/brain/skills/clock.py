@@ -90,8 +90,8 @@ _ASK = tuple(re.compile(p) for p in (
     rf"(?:ist es|schlafen (?:sie|die)) {_PLACE} (?:schon |noch )?(?P<state>nacht|tag|dunkel|hell|morgen)",
 ))
 _THEN = re.compile(rf"(?:wie spät|wie ?viel uhr) ist es {_PLACE} wenn es (?:hier|bei uns|in deutschland) (?P<h>\d{{1,2}})(?::(?P<m>\d\d))? uhr(?: (?P<m2>\d\d?))? ist")
-_GAP = re.compile(rf"(?:(?:wie viele stunden|wie groß|wie viel|welche[rn]?) (?:ist |beträgt )?(?:der |die )?zeit(?:unterschied|verschiebung|differenz)(?: ist| haben wir| gibt es| beträgt)?|wie viele stunden zeitunterschied (?:sind es|haben wir|gibt es)|zeitunterschied) (?:zu |nach |mit |zwischen (?:hier|uns|deutschland) und )?(?:den |der )?(?P<bare>[a-zäöüß\- ]{{3,40}})")
-_FOLLOW = re.compile(rf"(?:und |und wie spät ist es )(?P<where>(?:in |auf |im )[a-zäöüßéáãú\- ]{{2,40}})")
+_GAP = re.compile(r"(?:(?:wie viele stunden|wie groß|wie viel|welche[rn]?) (?:ist |beträgt )?(?:der |die )?zeit(?:unterschied|verschiebung|differenz)(?: ist| haben wir| gibt es| beträgt)?|wie viele stunden zeitunterschied (?:sind es|haben wir|gibt es)|zeitunterschied) (?:zu |nach |mit |zwischen (?:hier|uns|deutschland) und )?(?:den |der )?(?P<bare>[a-zäöüß\- ]{3,40})")
+_FOLLOW = re.compile(r"(?:und |und wie spät ist es )(?P<where>(?:in |auf |im )[a-zäöüßéáãú\- ]{2,40})")
 
 
 def find(spoken: str) -> tuple[str, str] | None:

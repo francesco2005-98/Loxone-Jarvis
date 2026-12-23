@@ -59,7 +59,7 @@ _TALK: dict[str, tuple[str, tuple[str, ...]]] = {
     "wochenende": (r"(?:ein )?schönes wochenende|(?:einen )?schönen (?:tag|feierabend)(?: noch)?", ("Ihnen ebenso{, anrede}.", "Danke{, anrede}, gleichfalls.")),
 }
 _COMPILED = {key: (re.compile(pattern), answers) for key, (pattern, answers) in _TALK.items()}
-_HEAR = re.compile(r"(?:hörst|verstehst) du (?:mich|uns)(?: noch| gut| überhaupt)*|bist du (?:noch )?(?:da|wach|online|an|bereit)|(?:kannst|könntest) du mich (?:hören|verstehen)|(?:mikrofon ?)?test(?: test)*(?: 1 2(?: 3)?)?")
+_HEAR = re.compile(r"(?:hörst|verstehst) du (?:mich|uns)(?: noch| gut| überhaupt)*|bist du (?:noch )?(?:wach|online|bereit)|(?:kannst|könntest) du mich (?:hören|verstehen)|(?:mikrofon ?)?test(?: test)*(?: 1 2(?: 3)?)?")
 _JOKE = re.compile(r"(?:(?:erzähle?|sage?|hast|kennst|weißt)(?: du)?(?: (?:mir|uns))?(?: auch)? )?(?:(?:ein|einen|noch ein|noch einen|einen neuen|einen guten|einen anderen|einen flach|irgendeinen) )(?:witz|flachwitz|scherz)(?: (?:erzählen|für (?:mich|uns)|auf lager))?|witz|flachwitz|bring(?:e)? (?:mich|uns) zum lachen|(?:sage?|erzähle?) (?:mir |uns )?(?:was|etwas) (?:lustiges|witziges)")
 _FACT = re.compile(r"(?:(?:erzähle?|sage?|nenne?|hast|kennst|gib)(?: du)?(?: (?:mir|uns))? )?(?:(?:ein|einen|noch ein|noch einen|irgendeinen|ein paar) )?(?:interessanten |lustigen |spannenden |zufälligen |unnützen |unnützes )?(?:fun fact|funfact|fakt|fakten|wissen)|wusstest du(?: schon)?|(?:erzähle?|sage?) (?:mir |uns )?(?:was|etwas) (?:interessantes|spannendes)")
 _MORE = re.compile(r"(?:und )?(?:noch (?:ein|einen|einer|eins|mal)|den nächsten|nächster|weiter|mehr davon|einen anderen|noch mehr)(?: bitte)?")

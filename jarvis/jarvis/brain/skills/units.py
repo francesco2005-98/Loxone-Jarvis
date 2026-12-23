@@ -124,7 +124,7 @@ _COST = (
     re.compile(rf"was (?:kosten|kostet)(?: es)?(?: wenn)?(?: ein gerät mit)? (?P<watt>{NUM}) (?P<unit>watt|kilowatt)(?: (?:für|in))? (?P<h>{NUM}) (?:stunden?)(?: lang)?(?: läuft| laufen)? (?:bei|zu|für|mit) (?:einem (?:strompreis|preis) von )?{_PRICE}"),
 )
 _USED = re.compile(rf"wie ?viele? (?:kilowattstunden?|kwh|strom) (?:verbrauchen|verbraucht|sind|braucht|brauchen) (?:ein gerät mit )?(?P<watt>{NUM}) (?P<unit>watt|kilowatt) (?:in|für|über) (?P<h>{NUM}) (?P<time>stunden?|tage?n?)")
-_YEAR = re.compile(rf"wie ?viele? (?P<b>tage|wochen|stunden|minuten|sekunden|monate) (?:hat|haben|sind|sind in) ein(?:em)? (?P<leap>schalt)?jahr")
+_YEAR = re.compile(r"wie ?viele? (?P<b>tage|wochen|stunden|minuten|sekunden|monate) (?:hat|haben|sind|sind in) ein(?:em)? (?P<leap>schalt)?jahr")
 
 
 def _amount(value: Fraction, unit: Unit) -> str:
