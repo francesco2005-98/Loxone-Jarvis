@@ -436,6 +436,7 @@ class House:
                 return
         area = self.areas.get(area_id)
         areas = [area] if area else [a for a in self.areas.list() if a.zone_uuid]
+        await self.coordinator.clear_to_speak(areas)
         if area is not None:
             self.coordinator._note_said(area.id, message)
         await self.speech.say(message, lang, areas)

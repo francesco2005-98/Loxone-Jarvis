@@ -610,3 +610,24 @@ def test_jarvis_during_an_answer_restarts_the_conversation(tablet):
 
     asyncio.run(go())
     assert tablet.phase == "listening" and tablet.session.keep_talking(60)
+
+
+def test_an_announcement_waits_until_the_speaker_has_finished(dry_house):
+    house, area, _ = dry_house
+    session = house.coordinator.session(area.id)
+    said = []
+
+    async def say(message, lang, areas):
+        said.append((message, session.busy))
+
+    async def scene():
+        house.speech.say = say
+        session.phase = Phase.THINKING
+        task = asyncio.create_task(house.tell(area.id, "Der Timer ist abgelaufen."))
+        await asyncio.sleep(0.3)
+        assert session.busy and not said
+        session.phase = Phase.IDLE
+        await asyncio.wait_for(task, 2)
+
+    asyncio.run(scene())
+    assert said == [("Der Timer ist abgelaufen.", False)]
