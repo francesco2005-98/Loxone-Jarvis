@@ -8,7 +8,7 @@ ORDERS = ("das Licht im Bad aus", "das Licht im Flur an", "die Rollos im Büro r
           "das Licht in der Küche auf 50 Prozent")
 # "Lass die Rollos runter" and "halte das Licht auf 50 Prozent" are orders, so they are not here.
 WORDS = (
-    "Nicht Kein Wenn Falls Ob Warum Wer Was Hat Hatte Ist War Wäre Machte Schaltete Stellte Drehte Dimmte Fuhr Zog Halte Behalte Anna Papa Mama "
+    "Nicht Kein Wenn Falls Ob Warum Wer Was Hat Hatte Ist War Wäre Fuhr Zog Halte Behalte Anna Papa Mama "
     "Oma Lars Max Emma Schade Ohne Statt Nach Vor Dachte Achte Wartet Brauchte Fast Nacht Schau Gestern Heute Morgen Niemand Jemand Nie Sobald "
     "Während Trotz Bevor Nachdem Wegen Angeblich Vielleicht Bestimmt Sicher Eigentlich Immer Seit Wieso Woher Wann Wo Wem Und Oder Aber Denn Weil "
     "Dass Als "
@@ -133,3 +133,13 @@ def test_the_name_of_somebody_in_the_house_is_no_verb(dry_house, name):
     before = misheard.without_lead(text, house, area)
     house.people.create(name, "sir", "")
     assert before == "das Licht im Bad aus" and misheard.without_lead(text, house, area) is None
+
+
+@pytest.mark.parametrize("sentence, switches", [
+    ("Machte das Licht im Bad aus", True), ("Jarvis, dimmte das Licht im Bad auf 50 Prozent", True),
+    ("Machte das Licht im Bad gestern aus", False), ("Machte das Licht im Bad aus?", False), ("Machte Papa das Licht im Bad aus", False),
+    ("Papa machte das Licht im Bad aus", False), ("Machte das Garagentor auf", False)])
+def test_a_verb_in_the_past_without_anybody_is_an_order(sentence, switches):
+    """Recognition likes to run "mach das" together. Who tells what happened says who did it."""
+    [out] = evaluate([Case("verhört", "ask", sentence, False)])
+    assert bool(out.sent) == switches, out

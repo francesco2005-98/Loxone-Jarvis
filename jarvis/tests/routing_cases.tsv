@@ -483,4 +483,4 @@ verhört	do:Raumregler Schlafzimmer: temperature 19	Stelle die Heizung ins Schla
 verhört	say:offen	Welche Fenster sind offener?
 verhört	ask	Anna machte das Licht aus
 verhört	gemini	Papa hat das Licht im Bad ausgemacht
-verhört	say:nichts geschaltet	Dimmte das Licht in der Küche auf 50 Prozent
+verhört	do:Lichtsteuerung Küche: dim 50	Dimmte das Licht in der Küche auf 50 Prozent

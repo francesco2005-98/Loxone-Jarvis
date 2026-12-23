@@ -57,6 +57,15 @@ def reports(text: str) -> bool:
     return _REPORT.match(text) is not None
 
 
+_ENDING = re.compile(rf"(\s*(?:{normalize.WAKE}\b[\s,.!]*)?)(mach|schalt|stell|dreh|dimm)(?:te|ete)(?= (?:das|die|den|alle)\b)", re.I)
+_BACK_THEN = re.compile(r"\?|\b(?:gestern|vorhin|heute (?:früh|morgen)|damals|neulich|vorgestern|dann|danach|und)\b", re.I)
+
+
+def as_order(text: str) -> str:
+    """ "Machte das Licht im Bad aus" is "Mach das Licht im Bad aus": nobody tells a story without saying who did it."""
+    return text if _BACK_THEN.search(text) else _ENDING.sub(lambda m: f"{m[1]}{m[2]}e", text)
+
+
 def without_lead(text: str, house: "House", area) -> str | None:
     """The order without its misheard first word, or None when there is any doubt."""
     coordinator = house.coordinator

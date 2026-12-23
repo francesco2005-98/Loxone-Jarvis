@@ -1330,6 +1330,8 @@ class Coordinator:
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
         text = _POLITE_IF.sub("", text).strip(" ,") or text
         text = _GREETED.sub("", text)
+        if lang == "de":
+            text = misheard.as_order(text)
         if lang == "de" and REPEAT.match(words_of(text)) and (said := session.last_spoken or self._recent_said(area.id)):
             # A question that is still open stays open.
             self._routed(session, "lokal", "letzten Satz wiederholt")
