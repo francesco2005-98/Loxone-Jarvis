@@ -10,7 +10,7 @@ import json
 import math
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 from ..db import Database, dumps, loads
@@ -132,6 +132,10 @@ GROUP_LABEL = {
 
 _LIGHT_WORDS = re.compile(r"licht|light|lampe|leuchte|beleuchtung|spot|led|strahler|lamp", re.I)
 _CRITICAL_WORDS = re.compile(r"schloss|lock|garage|\btor\b|garagentor|alarm", re.I)
+# A push button for a gate or a door is often called after it ("Hoftor", "Haustür"). A lamp of that name is no gate.
+_ACCESS_WORDS = re.compile(
+    r"(?:hof|garten|einfahrts?|zufahrts?|roll|schiebe|sektional|schwing|flügel|haupt|carport|scheunen)[- ]?tore?\b|\btore\b|"
+    r"\bschranke|(?:haus|eingangs|wohnungs|neben|keller)[- ]?tür|riegel|\bgate\b", re.I)
 
 LIGHT_KINDS = ("auto", "direct", "indirect")
 _INDIRECT = re.compile(
@@ -222,7 +226,13 @@ def is_door_opener(control: LoxControl) -> bool:
 def default_critical(control: LoxControl, group: str) -> bool:
     if group in ("gate", "alarm") or control.type == "CentralAlarm":
         return True
+    if group not in ("light", "sensor", "shading", "window", "climate") and _ACCESS_WORDS.search(control.name):
+        return True
     return bool(_CRITICAL_WORDS.search(control.name))
+
+
+def _confirm_first(control: LoxControl, group: str) -> bool:
+    return default_critical(control, group) or group == "custom" or control.type in {"Sauna", "PoolController"}
 
 
 @dataclass
@@ -293,6 +303,8 @@ class Catalog:
             if number.isdigit():
                 counters[prefix] = max(counters.get(prefix, 0), int(number))
         seen: set[str] = set()
+        new: list[tuple] = []
+        changed: list[tuple] = []
         self._secured = set()
         for control in structure.controls.values():
             if control.uuid.endswith(("/masterValue", "/masterColor")):
@@ -312,9 +324,8 @@ class Catalog:
                     counters[prefix] += 1
                     short = f"{prefix}{counters[prefix]}"
                 used.add(short)
-                self._db.execute(
-                    "INSERT INTO controls(uuid, short_id, name, type, room, category, parent, allowed, critical, aliases, present) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,'[]',1)",
+                # Written in one go below: a row by itself waits for the disk, and a house has hundreds.
+                new.append(
                     (
                         control.uuid,
                         short,
@@ -324,22 +335,30 @@ class Catalog:
                         control.category,
                         control.parent,
                         int(group == "sensor"),
-                        int(default_critical(control, group) or group == "custom" or control.type in {"Sauna", "PoolController"}),
-                    ),
+                        int(_confirm_first(control, group)),
+                    )
                 )
             else:
                 if row["type"] != control.type:
                     self._db.execute("UPDATE controls SET allowed=0, voice_commands='{}', voice_feedback='{}', critical=? WHERE uuid=?",
-                                     (int(default_critical(control, group) or group == "custom" or control.type in {"Sauna", "PoolController"}), control.uuid))
-                self._db.execute(
-                    "UPDATE controls SET name=?, type=?, room=?, category=?, parent=?, present=1 WHERE uuid=?",
-                    (control.name, control.type, control.room, control.category, control.parent, control.uuid),
-                )
-        for uuid in set(existing) - seen:
-            self._db.execute("UPDATE controls SET present=0, allowed=0 WHERE uuid=?", (uuid,))
+                                     (int(_confirm_first(control, group)), control.uuid))
+                elif row["name"] != control.name and default_critical(control, group) and not default_critical(
+                        replace(control, name=row["name"]), group):
+                    # "Taster 4" was renamed to "Hoftor": from now on it needs a spoken yes.
+                    self._db.execute("UPDATE controls SET critical=1 WHERE uuid=?", (control.uuid,))
+                fresh = (control.name, control.type, control.room, control.category, control.parent)
+                if fresh != tuple(row[key] for key in ("name", "type", "room", "category", "parent")) or not row["present"]:
+                    changed.append((*fresh, control.uuid))
+        self._db.executemany(
+            "INSERT INTO controls(uuid, short_id, name, type, room, category, parent, allowed, critical, aliases, present) "
+            "VALUES(?,?,?,?,?,?,?,?,?,'[]',1)", new)
+        self._db.executemany("UPDATE controls SET name=?, type=?, room=?, category=?, parent=?, present=1 WHERE uuid=?", changed)
+        # A user that sees no block at all lost its rights in Loxone, or the project is only half there. The owner's
+        # releases outlive that; a single block that is gone loses its release.
+        gone = "UPDATE controls SET present=0 WHERE uuid=?" if not seen else "UPDATE controls SET present=0, allowed=0 WHERE uuid=?"
+        self._db.executemany(gone, [(uuid,) for uuid in set(existing) - seen if existing[uuid]["present"] or (seen and existing[uuid]["allowed"])])
         # A secured block needs the visualisation password, which Jarvis never holds.
-        for uuid in self._secured:
-            self._db.execute("UPDATE controls SET allowed=0 WHERE uuid=?", (uuid,))
+        self._db.executemany("UPDATE controls SET allowed=0 WHERE uuid=?", [(uuid,) for uuid in self._secured])
 
         self._reindex()
 
@@ -543,7 +562,7 @@ class Catalog:
                 raw = get(key)
                 if isinstance(raw, (float, int)) and math.isfinite(raw):
                     label, unit = STATE_LABELS.get(key, (key, "")) if t in PROFILE_STATES else (key, "")
-                    values.append(f"{label} {raw:g} {unit}".strip())
+                    values.append(f"{label} {_plain(raw)} {unit}".strip())
                 if len(values) == 5:
                     break
             return ", ".join(values)
@@ -634,7 +653,7 @@ class Catalog:
             if t in ("Slider", "ValueSelector", "UpDownAnalog"):
                 value = get("value")
                 return "" if value is None else _format(self._details(entry).get("format"), value)
-        except (TypeError, ValueError, KeyError):
+        except (TypeError, ValueError, KeyError, AttributeError):
             return ""
         return ""
 
@@ -652,7 +671,10 @@ class Catalog:
     def extras(self, entry: Entry, state: StateGetter) -> str:
         t = entry.type
         hint = TYPE_HINTS.get(t, "")
-        more = self._extras(entry, state)
+        try:
+            more = self._extras(entry, state)
+        except (TypeError, ValueError, KeyError, AttributeError):
+            more = ""  # One block with odd details must not take the whole device list with it.
         return "; ".join(x for x in (more, hint) if x)
 
     def _extras(self, entry: Entry, state: StateGetter) -> str:
@@ -667,14 +689,15 @@ class Catalog:
             return "Auswahl: " + ", ".join(f"{k}={v}" for k, v in outputs.items()) if outputs else ""
         if entry.type in ("Slider", "ValueSelector", "UpDownAnalog"):
             d = self._details(entry)
-            if "min" in d and "max" in d:
+            lo, hi = _number(d.get("min")), _number(d.get("max"))
+            if lo is not None and hi is not None:
                 unit = _unit(d.get("format"))
-                return f"Wert {d['min']:g}..{d['max']:g}{' ' + unit if unit else ''}"
+                return f"Wert {_plain(lo)}..{_plain(hi)}{' ' + unit if unit else ''}"
         return ""
 
     def is_on(self, entry: Entry, state: StateGetter) -> bool:
         text = self.describe_state(entry, state)
-        return bool(text) and not re.match(r"^(aus|zu|ganz offen|unscharf|geschlossen|niemand)", text)
+        return bool(text) and not re.match(r"^(aus|zu|ganz offen|eingefahren|unscharf|geschlossen|niemand)\b", text)
 
     def normalize(self, entry: Entry, action: str, value: Any, state: StateGetter) -> tuple[str, Any]:
         """Map the many ways to say an action onto what this block understands."""
@@ -724,11 +747,8 @@ class Catalog:
         uuid = entry.uuid
 
         def number(lo: float, hi: float, v: Any = value, what: str = "Wert") -> float:
-            try:
-                n = float(v)
-            except (TypeError, ValueError) as exc:
-                raise ActionError(f"{what} fehlt") from exc
-            if math.isnan(n):
+            n = _number(v)
+            if n is None:
                 raise ActionError(f"{what} fehlt")
             return max(lo, min(hi, n))
 
@@ -737,7 +757,7 @@ class Catalog:
             lo, hi = _number(state(uuid, "minLimit")), _number(state(uuid, "maxLimit"))
             if lo is None or hi is None or limit is None or not lo <= limit <= hi:
                 raise ActionError("Ladeleistung außerhalb der gemeldeten Grenzen oder Grenzen fehlen.")
-            return [(uuid, f"limit/{limit:g}")]
+            return [(uuid, f"limit/{_plain(limit)}")]
         if action == "select" and t in ("Ventilation", "Sequential"):
             key = "sequences" if t == "Sequential" else "timerProfiles"
             profiles = self._details(entry).get(key) or []
@@ -819,7 +839,14 @@ class Catalog:
         if t == "LightsceneRGB":
             if action in ("on", "off"):
                 return [(uuid, action)]
-            return [(uuid, f"{number(0, 99):.0f}")]
+            scenes = self._details(entry).get("sceneList") or {}
+            if isinstance(scenes, dict) and _number(value) is None:
+                wanted = str(value or "").strip().casefold()
+                slot = next((k for k, name in scenes.items() if wanted and str(name).strip().casefold() == wanted), None)
+                if slot is None or _number(slot) is None:
+                    raise ActionError("Szene nicht gefunden. Vorhanden: " + ", ".join(map(str, scenes.values())))
+                value = slot
+            return [(uuid, f"{number(0, 99, value):.0f}")]
         if t in ("Jalousie", "CentralJalousie"):
             if action != "stop" and (_number(state(uuid, "safetyActive")) or 0) > 0:
                 raise ActionError("Der Windschutz ist aktiv.")
@@ -834,10 +861,19 @@ class Catalog:
                 return [(uuid, f"moveToPosition/{number(0, 100):.0f}")]
             return [(uuid, {"open": "fullopen", "close": "fullclose", "stop": "stop"}[action])]
         if t in GATE_TYPES:
+            if (action in ("open", "close")
+                    and (_number(state(uuid, "preventOpen" if action == "open" else "preventClose")) or 0) > 0):
+                # The Miniserver would accept the order and the gate would not move.
+                raise ActionError(f"Das {'Öffnen' if action == 'open' else 'Schließen'} ist in Loxone gerade gesperrt.")
             return [(uuid, action)]
         if t == "IRoomControllerV2":
             if action == "temperature":
-                degrees = number(5, 30, what="Temperatur")
+                degrees = _number(value)
+                if degrees is None:
+                    raise ActionError("Temperatur fehlt")
+                if not 5 <= degrees <= 30:
+                    # Cut to 30 it would be confirmed as 50.
+                    raise ActionError("Die Heizung lässt sich zwischen 5 und 30 Grad einstellen.")
                 mode, active = _number(state(uuid, "operatingMode")), _number(state(uuid, "activeMode"))
                 if mode in (3, 4, 5):
                     return [(uuid, f"setManualTemperature/{degrees:.1f}")]
@@ -854,12 +890,13 @@ class Catalog:
             if action == "off":
                 return [(uuid, "reset")]
             outputs = self._details(entry).get("outputs") or {}
-            if isinstance(value, str) and not value.strip().isdigit():
+            choice = _number(value)
+            if choice is None:
                 for key, name in outputs.items():
-                    if name.lower() == value.strip().lower():
+                    if str(name).strip().casefold() == str(value or "").strip().casefold():
                         return [(uuid, str(key))]
-                raise ActionError("Auswahl nicht gefunden")
-            slot = str(value).strip()
+                raise ActionError("Auswahl nicht gefunden. Vorhanden: " + ", ".join(map(str, outputs.values())))
+            slot = _plain(choice)
             if slot not in outputs:
                 raise ActionError("Dieser Ausgang ist im Projekt nicht vorhanden.")
             return [(uuid, slot)]
@@ -871,7 +908,7 @@ class Catalog:
             if (lo is None or hi is None or n is None or lo > hi
                     or (strict_value and not lo <= n <= hi)):
                 raise ActionError("Wert außerhalb des Bereichs oder Wertgrenzen fehlen.")
-            return [(uuid, f"{max(lo, min(n, hi)):g}")]
+            return [(uuid, _plain(max(lo, min(n, hi))))]
         if t == "UpDownDigital":
             return [(uuid, "PulseUp" if action == "up" else "PulseDown")]
         raise ActionError("nicht unterstützt")
@@ -884,14 +921,22 @@ def _find_mood(moods: list[dict], value: Any) -> dict | None:
         wanted = int(float(value))
         return next((m for m in moods if m.get("id") == wanted), None)
     text = str(value).strip().lower()
+    if not text:
+        return None
     for mood in moods:
-        if str(mood.get("name", "")).lower() == text:
+        if str(mood.get("name", "")).strip().lower() == text:
             return mood
-    for mood in moods:
-        name = str(mood.get("name", "")).lower()
-        if text in name or name in text:
-            return mood
-    return None
+    # "Kino" for "Kino Abend", "Stimmung Lesen" for "Lesen": whole words only, so a mood "An" is not "Entspannen".
+    found = [mood for mood in moods if (name := str(mood.get("name", "")).strip().lower())
+             and (_contains(name, text) or _contains(text, name))]
+    if len(found) > 1:
+        # Several moods fit. The one that names most of what was said is meant, or none.
+        found.sort(key=lambda mood: abs(len(str(mood.get("name", ""))) - len(text)))
+    return found[0] if found else None
+
+
+def _contains(whole: str, part: str) -> bool:
+    return re.search(rf"(?<!\w){re.escape(part)}(?!\w)", whole) is not None
 
 
 def _hsv(color: Any) -> tuple[int, int, int]:
@@ -941,7 +986,14 @@ def _number(value: Any) -> float | None:
     return n if math.isfinite(n) else None
 
 
-_PRINTF = re.compile(r"%(\.(\d+))?[fdi]")
+# "%.1f°C" and "%.0f%%", also with a width, a sign or a length in it, and the newer "<v.1>kWh".
+_PRINTF = re.compile(r"%[-+ 0#]*\d*(?:\.(\d+))?l?[fdigu]|<v(?:\.(\d+|x))?>")
+
+
+def _plain(number: float) -> str:
+    """12345678 stays 12345678 and never becomes 1.23457e+07."""
+    text = f"{float(number):.6f}".rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
 
 
 def _format(fmt: Any, value: Any) -> str:
@@ -950,13 +1002,20 @@ def _format(fmt: Any, value: Any) -> str:
         number = float(value)
     except (TypeError, ValueError):
         return str(value)
-    if not isinstance(fmt, str) or "%" not in fmt:
-        return f"{number:g}"
+    if not math.isfinite(number):
+        return ""
+    if not isinstance(fmt, str):
+        return _plain(number)
     match = _PRINTF.search(fmt)
     if not match:
-        return f"{number:g} {fmt.replace('%%', '%')}".strip()
-    digits = int(match.group(2)) if match.group(2) else (0 if fmt[match.end() - 1] in "di" else 2)
-    rendered = f"{number:.{digits}f}"
+        return f"{_plain(number)} {fmt.replace('%%', '%')}".strip()
+    digits = match.group(1) or match.group(2)
+    if digits == "x" or (digits is None and fmt[match.end() - 1] in "g>"):
+        rendered = _plain(round(number, 2))
+    else:
+        rendered = f"{number:.{int(digits) if digits else 0 if fmt[match.end() - 1] in 'diu' else 2}f}"
+    if not rendered.strip("-0."):
+        rendered = rendered.lstrip("-")  # -0.04 is said as 0.0, not as minus zero.
     return (fmt[: match.start()] + rendered + fmt[match.end():]).replace("%%", "%").strip()
 
 
