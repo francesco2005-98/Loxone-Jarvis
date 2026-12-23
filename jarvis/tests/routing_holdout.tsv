@@ -54,7 +54,7 @@ offen	gemini	Erzähl mir etwas über Loxone
 offen	gemini	Was bedeutet Smart Home
 offen	gemini	Wie viele Einwohner hat München
 offen	gemini	Kannst du mir ein Rezept für Lasagne geben
-offen	gemini	Wie spät ist es in Tokio
+offen	say:Tokio ist es	Wie spät ist es in Tokio
 offen	gemini	Was ist ein Thermostat
 offen	gemini	Warum geht die Sonne im Westen unter
 offen	gemini	Wann ist das nächste Bundesligaspiel
