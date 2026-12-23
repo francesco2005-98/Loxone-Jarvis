@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from ..audio.wav import pcm16_to_float
+from . import second
 from .vad import load_detector
 
 log = logging.getLogger(__name__)
@@ -49,6 +50,8 @@ class Transcript:
     # What Kroko made of the recording, for a closer look at it (ear.py): the encoded sound and the likely readings.
     sound: np.ndarray | None = field(default=None, repr=False, compare=False)
     readings: list = field(default_factory=list, repr=False, compare=False)
+    # The same recording, filtered and as it came, both lifted to a good level.
+    audio: tuple = field(default=(), repr=False, compare=False)
 
     @property
     def usable(self) -> bool:
@@ -62,6 +65,7 @@ class Recognizer:
         self._lock = threading.Lock()
         self._decode = threading.Lock()
         self._warned = False
+        self.second: second.SecondEars | None = None
 
     @staticmethod
     def _threads() -> int:
@@ -101,6 +105,11 @@ class Recognizer:
         if name == KROKO and not self._kroko_installed():
             name = "small"
         self._model(name)
+        if name == KROKO and self.second is None:
+            try:
+                self.second = second.SecondEars.load(self.models_dir / second.NAME, min(4, self._threads()))
+            except Exception:  # noqa: BLE001 - Kroko alone is enough to run the house.
+                log.warning("Zweite Spracherkennung nicht verfügbar", exc_info=True)
 
     def transcribe(self, pcm: bytes, *, model: str, language: str, prompt: str = "", raw: bytes | None = None) -> Transcript:
         """raw: the same recording before high_pass(). Kroko hears both and errs less than with either one."""
@@ -135,9 +144,9 @@ class Recognizer:
         text = polish(readings[0].text) if readings else ""
         lang = language if language in LANGS else guess_language(text)
         if not text:
-            return Transcript("", lang, -9.0, 1.0, sound)
+            return Transcript("", lang, -9.0, 1.0, sound, audio=tuple(versions))
         best = readings[0]
-        return Transcript(text, lang, best.score / max(best.tokens, 1), 0.0, sound, readings)
+        return Transcript(text, lang, best.score / max(best.tokens, 1), 0.0, sound, readings, tuple(versions))
 
     # ---------------------------------------------------------- whisper
     def _whisper(self, audio: np.ndarray, model: str, language: str, prompt: str) -> Transcript:
@@ -210,6 +219,27 @@ def voiced(audio: np.ndarray, sample_rate: int = 16000) -> tuple[int, int]:
     start = max(0, loud[0] - int(0.2 * sample_rate))
     end = min(audio.size, loud[-1] + frame + int(0.6 * sample_rate))
     return (start, end) if end - start >= int(0.3 * sample_rate) else (0, audio.size)
+
+
+# A voice that stays this far below the speaker for this long is the television, not the end of the sentence.
+_BEHIND_DB, _BEHIND_S, _SILENT_DB = 6.5, 0.9, 20.0
+
+
+def foreground(audio: np.ndarray, sample_rate: int = 16000) -> int | None:
+    """Where the speaker stops and somebody quieter goes on talking. None when nobody does."""
+    step = sample_rate // 20
+    count = audio.size // step
+    if count < 24:
+        return None
+    level = 10 * np.log10(np.mean(audio[: count * step].reshape(count, step) ** 2, axis=1) + 1e-9)
+    # A syllable is loud for a moment and quiet between: the loudest twentieth within a third of a second counts.
+    loud = np.array([level[max(0, i - 3) : i + 4].max() for i in range(count)])
+    near = np.flatnonzero(loud > np.quantile(loud, 0.9) - _BEHIND_DB)
+    end = int(near[-1]) - 3 + 1
+    behind = level[near[-1] + 1 :]
+    if behind.size * step < _BEHIND_S * sample_rate or end * step < 0.5 * sample_rate or np.median(loud[near[-1] + 1 :]) < np.quantile(loud, 0.9) - _SILENT_DB:
+        return None
+    return min(audio.size, end * step + int(0.15 * sample_rate))
 
 
 def trim_silence(audio: np.ndarray, sample_rate: int = 16000) -> np.ndarray:

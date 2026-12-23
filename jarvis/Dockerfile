@@ -28,6 +28,16 @@ RUN mkdir -p /models/whisper /models/speaker /models/kroko \
     https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx \
  && chmod -R a+rX /models
 
+# Parakeet TDT 0.6B v3 by NVIDIA, CC-BY-4.0, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3: the second pair of ears.
+ARG PARAKEET_MODEL=sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+ARG PARAKEET_SHA256=a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1
+RUN mkdir -p /models/parakeet \
+ && curl -fsSL --retry 3 -o /tmp/parakeet.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/${PARAKEET_MODEL}.tar.bz2" \
+ && echo "${PARAKEET_SHA256}  /tmp/parakeet.tar.bz2" | sha256sum -c - \
+ && python -c "import tarfile, shutil; t = tarfile.open('/tmp/parakeet.tar.bz2'); t.extractall('/tmp/parakeet', filter='data'); [shutil.move('/tmp/parakeet/${PARAKEET_MODEL}/' + f, '/models/parakeet/' + f) for f in ('encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt', 'README.md')]" \
+ && rm -rf /tmp/parakeet /tmp/parakeet.tar.bz2 \
+ && chmod -R a+rX /models/parakeet
+
 COPY jarvis ./jarvis
 COPY jarvis/voice/models /models/wake
 

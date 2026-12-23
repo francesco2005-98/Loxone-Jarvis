@@ -19,11 +19,13 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from ..brain import quick, slots
 from . import grammar, wording
 from .correct import correct
 from .kroko import BOLD, CAREFUL
-from .stt import polish
+from .stt import foreground, polish
 from .timing import mark
 from .wake import split_wake
 
@@ -211,6 +213,78 @@ def _swallowed(found: list[Reading], taken: Reading, weights: dict[str, float]) 
     return max(longer, key=lambda r: r.worth(weights), default=None)
 
 
+# ------------------------------------------------------------------------------ when all that led to nothing
+# The end of "Jarvis" in front of the sentence, and the light that lost its first letter.
+_WAKE_TAIL = re.compile(r"(?:ist|bis|is|es|wis|vis|sa|wies|dies|des)\s+(?=\w+\s+\w)", re.I)
+_BARE_LIGHT = re.compile(r"nicht (?P<how>an|aus)")
+# "Auf 21 Grad" without what it is for, "Zimmer Licht aus" for the Esszimmer. Something in front was lost, and it
+# would go to whatever is in this room.
+_HEADLESS = re.compile(r"(?:auf|um|zimmer|zimmerlicht)\b", re.I)
+_AN_ORDER = re.compile(r"^(?:mach|schalt|stell|fahr|dreh|dimm|setz|öffne|schließ)\w*\b|\b(?:an|aus|ein|hoch|runter|zu|prozent|grad)$")
+_FOREIGN = re.compile(r"[^\W\da-zäöüßé]", re.I)
+_RELATED = 0.5  # how far two versions of the same question may be apart, for each sound
+_SURE = -0.1  # a question heard this clearly needs no second opinion
+
+
+def rescue(house: "House", area: "Area", transcript: "Transcript", session=None) -> str | None:
+    """Listen again, differently, to a sentence nobody here can make sense of. In a thread.
+
+    Kroko once more without the television that went on talking after the order, then a second recogniser (second.py).
+    What they hear only counts when Jarvis knows what to do with it. A question for Gemini takes the better ears.
+    """
+    first = split_wake(transcript.text)[1] if split_wake(transcript.text)[0] else transcript.text
+    plain = wording.plain(first)
+    if (bare := _BARE_LIGHT.fullmatch(plain)) and any(wording.plain(r.text) == f"licht {bare['how']}" for r in transcript.readings):
+        return f"Licht {bare['how']}"
+    if found := _sense(house, area, session, [first], cut=True):
+        return found
+    engine, second = house.stt.kroko, house.stt.second
+    versions = transcript.audio
+    end = foreground(versions[0]) if versions else None
+    if end is not None:
+        versions = tuple(np.ascontiguousarray(v[:end]) for v in versions)
+        sound = engine.encode(list(versions))
+        heard = engine.listen(sound)
+        if heard and (text := polish(heard[0].text)):
+            shorter = replace(transcript, text=text, sound=sound, readings=heard, audio=versions)
+            found = readings(house, area, shorter, session)
+            taken = choose(found) or next((r for r in found if r.plainly), None)
+            if taken is not None and taken.verdict.knows and not _HEADLESS.match(taken.text):
+                return taken.text
+    if second is None or not versions or not second.quick_enough(versions[0].size / 16000):
+        return None
+    if _ASKS.match(plain) and transcript.confidence >= _SURE:
+        return None
+    other = polish(second.listen(versions[0]))
+    if split_wake(other)[0]:
+        other = split_wake(other)[1]
+    if not other:
+        return None
+    if found := _sense(house, area, session, [other], cut=False):
+        return found
+    # Nobody here knows it: a question for Gemini. In a noisy room the larger model gets it right more often.
+    if end is not None or transcript.confidence >= _SURE or len(wording.plain(other).split()) < 3:
+        return None
+    # It knows 25 languages and sometimes slips into another one. And out of noise it makes sentences of its own.
+    # An order stays as it was heard: the first recogniser knows the words of this house, the second does not.
+    if _FOREIGN.search(other) or not plain or _AN_ORDER.search(plain) or grammar.distance(plain, other) > _RELATED * len(grammar.as_sounds(plain)):
+        return None
+    return None if house.judge.ask([other], area, session)[0].knows else other  # Known, but refused above.
+
+
+def _sense(house: "House", area: "Area", session, heard: list[str], cut: bool) -> str | None:
+    """The first version of these words that Jarvis knows what to do with. `cut`: the words as such are known to lead nowhere."""
+    tries = [] if cut else list(heard)
+    for text in heard:
+        stripped = _WAKE_TAIL.sub("", text, count=1) if _WAKE_TAIL.match(text) else ""
+        tries += [t for t in (stripped, *(() if cut and not stripped else (_by_sound(house, area, network(house), stripped or text),))) if t]
+    tries = list(dict.fromkeys(tries))
+    verdicts = house.judge.ask(tries, area, session) if tries else []
+    # A gate or a door only moves for words that were heard, never for some that merely sound like it.
+    return next((text for text, verdict in zip(tries, verdicts)
+                 if verdict.knows and not _HEADLESS.match(text) and not (verdict.critical and text not in heard)), None)
+
+
 # ------------------------------------------------------------------------------ by sound alone
 def _by_sound(house: "House", area: "Area", net: grammar.Network, text: str) -> str | None:
     """The order of this house these words sound like. Of several orders in one sentence each must be clear."""
@@ -264,10 +338,13 @@ async def _settle(house, area_id, transcript, addressed, session=None):
             return transcript
     if len(text) > 160:
         return transcript
-    if transcript.sound is not None and transcript.readings and house.stt.kroko is not None:
+    if transcript.sound is not None and (transcript.readings or transcript.audio) and house.stt.kroko is not None:
         found = await asyncio.to_thread(readings, house, area, transcript, session)
         best = choose(found)
         better, how = (best.text, "search") if best else (None, "")
+        taken = best or next((r for r in found if r.plainly), None)
+        if (taken is None or not taken.verdict.knows) and (again := await asyncio.to_thread(rescue, house, area, transcript, session)):
+            better, how = again, "rescue"
     elif not transcript.usable or len(text) < 4 or understood(house, area, text):
         return transcript
     else:
