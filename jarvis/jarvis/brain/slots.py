@@ -33,9 +33,10 @@ OPEN = {
     "englischen", "übersetze", "übersetzen", "erkläre", "erklär", "erzähl", "erzähle", "witz", "gedicht", "lied", "singt",
     "mond", "sonne", "nordpol", "auto", "ampel", "stromausfall", "pflanze", "zimmerpflanze", "italien", "york",
     "spielt", "fußball", "kochen", "rezept", "vorschlag", "sorgen", "gang", "jahr", "welt", "geschichte",
+    "muss", "müssen", "musst", "darf", "dürfen", "laut", "gesetz",
     "meisten", "durch", "normal", "schädlich", "augen", "lebens", "sinn", "normalerweise", "schimmel", "feucht",
 }
-_QUESTION_START = re.compile(r"^(?:was|wer|wann|wo|wofür|wozu|welcher tag|hast du|bist du|kannst du mir|kann man|wie geht|wie oft|wie lange|wie viel kostet)\b")
+_QUESTION_START = re.compile(r"^(?:wird|werden|was|wer|wann|wo|wofür|wozu|welcher tag|hast du|bist du|kannst du mir|kann man|wie geht|wie oft|wie lange|wie viel kostet)\b")
 # "Wie ..." is a question about the house only in a few fixed forms (see STATUS_START); otherwise it is for Gemini.
 _HOW = re.compile(r"^wie\b")
 STATUS_START = re.compile(
@@ -70,7 +71,7 @@ TYPE_WORDS = {
     "light": {"licht", "lichter", "lampe", "lampen", "leuchte", "leuchten", "beleuchtung", "strahler", "spots"},
     "shading": {"rollo", "rollos", "rollladen", "rollläden", "rolladen", "rolläden", "jalousie", "jalousien", "raffstore",
                 "raffstores", "beschattung", "markise", "lamellen"},
-    "climate": {"heizung", "temperatur", "raumregler", "thermostat", "fußbodenheizung"},
+    "climate": {"heizung", "heizungen", "temperatur", "raumregler", "thermostat", "fußbodenheizung"},
     "window": {"fenster", "dachfenster", "oberlicht"},
     "gate": {"tor", "garagentor", "garage", "einfahrt", "hoftor", "gartentor"},
 }
@@ -84,6 +85,8 @@ class Understood:
     choices: list["Entry"] = field(default_factory=list)
     reason: str = ""
     confidence: float = 0.0
+    # What the question asks for and the order it completes, see dialog.fill.
+    gap: dict | None = None
 
 
 def _types(words: list[str], house: "House") -> set[str]:
@@ -245,7 +248,7 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
     if floor and not rooms:
         configured = house.aliases.floor(floor)
         if not configured:
-            return Understood(question=f"„{floor.capitalize()}“ ist in der Datei aliases.yaml noch nicht eingerichtet. Welche Räume gehören dazu?",
+            return Understood(question=f"Welche Räume gehören zu „{floor_name(floor)}“?", gap={"wants": "floor", "word": floor, "text": text},
                               reason=f"Stockwerk „{floor}“ ist nicht eingerichtet")
         rooms = [r for r in configured]
     if "lamellen" in words and action == "value":
@@ -263,6 +266,7 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
     if unknown_places and not rooms and not found and (groups or content):
         place = unknown_places[0].capitalize()
         return Understood(question=f"Einen Raum „{place}“ kenne ich nicht. Welchen Raum meinen Sie?",
+                          gap={"wants": "room", "text": re.sub(rf"\b(?:im|in der|in dem|auf der|auf dem)\s+{unknown_places[0]}\b", "{}", text, count=1)},
                           reason=f"unbekannter Raum „{place}“")
     if found:
         return _for_devices(found, action, detail, unit, rooms)
@@ -275,25 +279,37 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
         # to "the light of this room" would switch something nobody named.
         name = " ".join(leftover)
         return Understood(question=f"Ein Gerät „{name.capitalize()}“ finde ich nicht. Welches Gerät meinen Sie?",
-                          reason=f"kein Gerät für „{name}“")
+                          gap=_device_gap(text, leftover, groups), reason=f"kein Gerät für „{name}“")
     if not groups and action == "value" and unit != "grad" and rooms:
         # "Küche auf 25 Prozent": the light or the blinds? Only one of them in that room settles it.
         present = {e.group for e in house.catalog.entries(only_allowed=True) if e.room in rooms} & {"light", "shading"}
         if len(present) == 1:
             groups = present
         elif present:
-            return Understood(question=f"Meinen Sie das Licht oder die Beschattung {_where(rooms[0])}?",
+            return Understood(question=f"Meinen Sie das Licht oder die Beschattung {_where(rooms[0])}?", gap={"wants": "kind", "text": "{} " + text},
                               reason="Licht oder Beschattung offen")
     if not groups:
-        if content and action in {"on", "off"} and any(w in VERBS for w in words) and len(content) == 1:
+        if content and action in {"on", "off"} and any(w in VERBS for w in words) and len(content) == 1 and words[-1] in ON | OFF:
             name = content[0].capitalize()
             return Understood(question=f"Ein Gerät „{name}“ finde ich nicht. Welches Gerät meinen Sie?",
-                              reason=f"kein Gerät „{name}“")
+                              gap=_device_gap(text, content, groups), reason=f"kein Gerät „{name}“")
         if content or not ({"alles"} & set(words)):
             return None
         groups = {"light"}  # "Alles aus": every light of this area
     group = "light" if "light" in groups else "climate" if "climate" in groups and unit == "grad" else sorted(groups)[0]
     return _for_group(house, area, group, action, detail, unit, rooms, words)
+
+
+def floor_name(word: str) -> str:
+    """ "oben", "Erdgeschoss", "EG"."""
+    return word if word in {"oben", "unten"} else word.upper() if len(word) == 2 else word.capitalize()
+
+
+def _device_gap(text: str, name: list[str], groups: set[str]) -> dict | None:
+    if len(name) != 1 or text.count(name[0]) != 1:
+        return None
+    noun = {"light": "licht", "shading": "rollo", "climate": "heizung"}.get(next(iter(groups), "light"), "") if len(groups) < 2 else ""
+    return {"wants": "device", "text": re.sub(rf"(?:\b(?:das|die|den|der|dem) )?\S*\b{re.escape(name[0])}\b", "{}", text), "noun": noun}
 
 
 def _where(room: str) -> str:

@@ -93,6 +93,8 @@ class AreaSession:
     targets_speaker: str | None = None
     # What the last sentence changed, for "mach das rückgängig". Outlives the conversation (see undo.py).
     undo: object | None = None
+    # The last order with its parts, for "nein, in der Küche" and "und im Flur auch" (see brain/dialog.py). Expires by itself.
+    last_order: object | None = None
     # How the last sentence was routed (local or Gemini, why, which intent): for the Logs page.
     route: dict = field(default_factory=dict)
 

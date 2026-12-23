@@ -582,7 +582,11 @@ class Catalog:
                 if not isinstance(ids, list):
                     return ""
                 if not ids or ids == [MOOD_OFF]:
-                    return "aus"
+                    # Dimmed by hand: no mood is active, the light is on all the same.
+                    master = self.structure.child(entry.uuid, "/masterValue")
+                    level = state(master.uuid, "position") if master is not None else None
+                    lit = isinstance(level, (int, float)) and math.isfinite(level) and level > 0
+                    return f"an, {level * 100 if level <= 1 else level:.0f} %" if lit else "aus"
                 names = {m["id"]: m.get("name", "") for m in self.moods(entry.uuid, state)}
                 return "Szene " + ", ".join(names.get(i, str(i)) for i in ids)
             if t == "ColorPickerV2":

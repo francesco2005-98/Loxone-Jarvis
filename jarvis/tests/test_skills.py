@@ -675,3 +675,10 @@ def test_routing_of_the_skills(cases):
     result = summary(outcomes)
     assert not [f"{o.text}: {o.why} ({o.reply})" for o in outcomes if not o.ok]
     assert result["falsch_geschaltet"] == 0
+
+
+@pytest.mark.parametrize("sentence, needle", [("Was ist siebzehnmal dreiundzwanzig", "391"), ("Dreimal vier", "12")])
+def test_a_factor_written_in_one_word(dry_house, sentence, needle):
+    house, area, sent = dry_house
+    reply, _ = asyncio.run(house.coordinator.handle_text(AreaSession(area.id), area, sentence, "de", None))
+    assert needle in reply and sent == []

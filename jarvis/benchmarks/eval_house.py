@@ -24,6 +24,9 @@ MOODS = {
     "ess": ["Essen", "Hell"],
     "bad": ["Hell", "Nacht"],
     "schlaf": ["Lesen", "Nacht"],
+    "buero": ["Hell"],
+    "flur": ["Hell"],
+    "kind": ["Hell"],
 }
 
 
@@ -58,6 +61,7 @@ def structure() -> dict:
                             ("kue", "Raffstore Küche", "r-kue"), ("schlaf", "Rollladen Schlafzimmer", "r-schlaf"),
                             ("kind", "Rollladen Kinderzimmer", "r-kind"), ("buero", "Raffstore Büro", "r-buero")]:
         controls[f"jal-{key}"] = {"name": name, "type": "Jalousie", "uuidAction": f"jal-{key}", "room": room,
+                                  "details": {"animation": 1 if name.startswith("Rollladen") else 0},
                                   "states": {"position": f"s-jal-{key}", "shadePosition": f"s-jals-{key}"}}
     for key, room in [("wz", "r-wz"), ("bad", "r-bad"), ("schlaf", "r-schlaf"), ("buero", "r-buero"), ("kind", "r-kind")]:
         controls[f"irc-{key}"] = {"name": f"Raumregler {ROOMS[room]}", "type": "IRoomControllerV2", "uuidAction": f"irc-{key}",
@@ -112,7 +116,38 @@ def values() -> tuple[dict, dict]:
         texts[f"s-{key}-am"] = "[778]"
     # Kitchen and dining room are lit (mood "Hell"), the rest is off: the states agree with the dimmer levels.
     texts["s-kue-am"] = texts["s-ess-am"] = "[2]"
+    texts["s-buero-am"] = "[]"  # Set by hand to 30 percent: no mood is active, the light is on all the same.
     return numbers, texts
+
+
+def _report(miniserver, uuid: str, cmd: str) -> None:
+    """The state a real block reports after an order, so a question or "wieder aus" finds the house as it is now."""
+    values, texts = miniserver.values, miniserver.texts
+    control = miniserver.structure.controls.get(uuid)
+    word, _, value = cmd.partition("/")
+    if uuid.startswith("lc-") and uuid.endswith("/masterValue"):
+        key = uuid[3:].split("/")[0]
+        if value or cmd.replace(".", "", 1).isdigit():
+            texts[f"s-{key}-am"] = "[]" if float(value or cmd) else "[778]"
+    elif control is None:
+        return
+    elif control.type == "LightControllerV2":
+        key = uuid[3:]
+        if word == "changeTo":
+            texts[f"s-{key}-am"] = f"[{value}]"
+            values[f"s-{key}-mv"] = 0 if value == "778" else values.get(f"s-{key}-mv") or 100
+        elif cmd in {"plus", "on"}:
+            texts[f"s-{key}-am"] = "[1]"
+        elif cmd == "off":
+            texts[f"s-{key}-am"], values[f"s-{key}-mv"] = "[778]", 0
+    elif control.type in {"Switch", "Dimmer"} and (state := control.states.get("active") or control.states.get("position")):
+        if cmd in {"on", "off"} or cmd.replace(".", "", 1).isdigit():
+            values[state] = {"on": 1 if control.type == "Switch" else 100, "off": 0}.get(cmd, float(cmd) if cmd[0].isdigit() else 0)
+    elif control.type == "Jalousie" and (state := control.states.get("position")):
+        if cmd in {"FullUp", "FullDown"}:
+            values[state] = 0 if cmd == "FullUp" else 1
+        elif word == "manualPosition":
+            values[state] = float(value) / 100
 
 
 def build(structure_file: str | None = None):
@@ -162,6 +197,7 @@ def build(structure_file: str | None = None):
         # A light controller that is switched on reports full brightness, so "etwas dunkler" has a level to start from.
         if uuid.startswith("lc-") and "/" not in uuid and cmd in {"plus", "on"} and not house.miniserver.values.get(f"s-{uuid[3:]}-mv"):
             house.miniserver.values[f"s-{uuid[3:]}-mv"] = 100
+        _report(house.miniserver, uuid, cmd)
         return Reply("ok", "1", 200)
 
     house.miniserver.command = command

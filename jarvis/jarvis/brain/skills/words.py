@@ -169,6 +169,8 @@ def normal(text: str) -> str:
         if shorter == said:
             break
         said = shorter
+    # Recognition often joins the factor: "siebzehnmal dreiundzwanzig".
+    said = re.sub(r"\b([a-zäöüß]+|\d+)mal (?=(\S+))", lambda m: f"{m[1]} mal " if number_word(m[1]) is not None and number_word(m[2]) is not None else m[0], said)
     said = digits(_FILLERS.sub("", said + " ").strip())
     # "mal" multiplies between numbers. Everywhere else it is a filler: "zähl mal bis zehn".
     said = re.sub(r"\bmal (?!minus \d|\d|klammer|wurzel|ein\b|die wurzel)", "", said)

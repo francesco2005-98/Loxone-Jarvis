@@ -89,3 +89,41 @@ offen	gemini	Wie lange ist der Louvre heute offen?
 offen	gemini	Was war los auf der Schindlers Liste?
 offen	gemini	Wann wurde das Brandenburger Tor geschlossen?
 offen	gemini	Merkst du dir eigentlich, was ich sage?
+gruppe	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off	Schalte bitte alle Lichter aus, nur im Flur nicht
+gruppe	do:Rollladen Schlafzimmer: down;Rollladen Kinderzimmer: down;Raffstore Büro: down;Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Mach alle Jalousien zu außer in der Küche
+dimmen	do:Lichtsteuerung Esszimmer: dim 80	Esszimmerlicht doppelt so hell bitte
+zweck	do:Lichtsteuerung Schlafzimmer: scene Lesen	Leselicht im Schlafzimmer an
+zweck	do:Lichtsteuerung Wohnzimmer: scene Kino	Wir wollen einen Film gucken
+schatten	do:Raffstore Küche: slat 0	Lamellen in der Küche offen
+schatten	do:Raffstore Büro: down	Im Büro bitte Sichtschutz
+heizung	do:Raumregler Schlafzimmer: temperature 19	Uns ist kalt im Schlafzimmer
+heizung	do:Raumregler Kinderzimmer: temperature 22	Heiz das Kinderzimmer für zwei Stunden auf 22 Grad
+ablauf	say:bis es aus ist	Dimm das Esszimmerlicht innerhalb von zehn Minuten aus
+ablauf	say:Um 22 Uhr	Mach um 22 Uhr alle Lichter außer im Flur aus
+abschied	say:Soll ich	Ich verlasse jetzt das Haus
+abschied	say:Soll ich	Wir verreisen übers Wochenende
+abschied	say:Willkommen	Hallo Jarvis, ich bin zurück
+frage	say:Bad	Welches ist das wärmste Zimmer
+frage	say:Schlafzimmer	Wo ist es am kühlsten
+frage	say:Esszimmer	Welche Lampen brennen noch
+frage	say:Raffstore im Büro	Welche Jalousien sind halb unten
+frage	say:Hoftor	Wie viele Tore stehen offen
+frage	say:4,5	Ist es draußen kälter als im Bad
+frage	say:Heizung	Was kann ich im Büro alles steuern
+frage	say:Kilowatt	Wie viel Strom ziehen wir momentan
+timer	say:Reis	Reistimer auf 18 Minuten
+timer	say:kein Timer	Läuft gerade ein Timer
+timer	say:Wecker	Verschieb meinen Wecker um eine Stunde nach hinten
+timer	say:nicht vorgemerkt	Vergiss die Erinnerung an den Zahnarzt
+durchsage	say:oben	Durchsage: Kommt bitte alle nach oben
+musik	local	Spiel uns ein wenig Musik
+offen	gemini	Welcher Raum in einem Haus sollte am kühlsten sein
+offen	gemini	Ich bin wieder da, wo wir gestern aufgehört haben
+offen	gemini	Wie macht man ein gemütliches Licht im Restaurant
+offen	gemini	Wir wollen morgen einen Film drehen, hast du Ideen
+offen	gemini	Wie viele Tore hat Deutschland gestern geschossen
+offen	gemini	Ist es im Weltall kälter als am Südpol
+offen	say:Minuten	Wie lange braucht Reis
+offen	gemini	Was kostet ein Timer
+offen	gemini	Mir ist zu viel los
+offen	gemini	Sag mir einen Zungenbrecher

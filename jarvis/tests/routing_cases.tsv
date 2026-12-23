@@ -300,3 +300,90 @@ offen	gemini	Wie warm war es gestern in Rom?
 heizung	do:Raumregler Bad: temperature 25	Dreh die Heizung im Bad um 2 Grad hoch
 offen	gemini	Welche Regeln gibt es beim Schach?
 offen	gemini	Wie lang ist Schindlers Liste?
+gruppe	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Flur: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off	Kannst du bitte überall das Licht ausmachen außer im Schlafzimmer
+gruppe	do:Raffstore Büro: up;Raffstore Küche: up;Rollladen Schlafzimmer: up;Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up	Fahr alle Rollläden hoch, bloß nicht im Kinderzimmer
+gruppe	do:Raffstore Büro: up;Raffstore Küche: up;Rollladen Kinderzimmer: up;Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up	Sämtliche Jalousien mit Ausnahme vom Schlafzimmer öffnen
+dimmen	do:Lichtsteuerung Küche: dim 30	Könntest du das Küchenlicht halb so hell machen
+dimmen	do:Lichtsteuerung Esszimmer: dim 20	Das Licht im Esszimmer soll nur noch halb so hell sein
+zweck	do:Lichtsteuerung Wohnzimmer: scene Kino	Mach bitte das Licht zum Fernsehen
+zweck	do:Lichtsteuerung Schlafzimmer: scene Lesen	Ich will im Schlafzimmer noch ein bisschen lesen
+zweck	do:Lichtsteuerung Wohnzimmer: scene Gemütlich	Mach es uns hier schön gemütlich
+schatten	do:Raffstore Büro: slat 100	Stell die Lamellen im Büro senkrecht
+schatten	do:Raffstore Küche: shade	Mach in der Küche mal Schatten
+heizung	do:Raumregler Bad: temperature 24	Im Bad ist mir zu kalt
+heizung	do:Raumregler Kinderzimmer: temperature 19.5	Im Kinderzimmer ist es zu warm
+heizung	do:Raumregler Wohnzimmer: temperature 22.5	Ich friere
+ablauf	do:Raumregler Büro: temperature 23	Stell die Heizung im Büro für zwei Stunden auf 23 Grad
+ablauf	say:über 20 Minuten	Lass das Licht in der Küche über 20 Minuten langsam ausgehen
+ablauf	say:nie von allein	Wenn es dunkel ist und jemand im Bad ist, mach das Garagentor auf
+ablauf	say:Hoftor	Sag mir Bescheid, wenn das Garagentor aufgeht und das Hoftor offen ist
+abschied	say:Soll ich	Wir sind dann mal weg
+abschied	say:Soll ich	Ich gehe jetzt ins Bett
+abschied	say:Soll ich	Wir fahren für zwei Wochen in den Urlaub
+abschied	say:Willkommen	So, wir sind wieder zu Hause
+frage	say:Bad	In welchem Zimmer ist es am wärmsten
+frage	say:22,8	Wie warm ist es denn in allen Zimmern
+frage	say:Küche	Sag mal, in welchen Räumen ist noch Licht an
+frage	say:Raffstore in der Küche	Welche Rollläden sind gerade zu
+frage	say:Garagentor	Welche Tore sind zu
+frage	say:Nachttisch	Was gibt es im Schlafzimmer alles zu schalten
+frage	say:Ja	Ist es im Bad wärmer als im Schlafzimmer
+frage	say:Dachfenster	Wie viele Fenster stehen denn noch offen
+timer	say:Kartoffeln	Mach mir einen Kartoffeltimer über 20 Minuten
+timer	say:Pizza	Stell bitte einen Timer für die Pizza auf eine Viertelstunde
+timer	say:kein Timer	Welche Timer laufen gerade
+timer	say:Erinnerung	Was für Erinnerungen stehen an
+timer	say:kein Wecker	Schieb den Wecker auf halb neun
+durchsage	say:Essen	Sag bitte im ganzen Haus: Das Essen steht auf dem Tisch
+musik	local	Spiel ein bisschen Musik
+offen	gemini	Warum ist es im Sommer wärmer als im Winter
+offen	gemini	Welcher Planet ist am wärmsten
+offen	gemini	Ich gehe heute Abend mit Freunden essen, was soll ich anziehen
+offen	say:Ostersonntag	Wie lange noch bis Ostern
+offen	gemini	Wie viele Fenster hat das Schloss Schönbrunn
+offen	gemini	Erzähl mir eine Gute-Nacht-Geschichte
+offen	gemini	Welche Geräte verbrauchen am meisten Strom in einem Haushalt
+offen	gemini	Was brauche ich für einen gemütlichen Abend
+offen	gemini	Wir fahren nächsten Sommer weg, wohin sollen wir
+offen	gemini	Sag mir ein Gedicht über das Licht
+offen	gemini	Ist es in Hamburg kälter als in München
+offen	gemini	Wie halte ich ein Zimmer im Sommer kühl
+gruppe	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Schlafzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off	Alle Lampen aus, aber nicht im Flur und nicht im Kinderzimmer
+gruppe	do:Raffstore Küche: down;Rollladen Schlafzimmer: down;Rollladen Kinderzimmer: down;Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Bis auf das Büro bitte alle Rollos runterfahren
+gruppe	do:Raumregler Bad: temperature 19;Raumregler Büro: temperature 19;Raumregler Schlafzimmer: temperature 19;Raumregler Kinderzimmer: temperature 19;Raumregler Wohnzimmer: temperature 19	Im ganzen Haus bitte auf 19 Grad heizen
+gruppe	do:Raffstore Büro: position 30;Raffstore Küche: position 30;Rollladen Schlafzimmer: position 30;Rollladen Kinderzimmer: position 30;Jalousie Wohnzimmer Süd: position 30;Jalousie Wohnzimmer West: position 30	Stell überall die Rollos auf 30 Prozent
+dimmen	do:Lichtsteuerung Büro: dim 60	Mach es im Büro doppelt so hell
+dimmen	do:Lichtsteuerung Küche: dim 40	Küchenlicht auf vierzig Prozent und kaltweiß
+zweck	do:Lichtsteuerung Schlafzimmer: dim 30	Im Schlafzimmer hätte ich es gern gemütlich
+zweck	do:Lichtsteuerung Küche: scene Kochen	Licht zum Kochen in der Küche
+schatten	do:Raffstore Büro: position 90	Lass das Rollo im Büro einen Spalt offen
+schatten	do:Raffstore Büro: shade	Im Büro blendet die Sonne
+schatten	do:Rollladen Schlafzimmer: position 50	Rollladen im Schlafzimmer nur halb runter
+heizung	do:Raumregler Büro: temperature 22	Im Büro frieren wir
+heizung	do:Raumregler Bad: temperature 25	Mach es im Bad zwei Grad wärmer
+heizung	do:Raumregler Wohnzimmer: temperature 20.5	Mir ist zu heiß
+ablauf	do:Raumregler Wohnzimmer: temperature 23	Bis 21 Uhr im Wohnzimmer auf 23 Grad heizen
+ablauf	say:Flur	Wenn im Bad niemand mehr ist und das Licht im Flur an ist, mach das Licht im Flur aus
+abschied	say:Soll ich	Ich mache mich jetzt auf den Weg zur Arbeit
+abschied	say:Soll ich	Wir gehen jetzt schlafen, gute Nacht
+abschied	say:Willkommen	Bin wieder da
+frage	say:Schlafzimmer	Was ist das kälteste Zimmer
+frage	say:Büro	Wo sind denn überall Lichter an
+frage	say:22,8	Wie sind die Temperaturen im Haus
+frage	say:Wohnzimmer	Welche Rollos sind oben
+frage	say:Rollladen	Welche Geräte hast du im Kinderzimmer
+frage	say:Zwei	Wie viele Rollos sind geschlossen
+frage	say:Hell	Was für Lichtstimmungen gibt es im Bad
+timer	say:Eier	Stell mir für die Eier einen Timer auf sechs Minuten
+timer	say:Nudeln	Timer für Nudeln, zehn Minuten
+timer	say:kein	Lösch bitte alle Timer
+timer	say:Erinnerung	Lies mir meine Erinnerungen vor
+durchsage	say:gleich	Sag überall Bescheid, dass wir gleich losfahren
+musik	local	Mach mal Musik an
+offen	gemini	Wie macht man es sich im Winter gemütlich
+offen	gemini	Mir ist kalt, welche Jacke empfiehlst du
+offen	gemini	Wir gehen morgen ins Kino, was läuft
+offen	gemini	Was bedeutet Durchsage
+offen	gemini	Welche Räume hat ein Schloss
+offen	gemini	Ich gehe einkaufen, was brauche ich für Lasagne
+offen	gemini	Sag mir, was heute in der Welt passiert ist

@@ -674,7 +674,7 @@ def test_flexible_switch_orders_dispatch_the_expected_command(setup):
         await house.coordinator.handle_text(AreaSession(area.id), area,
             "Schalte das Hauptlicht aus und die indirekte Beleuchtung an", "de", None)
         assert sent == [(main.uuid, "off"), (indirect.uuid, "on")]
-        for sentence in ("Mach das Licht im Wohnzimmer nicht aus", "Mach alle Lichter außer dem Hauptlicht aus",
+        for sentence in ("Mach das Licht im Wohnzimmer nicht aus", "Mach alle Lichter außer dem Kronleuchter aus",
                          "Mach das Hauptlicht an und das Hauptlicht aus",
                          "Mach das Hauptlicht an und das Licht im nirgendwo aus", "Mach morgen das Hauptlicht aus",
                          "Mach das Hauptlicht oder die indirekte Beleuchtung an"):

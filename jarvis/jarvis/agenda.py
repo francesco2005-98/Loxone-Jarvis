@@ -102,7 +102,7 @@ def holds(house: "House", entry: "Entry", what: str, limit: float | None = None)
     if what in ("open", "closed"):
         opened = _opened(house, entry, state)
         return opened if opened is None or what == "open" else not opened
-    lit = _lit(entry, state)
+    lit = _lit(house, entry, state)
     return lit if lit is None or what == "on" else not lit
 
 
@@ -126,7 +126,12 @@ def _opened(house: "House", entry: "Entry", state) -> bool | None:
     return position <= 0.02 if entry.type == "Jalousie" else position > 0.02
 
 
-def _lit(entry: "Entry", state) -> bool | None:
+def _master(house: "House", entry: "Entry"):
+    """The block with the overall level of a light controller."""
+    return house.miniserver.structure.child(entry.uuid, "/masterValue") if entry.type == "LightControllerV2" else None
+
+
+def _lit(house: "House", entry: "Entry", state) -> bool | None:
     if entry.type in _ACTIVE:
         active = _float(state("active"))
         return None if active is None else active > 0
@@ -142,6 +147,10 @@ def _lit(entry: "Entry", state) -> bool | None:
             ids = json.loads(raw) if isinstance(raw, str) else raw
         except ValueError:
             return None
+        if ids == [] and (master := _master(house, entry)) is not None:
+            # Dimmed by hand: no mood is active, the light is on all the same.
+            level = _float(house.miniserver.state(master.uuid, "position"))
+            return False if level is None else level > 0
         return None if not isinstance(ids, list) else bool(set(ids) - {MOOD_OFF})
     if entry.type == "ColorPickerV2":
         color = state("color")
@@ -214,14 +223,17 @@ class Agenda:
         for rule in self._rules.values():
             if rule.trigger.get("kind") != "state" or not rule.enabled:
                 continue
-            control = self.house.miniserver.structure.controls.get(rule.trigger.get("uuid", ""))
-            entry = self._entry(rule.trigger.get("uuid"))
-            states = control.states if control else {}
-            if entry is not None and entry.type == "Jalousie":
-                states = {"position": states.get("position")}  # Slats turning say nothing about open or closed.
-            for state_id in states.values():
-                if isinstance(state_id, str):
-                    self._watched.setdefault(state_id, set()).add(rule.id)
+            for uuid_ in filter(None, (rule.trigger.get("uuid"), (rule.trigger.get("and") or {}).get("uuid"))):
+                control = self.house.miniserver.structure.controls.get(uuid_)
+                entry = self._entry(uuid_)
+                states = list(control.states.values()) if control else []
+                if control and entry is not None and entry.type == "Jalousie":
+                    states = [control.states.get("position")]  # Slats turning say nothing about open or closed.
+                elif entry is not None and (master := _master(self.house, entry)) is not None:
+                    states.append(master.states.get("position"))
+                for state_id in states:
+                    if isinstance(state_id, str):
+                        self._watched.setdefault(state_id, set()).add(rule.id)
 
     def list(self, area_id: str | None = None) -> list[Rule]:
         return [r for r in self._rules.values() if area_id is None or r.area == area_id]
@@ -329,9 +341,28 @@ class Agenda:
             limit = _float(trigger.get("value"))
             if what in ("above", "below") and limit is None:
                 raise RuleError("Der Grenzwert fehlt.")
+            second = self._check_second(trigger["and"]) if trigger.get("and") else None
             return {"kind": "state", "uuid": entry.uuid, "is": what, "for": seconds,
-                    **({"value": limit} if what in ("above", "below") else {})}
+                    **({"value": limit} if what in ("above", "below") else {}), **({"and": second} if second else {})}
         raise RuleError("Der Auslöser fehlt.")
+
+    def _check_second(self, second: dict) -> dict:
+        """The part after "und": another device, or whether it is dark. Both have to be true at the same moment."""
+        if second.get("sun") in ("dark", "light"):
+            if self.house.settings.get("house.lat") is None or self.house.settings.get("house.lon") is None:
+                raise RuleError("Dafür muss ich wissen, wo das Haus steht. Der Standort lässt sich auf der Übersicht eintragen.")
+            return {"sun": second["sun"]}
+        checked = self.check_trigger({**second, "kind": "state", "for": 0, "and": None})
+        return {k: v for k, v in checked.items() if k in ("uuid", "is", "value")}
+
+    def dark(self) -> bool | None:
+        """Whether the sun is down right now. None without a location."""
+        lat, lon = self.house.settings.get("house.lat"), self.house.settings.get("house.lon")
+        if lat is None or lon is None:
+            return None
+        now = datetime.now(self.house.settings.tz)
+        rise, sets = sun_times(lat, lon, now.date(), now.tzinfo)
+        return None if rise is None or sets is None else not rise <= now <= sets
 
     def check_action(self, item: dict) -> dict:
         house = self.house
@@ -436,7 +467,15 @@ class Agenda:
         what, limit = rule.trigger["is"], rule.trigger.get("value")
         if limit is not None and self._truth.get(rule.id):
             limit += -_margin(self.house, entry, limit) if what == "above" else _margin(self.house, entry, limit)
-        return holds(self.house, entry, what, limit)
+        met = holds(self.house, entry, what, limit)
+        second = rule.trigger.get("and")
+        if not met or not second:
+            return met
+        if "sun" in second:
+            dark = self.dark()
+            return None if dark is None else dark == (second["sun"] == "dark")
+        other = self._entry(second["uuid"])
+        return holds(self.house, other, second["is"], second.get("value")) if other is not None and other.allowed else None
 
     def changed(self, state_ids: set[str]) -> None:
         """Called for every state packet, so it has to be quick."""
@@ -574,9 +613,17 @@ class Agenda:
             text = f"einmal {at}" if rule.once else f"{days_text(spec['days'])} {at}"
         else:
             text = f"{'sobald' if rule.once else 'immer wenn'} {self._condition_text(spec)}"
+            if second := spec.get("and"):
+                text += f" und {self.second_text(second)}"
         return text[:1].upper() + text[1:]
 
-    def _condition_text(self, spec: dict) -> str:
+    def second_text(self, second: dict) -> str:
+        if "sun" in second:
+            return "es dunkel ist" if second["sun"] == "dark" else "es hell ist"
+        return self._condition_text({"for": 0, **second}, lasting=True)
+
+    def _condition_text(self, spec: dict, lasting: bool = False) -> str:
+        """lasting: how it has to be meanwhile ("offen ist"), not what happens ("aufgeht")."""
         entry = self._entry(spec["uuid"])
         if entry is None:
             return "ein entferntes Gerät etwas meldet"
@@ -593,10 +640,10 @@ class Agenda:
             elif where and entry.name.casefold().endswith(" " + entry.room.casefold()):
                 name = f"{name} {where}"
         limit = limit_text(self.house, entry, spec["value"]) if "value" in spec else ""
-        if spec["for"]:
+        if spec["for"] or lasting and entry.type != "PresenceDetector":
             held = {"open": "offen ist", "closed": "geschlossen ist", "on": "an ist", "off": "aus ist",
                     "above": f"über {limit} liegt", "below": f"unter {limit} liegt"}[spec["is"]]
-            return f"{name} länger als {when.human_duration(spec['for'])} {held}"
+            return f"{name} länger als {when.human_duration(spec['for'])} {held}" if spec["for"] else f"{name} {held}"
         if entry.type == "PresenceDetector" and spec["is"] in ("on", "off"):
             place = where or entry.name
             return f"{place} {'jemand' if spec['is'] == 'on' else 'niemand mehr'} ist"
