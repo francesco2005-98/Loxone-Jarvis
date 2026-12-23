@@ -12,7 +12,7 @@ else is left to the caller, which never switches at once what was meant for late
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -20,7 +20,7 @@ from .. import undo
 from ..agenda import DAYS, MONTHS, RuleError, conditions, date_text, limit_text, value_unit
 from ..voice.wake import split_wake
 from ..loxone.catalog import ACTIONS
-from . import quick, saying, when
+from . import quick, saying, slots, when
 from .tools import Pending, Turn
 
 if TYPE_CHECKING:
@@ -503,9 +503,11 @@ class Orders:
         order = _cut(text, match)
         if end is None or end - now > timedelta(hours=24) or self.moment(order, now) is not None:
             return None
-        actions = await self._actions(order, turn)
+        actions = await self._actions(order, turn) or self._warmer(order, turn)
         if isinstance(actions, str):
             return actions
+        if actions and all(a["action"] in ("temperature", "up", "down", "position") for a in actions):
+            return await self._and_back(turn, actions, end, when.in_duration(round((end - now).total_seconds())) if span else f"um {when.human_clock(end)}")
         back = {"on": "off", "dim": "off", "scene": "off", "off": "on"}
         if not actions or any(a["action"] not in back for a in actions):
             return None
@@ -527,6 +529,39 @@ class Orders:
             last.rules.append(rule.id)
         until = when.in_duration(round((end - now).total_seconds())) if span else f"um {when.human_clock(end)}"
         return f"{reply} {until[:1].upper()}{until[1:]} geht es wieder {'aus' if sent[0]['action'] != 'off' else 'an'}."
+
+    def _warmer(self, order: str, turn: Turn) -> list[dict] | None:
+        """ "Im Bad zwei Grad wärmer": the targets that means right now."""
+        coordinator = self.house.coordinator
+        understood = slots.understand(coordinator.normalized(order), self.house, turn.area, coordinator.room_names())
+        command = understood.command if understood else quick.parse(order)
+        if command is None or command.kind != "climate" or command.action != "warmer":
+            return None
+        rooms = quick.targets(self.house, turn.area, replace(command, action="temperature", value=20.0))[0]
+        return [{"uuid": e.uuid, "action": "temperature", "value": target, "value2": None}
+                for e in rooms if (target := coordinator._warmer([e], command.value)) is not None]
+
+    async def _and_back(self, turn: Turn, actions: list[dict], end: datetime, until: str) -> str:
+        """Heating or blinds for a while: afterwards exactly what the Miniserver reports now, or nothing at all."""
+        house = self.house
+        entries = [house.catalog.find(a["uuid"]) for a in actions]
+        before = [undo.former(house, e, a["action"]) if e is not None and not e.critical else None for e, a in zip(entries, actions)]
+        if any(state is None for state in before):
+            return "Den jetzigen Stand kenne ich nicht und könnte ihn danach nicht wiederherstellen. Ich habe nichts geändert."
+        results = await house.brain.runner.execute_all([(e, a["action"], a["value"], a["value2"]) for e, a in zip(entries, actions)], turn)
+        sent = [(e, state) for e, state, result in zip(entries, before, results) if result.get("ok")]
+        if not sent:
+            return "Das hat gerade nicht geklappt. Ich habe auch nichts vorgemerkt."
+        reply = house.coordinator.confirmation(turn, named_room=True)
+        try:
+            rule = house.agenda.add(area=turn.area.id, trigger={"kind": "date", "ts": end.timestamp()}, once=True, origin=turn.origin,
+                                    actions=[{"uuid": e.uuid, "action": op, "value": value, "value2": value2} for e, (op, value, value2) in sent])
+        except RuleError as exc:
+            return f"{reply} Zurückstellen kann ich es aber nicht von selbst: {exc}"
+        if (last := undo.record(turn)) is not None:
+            last.rules.append(rule.id)
+        back = f"auf {limit_text(house, sent[0][0], float(sent[0][1][1]))} zurück" if len(sent) == 1 and sent[0][1][0] == "temperature" else "wieder zurück"
+        return f"{reply} {until[:1].upper()}{until[1:]} stelle ich {back}."
 
     def not_now(self, turn: Turn) -> bool:
         """An order that names another moment, but was not understood. It must never be carried out at once."""

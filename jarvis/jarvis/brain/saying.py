@@ -203,11 +203,16 @@ def _aggregate(actions: list[tuple["Entry", str, Any]], house_wide: bool, lang: 
             things = named[0] if len(named) == 1 else ", ".join(named[:-1]) + " und " + named[-1]
             verb = {"on": "ein", "off": "aus"}.get(action)
             return f"Ich schalte {things} {verb}" if verb else f"Ich dimme {things} auf {_number(value)} Prozent"
-    where = " im ganzen Haus" if house_wide or len(rooms) > 1 else (f" {room_phrase(rooms.pop())}" if rooms else "")
+    # "Alle außer im Flur" is not the whole house: only what was asked for as a whole is called that.
+    names = [room_phrase(r) for r in dict.fromkeys(e.room for e, _, _ in actions if e.room)]
+    where = (" im ganzen Haus" if house_wide else "" if not names else f" in {len(names)} Räumen" if len(names) > 3
+             else " " + " und ".join(filter(None, [", ".join(names[:-1]), names[-1]])))
     if group == "light" and action in ("on", "off"):
         return f"Ich schalte das Licht{where} {'ein' if action == 'on' else 'aus'}"
     if group == "light" and action == "dim":
         return f"Ich dimme das Licht{where} auf {_number(value)} Prozent"
+    if group == "climate" and action == "temperature":
+        return f"Ich stelle die Heizung{where} auf {_number(value)} Grad"
     if group == "shading" and action in ("up", "down"):
         return f"Die Rollos{where} fahren {'hoch' if action == 'up' else 'herunter'}"
     if group == "shading" and action == "position":

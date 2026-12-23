@@ -21,7 +21,10 @@ from ..brain.household import REPEAT
 from ..brain.orders import words_of
 from ..brain import affair, block_voice, dialog, normalize, saying, slots
 from ..brain.gemini import BrainUnavailable, wants_detail
+from ..brain.comfort import FADE, Comfort
 from ..brain.scenes import SceneNames
+from ..brain.survey import Survey
+from ..brain.timekeeping import Timekeeping
 from ..brain.routines import SPLIT, Routines
 from ..brain.phrases import fill
 from ..brain.tools import Pending, Turn
@@ -137,6 +140,9 @@ class Coordinator:
         self._active_at = float("-inf")
         self.scene_names = SceneNames(house)
         self.routines = Routines(house)
+        self.comfort = Comfort(house)
+        self.survey = Survey(house)
+        self.timekeeping = Timekeeping(house)
         self.switches = deque(maxlen=50)
         self.latencies: deque[int] = deque(maxlen=20)
         self.last: dict | None = None
@@ -1123,6 +1129,17 @@ class Coordinator:
                 session.pending = turn.pending
                 _remember(session, text, reply)
                 return reply, turn.done
+            taught = (area.id, text.strip(" .!?").casefold()) in self.scene_names.names or any(
+                op == "bound" for _, op, *_ in getattr(block_voice.resolve(self.house.catalog, area, text), "actions", ()))
+            # A sentence bound to a block or taught as a scene keeps its meaning.
+            for part, why in () if taught else ((self.timekeeping, "Timer, Wecker oder Erinnerung"), (self.survey, "Auskunft über das Haus"),
+                              (self.comfort, "mehrere Geräte oder Ablauf im Haus")):
+                reply = await part.handle(turn)
+                if reply is not None:
+                    self._routed(session, "lokal", why)
+                    session.pending = turn.pending
+                    _remember(session, text, reply)
+                    return reply, turn.done
             planned = self._schedule(area, text, lang, person_id, origin, session)
             if planned is not None:
                 self._routed(session, "lokal", "Schaltung zum Vormerken")
@@ -1192,8 +1209,18 @@ class Coordinator:
                 if answer == confirm.Answer.NO:
                     return "Abgebrochen.", []
                 # A new command also ends a lesson about a scene name.
+            elif pending.kind == "house":
+                if answer == confirm.Answer.UNCLEAR:
+                    answer = _offer_answer(text)
+                if answer == confirm.Answer.YES:
+                    turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin, session=session)
+                    reply = await self.comfort.confirmed(pending.state, turn)
+                    self._routed(session, "lokal", "Rückfrage zum Haus bestätigt")
+                    return reply, turn.done
+                if answer == confirm.Answer.NO:
+                    return "Gut, ich lasse alles, wie es ist.", []
             elif pending.kind == "gap":
-                filled = dialog.fill(pending.state, text, self.room_names(), saying.room_phrase, area.rooms[0] if area.rooms else None)
+                filled = self.comfort.learn_floor(pending.state, text, area) if pending.state["wants"] == "floor" else dialog.fill(pending.state, text, self.room_names(), saying.room_phrase, area.rooms[0] if area.rooms else None)
                 if filled is not None:
                     return await self._route_text(session, area, filled, lang, person_id, origin, followup, hold)
                 if answer == confirm.Answer.NO or _hush(text):
@@ -1955,6 +1982,9 @@ class Coordinator:
         if area is None:
             house.events.log("timer", f"Vorgemerkter Auftrag entfällt: {text}", "Bereich gibt es nicht mehr")
             return
+        if text.startswith(FADE):
+            await self.comfort.fade_step(timer)
+            return
         turn = Turn(area=area, lang=lang, text=text, origin="scheduled")
         command = quick.parse(text)
         try:
@@ -2124,7 +2154,8 @@ class Coordinator:
             value = self.house.catalog.describe_state(entry, self.house.miniserver.state)
             if not value:
                 return "Dafür liegt mir kein Messwert vor."
-            return self.house.miniserver.qualify_reading(quick._reading(entry.name, value) + ".", turn.lang)
+            said = (quick.spoken_state(self.house, entry) if turn.lang == "de" else None) or quick._reading(entry.name, value)
+            return self.house.miniserver.qualify_reading(said[:1].upper() + said[1:] + ".", turn.lang)
         if any(e.critical for e, *_ in actions):
             names = ", ".join(e.name for e, *_ in actions)
             question = f"Zur Sicherheit: Soll ich „{turn.text.strip(' .!?')}“ für {names} ausführen?"
@@ -2165,7 +2196,8 @@ class Coordinator:
             value = self.house.catalog.describe_state(entry, self.house.miniserver.state)
             if not value:
                 return "Dafür liegt mir kein Messwert vor." if turn.lang == "de" else "I have no reading for that."
-            return self.house.miniserver.qualify_reading(quick._reading(entry.name, value) + ".", turn.lang)
+            said = (quick.spoken_state(self.house, entry) if turn.lang == "de" else None) or quick._reading(entry.name, value)
+            return self.house.miniserver.qualify_reading(said[:1].upper() + said[1:] + ".", turn.lang)
         if command.kind in ("temp", "status"):
             read = quick.temperature_reply if command.kind == "temp" else quick.status_reply
             reply = read(self.house, turn.area, command, turn.lang, anrede, book)
@@ -2248,7 +2280,7 @@ class Coordinator:
             command = replace(command, kind="dim")
         if command.kind in ("gate", "alarm"):
             verb = {"open": "öffnen", "close": "schließen", "stop": "anhalten", "arm": "scharf schalten", "disarm": "ausschalten"}.get(command.action, command.action)
-            names = " und ".join(entry.name for entry in entries)
+            names = " und ".join(saying.thing(entry) if turn.lang == "de" else entry.name for entry in entries)
             question = book.pick("confirm_ask", turn.lang, anrede=anrede, wert=f"{names} {verb}", raum="")
             turn.pending = Pending("control", question, [(entry, command.action, None, None) for entry in entries],
                                    lang=turn.lang, person_id=turn.person_id)
@@ -2436,7 +2468,10 @@ class Coordinator:
         turn.done.append(f"{command.kind} {label}")
         if wake or (command.kind == "timer" and command.clock):
             return book.pick("wake_set", lang, anrede=anrede, wert=wert if command.clock else soon)
-        return book.pick("timer_set" if command.kind == "timer" else "reminder_set", lang, anrede=anrede, wert=wert)
+        said = book.pick("timer_set" if command.kind == "timer" else "reminder_set", lang, anrede=anrede, wert=wert)
+        if lang == "de" and not command.clock and command.kind == "timer":
+            said = said.replace(f"In {wert}", soon[:1].upper() + soon[1:])  # "In einer Stunde", not "in eine Stunde".
+        return said
 
     def confirmation(self, turn: Turn, *, named_room: bool = False, house_wide: bool = False) -> str:
         """What this sentence made the house do, spoken in whole sentences. See brain/saying.py."""

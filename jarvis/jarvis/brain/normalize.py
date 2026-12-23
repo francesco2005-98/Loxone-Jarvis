@@ -84,6 +84,7 @@ def basic(text: str) -> str:
         if stripped == text:
             break
         text = stripped
+    text = re.sub(r"\bnach (oben|unten)\b", lambda m: "hoch" if m[1] == "oben" else "runter", text)
     # "Halt die Rollos an" is an order; in the middle of a sentence "halt" only fills.
     text = re.sub(rf"(?<!^)(?<!^bitte )\b(?:{_FILLERS})\b|^(?!halt\b)(?:{_FILLERS})\b", " ", text)
     if should := _SHOULD.match(re.sub(r"\s+", " ", text).strip()):

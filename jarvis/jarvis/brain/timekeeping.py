@@ -1,0 +1,291 @@
+"""Looking after timers, alarm clocks and reminders: named ones, several at once, moving, listing, snoozing.
+
+"Nudel-Timer 8 Minuten", "wie lange noch bei den Nudeln", "stopp den Nudel-Timer", "verschieb den Wecker auf acht",
+"welche Erinnerungen habe ich", "lösch die Erinnerung an die Mülltonne", and "noch fünf Minuten" right after it rang.
+Setting a plain timer, alarm clock or reminder stays with quick.py and orders.py.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import time
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
+
+from .. import overview, undo
+from ..agenda import RuleError, date_text
+from . import normalize, when
+from .orders import _CLOCK, _GET_UP, _clock, words_of
+from .tools import Turn
+
+if TYPE_CHECKING:
+    from ..house import House
+
+# "Noch fünf Minuten" belongs to the timer that has just rung.
+SNOOZE_VALID_S = 600.0
+SNOOZE_S = 300
+
+_SPAN = r"(?:[\wäöüß.]+ ){1,4}?(?:sekunden?|minuten?|stunden?|viertelstunde|dreiviertelstunde)"
+_SET_VERB = r"(?:(?:stelle?|setze?|mache?|starte?|leg|lege)(?: (?:mir|uns|mal))* )?"
+_ART = r"(?:(?:einen|den|nen|ein|noch einen|einen zweiten|zweiten|meinen) )?"
+# The name comes first ("Nudel-Timer 8 Minuten") or with "für" before the time ("Timer für die Pizza auf 12 Minuten").
+_NAMED = re.compile(rf"{_SET_VERB}{_ART}(?!(?:einen|den|ein|nen|noch) ?)(?P<name>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:auf|für|über|von|mit) )?(?P<span>{_SPAN})(?: (?:stellen|starten|an))?|"
+                    rf"{_SET_VERB}{_ART}timer (?:für|namens) (?:(?:die|den|das|der) )?(?P<name2>[a-zäöüß]{{3,20}}) (?:(?:auf|für|über|von) )?(?P<span2>{_SPAN})(?: (?:stellen|starten))?|"
+                    rf"{_SET_VERB}{_ART}timer (?P<name3>[a-zäöüß]{{3,20}}) (?:auf )?(?P<span3>{_SPAN})")
+_NO_NAME = {"neuen", "neuer", "weiteren", "weiterer", "zweiten", "zweiter", "kurzen", "kurzzeit", "count", "einen", "den", "ein", "auf", "für", "über", "von", "mit",
+            "der", "die", "das", "stelle", "stell", "halbe", "eine"}
+_SEVERAL = {"nudel": "Nudeln", "kartoffel": "Kartoffeln", "ei": "Eier"}
+_NAME = r"(?:(?:die|den|das|der|dem) )?(?P<name>[a-zäöüß]{3,20}?)"
+_LEFT = re.compile(rf"wie (?:lange|lang|viel zeit) (?:(?:noch|ist|sind|hat|haben|dauert|dauern|brauchen|braucht|müssen|muss|läuft|geht|es|das|denn|wir) )*(?:bei |für |beim |bis (?:zu )?)?{_NAME}"
+                   rf"(?:[- ]?timer)?(?: (?:noch|fertig|kochen|im ofen|sind|ist))*|wann (?:sind|ist) {_NAME.replace('<name>', '<name2>')} fertig|was macht (?:der )?(?P<name3>[a-zäöüß]{{3,20}})[- ]?timer")
+_STOP = re.compile(rf"(?:stopp?e?|lösche?|beende?|streiche?|brich|vergiss|abbrechen) (?:den |die )?(?:(?P<name>[a-zäöüß]{{3,20}})[- ]?timer|timer (?:für|mit) (?:(?:die|den|das|der) )?(?P<name2>[a-zäöüß]{{3,20}}))(?: ab| aus)?|"
+                   r"(?:den )?(?P<name3>[a-zäöüß]{3,20})[- ]?timer (?:aus|stoppen|stopp|abbrechen|löschen|beenden)")
+_EXTEND = re.compile(rf"(?:verlängere?|gib) (?:den |dem )?(?P<name>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:um|noch) )*(?P<span>{_SPAN})(?: mehr)?|"
+                     rf"(?:den |dem )?(?P<name2>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:um|noch) )*(?P<span2>{_SPAN}) (?:länger|verlängern|mehr)")
+_RUNNING = re.compile(r"(?:welche|was für|wie viele) (?:timer|countdowns?) (?:laufen|sind|gibt es|habe ich|haben wir)(?: \w+){0,3}|(?:läuft|laufen)(?: \w+){0,2} timer(?: noch| gerade)?|was läuft (?:für ein|an) timer")
+_REMINDERS = re.compile(r"(?:welche|was für|wie viele) erinnerungen (?:habe ich|haben wir|gibt es|sind|stehen|hast du|laufen)(?: \w+){0,4}|"
+                        r"(?:zeig|lies|nenn|sag)e?(?: mir)? (?:meine|die|alle) erinnerungen(?: vor| an)?|(?:woran|an was) (?:wirst|willst|sollst|musst) du (?:mich|uns)(?: \w+){0,2} erinnern|"
+                        r"(?:habe ich|gibt es|stehen)(?: \w+){0,2} erinnerungen(?: \w+){0,2}|meine erinnerungen")
+_FORGET = re.compile(r"(?:lösche?|streiche?|vergiss|entferne?|storniere?|nimm) (?P<all>alle |meine |die ganzen )?(?:(?:die|meine) )?erinnerung(?P<many>en)?(?: (?:an|für|mit|wegen|zu|zum|zur|ans) (?P<what>.+?))?(?: (?:raus|weg))?")
+_THING = r"(?:(?:den|die|meinen|meine|das) )?(?:(?P<wake>wecker|weckzeit|weckruf)|erinnerung(?: (?:an|für|mit|wegen|ans|zum|zur) (?P<what>.+?))?|(?P<timer>[a-zäöüß]{3,20})[- ]?timer)"
+_MOVE = re.compile(rf"(?:verschieb\w*|verleg\w*|änder\w*|stell\w*|setz\w*|rück\w*|schieb\w*) {_THING} (?P<to>(?:auf|um|nach|ab) .+|{_SPAN} (?:später|früher|nach hinten|nach vorne?|vor|zurück))(?: (?:um|vor|verschieben|stellen|verlegen))?")
+_BY = re.compile(rf"(?:um )?(?P<span>{_SPAN}) (?P<way>später|früher|nach hinten|nach vorne?|vor|zurück|verschieben)")
+_SNOOZE = re.compile(rf"(?:snooze|schlummern|schlummertaste|(?:nur )?noch (?:mal )?(?P<span>{_SPAN})(?: schlafen| liegen bleiben| länger)?|(?:weck|erinnere?) (?:mich|uns) (?:(?:in )?(?P<span2>{_SPAN}) (?:nochmal|noch mal|noch einmal|wieder)|"
+                     rf"(?:nochmal|noch mal|noch einmal|wieder|später|gleich)(?: nochmal)?(?: in (?P<span3>{_SPAN}))?)|(?:nochmal|noch mal) in (?P<span4>{_SPAN})|später nochmal|gleich nochmal)")
+
+
+def _stem(word: str) -> str:
+    """ "Nudeln", "Nudel" and "nudel" name the same timer."""
+    word = normalize.fold(word.casefold())
+    return re.sub(r"(?:en|n|e|s|er)$", "", word) if len(word) > 4 else word
+
+
+class Timekeeping:
+    def __init__(self, house: "House"):
+        self.house = house
+
+    async def handle(self, turn: Turn) -> str | None:
+        if turn.lang != "de" or len(turn.text) > 160:
+            return None
+        text = re.sub(r"\b(?:bitte|mal|doch|jetzt)\b ?", "", words_of(turn.text)).strip()
+        text = re.sub(r"^(?:(?:kannst|könntest|würdest) du |ich möchte |ich will )", "", text)
+        for part in (self._snooze, self._set, self._move, self._extend, self._stop, self._left, self._timers, self._reminders, self._forget):
+            if (reply := part(text, turn)) is not None:
+                return reply
+        return None
+
+    # -------------------------------------------------------------- helpers
+    def _rows(self, turn: Turn, *kinds: str) -> list[dict]:
+        return [t for t in self.house.timers.list(turn.area.id) if t["kind"] in kinds]
+
+    def _called(self, rows: list[dict], name: str | None) -> list[dict]:
+        wanted = _stem(name or "")
+        return [t for t in rows if wanted and any(_stem(w).startswith(wanted) or (len(_stem(w)) > 3 and wanted.startswith(_stem(w)))
+                                                  for w in re.findall(r"[\wäöüß]+", f"{t['label']} {t['text']}"))]
+
+    def _wear(self, turn: Turn, word: str) -> str:
+        """The name as it was said, with its capital."""
+        match = re.search(rf"\b{re.escape(word)}\w*", turn.text, re.I)
+        said = match[0] if match else word
+        said = re.sub(r"[- ]?timer$", "", said, flags=re.I)
+        said = _SEVERAL.get(said.casefold(), said)
+        return (said[:1].upper() + said[1:])[:40]
+
+    def _remaining(self, timer: dict) -> str:
+        seconds = max(1, int(timer["due_at"] - time.time()))
+        return when.human_duration(int(math.ceil(seconds / 60) * 60) if seconds > 120 else seconds)
+
+    def _text(self, timer: dict) -> str:
+        now = datetime.now(self.house.settings.tz)
+        return date_text(datetime.fromtimestamp(timer["due_at"], now.tzinfo), now)
+
+    def _anrede(self, turn: Turn) -> str:
+        name = self.house.coordinator._anrede(turn)
+        return f", {name}" if name else ""
+
+    def _add(self, turn: Turn, **values) -> dict:
+        timer = self.house.timers.add(bereich_id=turn.area.id, lang="de", origin=turn.origin, **values)
+        if (last := undo.record(turn)) is not None:
+            last.timers.append(timer["id"])
+        turn.done.append(f"{values['kind']} {values['label']}")
+        return timer
+
+    def _shift(self, turn: Turn, timer: dict, due: float) -> None:
+        """The same timer at another moment. The old one comes back with "rückgängig"."""
+        old = timer["due_at"]
+        self.house.timers.extend(timer["id"], int(round(due - old)))
+        undo.also(turn, lambda: self.house.timers.extend(timer["id"], int(round(old - due))))
+        turn.done.append(f"Verschoben: {timer['label']}")
+
+    # --------------------------------------------------------------- timers
+    def _set(self, text: str, turn: Turn) -> str | None:
+        match = _NAMED.fullmatch(text)
+        if match is None:
+            return None
+        name, span = match["name"] or match["name2"] or match["name3"], match["span"] or match["span2"] or match["span3"]
+        seconds = when.parse_duration(span)
+        if name in _NO_NAME or when.word_number(name) is not None or not seconds:
+            return None
+        label = self._wear(turn, name)
+        self._add(turn, kind="timer", due_at=time.time() + seconds, label=label, text=label)
+        return f"Der Timer für {label} läuft{self._anrede(turn)}, {when.human_duration(seconds)}."
+
+    def _left(self, text: str, turn: Turn) -> str | None:
+        match = _LEFT.fullmatch(text)
+        if match is None:
+            return None
+        found = self._called(self._rows(turn, "timer", "reminder"), match["name"] or match["name2"] or match["name3"])
+        if not found:
+            return None  # "Wie lange noch bis Weihnachten" is no question about a timer.
+        return f"{found[0]['label']}: noch {self._remaining(found[0])}."
+
+    def _stop(self, text: str, turn: Turn) -> str | None:
+        match = _STOP.fullmatch(text)
+        name = match and (match["name"] or match["name2"] or match["name3"])
+        if not name or name in _NO_NAME:
+            return None
+        rows = self._rows(turn, "timer", "reminder")
+        found = self._called(rows, name)
+        if not found:
+            running = [t["label"] for t in rows if t["kind"] == "timer"]
+            return f"Einen Timer für „{self._wear(turn, name)}“ gibt es nicht." + (f" Es läuft: {overview.joined(running)}." if running else "")
+        self._remove(turn, found)
+        return f"Der Timer für {found[0]['label']} ist gestoppt."
+
+    def _remove(self, turn: Turn, rows: list[dict]) -> None:
+        for row in rows:
+            self.house.timers.cancel(bereich_id=None, timer_id=row["id"])
+            keep = {k: row[k] for k in ("kind", "due_at", "label", "text", "bereich_id", "lang", "origin")}
+            undo.also(turn, lambda keep=keep: keep["due_at"] > time.time() + 1 and self.house.timers.add(**keep))
+        turn.done.append("Gelöscht: " + ", ".join(r["label"] for r in rows))
+
+    def _extend(self, text: str, turn: Turn) -> str | None:
+        match = _EXTEND.fullmatch(text)
+        found = self._called(self._rows(turn, "timer"), match["name"] or match["name2"]) if match else []
+        seconds = when.parse_duration(match["span"] or match["span2"]) if match else None
+        if not found or not seconds:
+            return None
+        self._shift(turn, found[0], found[0]["due_at"] + seconds)
+        return f"{found[0]['label']}: noch {self._remaining({**found[0], 'due_at': found[0]['due_at'] + seconds})}."
+
+    def _timers(self, text: str, turn: Turn) -> str | None:
+        if not _RUNNING.fullmatch(text):
+            return None
+        rows = [t for t in self._rows(turn, "timer") if t["label"] != "Wecker"]
+        if not rows:
+            return "Es läuft gerade kein Timer."
+        lines = [f"{t['label']} noch {self._remaining(t)}" if t["label"].casefold() != "timer" else f"einer noch {self._remaining(t)}" for t in rows]
+        return f"{'Es läuft ein Timer' if len(rows) == 1 else f'Es laufen {len(rows)} Timer'}: {overview.joined(lines)}."
+
+    # ------------------------------------------------------------ reminders
+    def _reminders(self, text: str, turn: Turn) -> str | None:
+        if not _REMINDERS.fullmatch(text):
+            return None
+        lines = [f"{self._text(t)}: {t['text'] or t['label']}" for t in self._rows(turn, "reminder")]
+        for rule in self.house.agenda.list(turn.area.id):
+            if rule.say and not rule.actions and rule.trigger["kind"] in ("time", "date", "sun") and rule.say != _GET_UP:
+                lines.append(f"{self.house.agenda.when_text(rule)}: {rule.say.rstrip('.')}")
+        if not lines:
+            return "Es ist keine Erinnerung vorgemerkt."
+        lines = [line[:1].upper() + line[1:] for line in lines]
+        more = f" Dazu {len(lines) - 5} weitere." if len(lines) > 5 else ""
+        return f"{'Eine Erinnerung' if len(lines) == 1 else f'{len(lines)} Erinnerungen'}. {'. '.join(lines[:5])}.{more}"
+
+    def _pick(self, turn: Turn, what: str | None) -> list[dict]:
+        rows = self._rows(turn, "reminder")
+        return [t for t in rows if self._called([t], re.sub(r"^(?:die|den|das|der|dem|meine|meinen) ", "", what).split()[-1])] if what else rows
+
+    def _forget(self, text: str, turn: Turn) -> str | None:
+        match = _FORGET.fullmatch(text)
+        if match is None:
+            return None
+        rows = self._pick(turn, match["what"])
+        if not rows:
+            return "Eine solche Erinnerung ist nicht vorgemerkt." if match["what"] else "Es ist keine Erinnerung vorgemerkt."
+        if len(rows) > 1 and not match["all"] and not match["many"]:
+            names = overview.joined([t["label"] for t in rows])
+            return f"Es sind mehrere Erinnerungen vorgemerkt: {names}. Welche soll ich löschen? Sagen Sie zum Beispiel „Lösch die Erinnerung an {rows[0]['label']}“."
+        self._remove(turn, rows)
+        return "Die Erinnerung ist gelöscht." if len(rows) == 1 else f"{len(rows)} Erinnerungen sind gelöscht."
+
+    # ------------------------------------------------------- moving, snooze
+    def _move(self, text: str, turn: Turn) -> str | None:
+        match = _MOVE.fullmatch(text)
+        if match is None:
+            return None
+        now = datetime.now(self.house.settings.tz)
+        by, clock = _BY.fullmatch(match["to"]), _CLOCK.search(re.sub(r"^(?:auf|nach|ab) ", "um ", match["to"]))
+        seconds = when.parse_duration(by["span"]) if by else None
+        at = _clock(clock, clock["part"] or "") if clock and not by else None
+        if seconds is None and at is None:
+            return None
+        if match["wake"]:
+            rows = [t for t in self._rows(turn, "timer") if t["label"] == "Wecker"]
+            if not rows:
+                if re.match(r"(?:stell|setz)", text):
+                    return None  # "Stell den Wecker auf halb acht" sets one.
+                return self._move_rule(turn, at, seconds if by and by["way"] in {"später", "nach hinten", "zurück", "verschieben"} else -(seconds or 0))
+            missing = "Es ist kein Wecker gestellt."
+        elif match["timer"]:
+            if match["timer"] in _NO_NAME:
+                return None
+            rows, missing = self._called(self._rows(turn, "timer"), match["timer"]), f"Einen Timer für „{self._wear(turn, match['timer'])}“ gibt es nicht."
+        else:
+            rows, missing = self._pick(turn, match["what"]), "Eine solche Erinnerung ist nicht vorgemerkt."
+        if not rows:
+            return missing
+        if len(rows) > 1:
+            return f"Welche Zeit soll ich verschieben? Vorgemerkt ist {overview.joined([self._text(t) + ' ' + t['label'] for t in rows])}."
+        old = datetime.fromtimestamp(rows[0]["due_at"], now.tzinfo)
+        if at is not None:
+            new = old.replace(hour=at[0], minute=at[1], second=0, microsecond=0)
+            if not match["wake"] and new <= now and at[0] < 12 and new + timedelta(hours=12) > now:
+                new += timedelta(hours=12)  # "Auf acht" in the afternoon is this evening.
+            elif new <= now:
+                new += timedelta(days=1)
+            elif match["wake"] and new - timedelta(days=1) > now:
+                new -= timedelta(days=1)
+        else:
+            new = old + timedelta(seconds=seconds if by["way"] in {"später", "nach hinten", "zurück", "verschieben"} else -seconds)
+        if new <= now:
+            return "Dieser Zeitpunkt ist schon vorbei. Ich habe nichts geändert."
+        self._shift(turn, rows[0], new.timestamp())
+        what = "Der Wecker klingelt" if match["wake"] else f"Der Timer für {rows[0]['label']} klingelt" if match["timer"] else "Ich erinnere Sie"
+        return f"{what} jetzt {date_text(new, now)}{self._anrede(turn)}."
+
+    def _move_rule(self, turn: Turn, at: tuple[int, int] | None, seconds: int) -> str:
+        """A returning alarm clock ("werktags um halb sieben") keeps its days."""
+        rules = [r for r in self.house.agenda.list() if r.say == _GET_UP and r.trigger["kind"] == "time"]
+        if not rules:
+            return "Es ist kein Wecker gestellt."
+        if len(rules) > 1:
+            return "Es ist mehr als ein Wecker gestellt. Löschen Sie bitte den alten, und stellen Sie ihn neu."
+        rule = rules[0]
+        if at is None:
+            hour, minute = (int(p) for p in rule.trigger["at"].split(":"))
+            minutes = (hour * 60 + minute + seconds // 60) % 1440
+            at = minutes // 60, minutes % 60
+        try:
+            new = self.house.agenda.add(area=rule.area, trigger={**rule.trigger, "at": f"{at[0]:02d}:{at[1]:02d}"}, say=rule.say, once=rule.once, origin=rule.origin, lang=rule.lang)
+        except RuleError as exc:
+            return f"{exc} Ich habe nichts geändert."
+        self.house.agenda.remove(rule.id)
+        undo.also(turn, lambda: self.house.agenda.remove(new.id) and self.house.agenda.restore(rule))
+        turn.done.append("Wecker verschoben")
+        moment = self.house.agenda.when_text(new)
+        return f"Der Wecker klingelt jetzt {moment[:1].lower()}{moment[1:]}{self._anrede(turn)}."
+
+    def _snooze(self, text: str, turn: Turn) -> str | None:
+        match = _SNOOZE.fullmatch(text)
+        rung = self.house.timers.last_rung
+        if match is None or rung is None or time.time() - rung["rang_at"] > SNOOZE_VALID_S or rung.get("bereich_id") != turn.area.id:
+            return None
+        said = match["span"] or match["span2"] or match["span3"] or match["span4"]
+        seconds = when.parse_duration(said) if said else SNOOZE_S
+        if not seconds:
+            return None
+        self.house.timers.last_rung = None
+        self._add(turn, kind=rung["kind"], due_at=time.time() + seconds, label=rung["label"], text=rung["text"])
+        soon = when.in_duration(seconds)
+        return f"Gern{self._anrede(turn)}. {soon[:1].upper()}{soon[1:]} melde ich mich noch einmal."

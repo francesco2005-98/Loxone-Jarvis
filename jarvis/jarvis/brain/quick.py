@@ -1150,12 +1150,52 @@ def _reading(name: str, text: str) -> str:
     shown = (text or "unbekannt").strip()
     label = name.strip()
     spoken = re.sub(r" ?%", " Prozent", shown)
+    spoken = re.sub(r"(?<=\d)\.(?=\d)", ",", spoken)
+    for unit, word in _UNIT_WORDS.items():
+        spoken = re.sub(rf"(?<=\d) ?{unit}(?!\w)", f" {word}", spoken)
     if _LEVEL.fullmatch(shown):
         return f"{label} steht auf {spoken}"
     if _PREDICATE.match(shown):
         return f"{label} ist {spoken}"
     # Counts, meter values and texts do not follow "ist".
     return f"{label}: {spoken}"
+
+
+_UNIT_WORDS = {"kWh": "Kilowattstunden", "kW": "Kilowatt", "W": "Watt", "°C": "Grad", "°": "Grad", "lx": "Lux", "m³": "Kubikmeter"}
+
+
+def spoken_state(house: "House", entry: "Entry", where: bool = True) -> str | None:
+    """ "das Licht im Flur ist aus", "der Raffstore im Büro ist zu 40 Prozent geschlossen". None when it reports nothing."""
+    from . import saying  # Late: saying is built on the names of this package.
+
+    told = house.catalog.describe_state(entry, house.miniserver.state)
+    state = house.miniserver.state
+    name = saying.thing(entry, "nom")
+    if where and entry.room and entry.room.casefold() not in name.casefold() and entry.room.casefold() not in {"außen", "aussen"}:
+        name = f"{name} {saying.room_phrase(entry.room)}"
+    verb = "sind" if saying._plural(entry) else "ist"
+    if entry.group == "light":
+        on, level = lit(house, entry), brightness(house, entry)
+        if on is None:
+            return None
+        mood = re.match(r"Szene (.+)", told or "")
+        if not on:
+            return f"{name} {verb} aus"
+        return (f"{name} {verb} an" + (f", auf {level} Prozent" if level and level < 100 else "")
+                + (f", Stimmung {mood[1]}" if mood and "," not in mood[1] else ""))
+    if entry.type == "Jalousie":
+        level = shade_position(house, entry)
+        if level is None or house.catalog.is_awning(entry):
+            return _reading(name, told) if told else None
+        return f"{name} {verb} {'ganz oben' if level <= 1 else 'ganz unten' if level >= 99 else f'zu {level} Prozent geschlossen'}"
+    if entry.type == "IRoomControllerV2":
+        now, target = state(entry.uuid, "tempActual"), state(entry.uuid, "tempTarget")
+        if not isinstance(now, (int, float)):
+            return None
+        place = saying.room_phrase(entry.room) if entry.room else "dort"
+        return f"{place} sind es {_number(round(now, 1), 'de')} Grad" + (
+            f", eingestellt sind {_number(round(target, 1), 'de')}" if isinstance(target, (int, float)) else "")
+    return _reading(name if _PREDICATE.match(told) else entry.name, told) if told else None
 
 
 _PREDICATE = re.compile(r"(?:an|aus|zu|offen|geschlossen|scharf|unscharf|ganz offen|ganz zu|unbekannt|\d+ ?% (?:offen|geschlossen))\b", re.I)
@@ -1165,16 +1205,23 @@ _LEVEL = re.compile(r"\d+(?:[.,]\d+)? ?%")
 def _room_phrase(room: str | None, lang: str) -> str:
     if not room:
         return ""
-    return f"in the {room}" if lang == "en" else f"im {room}"
+    from .saying import room_phrase
+
+    return room_phrase(room, lang)
 
 
 def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str, anrede: str | None, book: "PhraseBook") -> str | None:
     """A reading from the Miniserver. None when the house has no such device."""
+    from . import saying
     from ..overview import windows_of  # Late: overview reads the wording helpers of this package.
 
     catalog = house.catalog
     state = house.miniserver.state
     topic = command.device
+
+    def told(e: "Entry") -> str:
+        said = spoken_state(house, e) if lang != "en" else None
+        return said or _reading(e.name, catalog.describe_state(e, state))
 
     def place(pool: list["Entry"]) -> list["Entry"]:
         if command.room is not None:
@@ -1193,7 +1240,7 @@ def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str,
         rooms = place([e for e in catalog.entries(only_allowed=True) if e.type == "IRoomControllerV2"])
         if not rooms:
             return None
-        wert = ", ".join(_reading(e.name, catalog.describe_state(e, state)) for e in rooms)
+        wert = ", ".join(told(e) for e in rooms)
     elif topic == "presence":
         people = place([e for e in catalog.entries(only_allowed=True) if e.type == "PresenceDetector"])
         if not people:
@@ -1205,7 +1252,7 @@ def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str,
         chosen = monitors or windows
         if not chosen:
             return None
-        wert = ", ".join(_reading(e.name, catalog.describe_state(e, state)) for e in chosen)
+        wert = ", ".join(told(e) for e in chosen)
     elif topic == "window" and command.scope == "house":
         entries = catalog.entries(only_allowed=True)
         windows = [(e, catalog.describe_state(e, state)) for e in entries if e.type == "Window"]
@@ -1237,7 +1284,7 @@ def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str,
             query = _tokens(command.scene)
             named = [e for e in found if _score(query, e) >= 1.0]
             found = named or found
-        parts = [_reading(e.name, catalog.describe_state(e, state)) for e in found if catalog.describe_state(e, state)]
+        parts = [told(e) for e in found if catalog.describe_state(e, state)]
         if not parts:
             return None
         wert = ", ".join(parts)
@@ -1256,25 +1303,26 @@ def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str,
         wert = ", ".join(parts)
     elif topic == "light" and command.scope == "house":
         lights = [e for e in catalog.entries(only_allowed=True) if e.group == "light" and "off" in ACTIONS.get(e.type, ())]
-        read = {e.uuid: catalog.describe_state(e, state) for e in lights}
+        read = {e.uuid: {True: "an", False: "aus", None: ""}[lit(house, e)] for e in lights}
         # A light controller speaks for its circuits. Where it reports nothing, the circuits speak for themselves.
         known = [(e, read[e.uuid]) for e in lights if read[e.uuid] and not (e.parent and read.get(e.parent))]
         if not known:
             return None
-        lit = [f"{e.name} {_room_phrase(e.room, lang)}".strip() for e, text in known if text.casefold() != "aus"]
-        if not lit:
+        burning = [(f"{e.name} {_room_phrase(e.room, lang)}".strip() if lang == "en" else saying.room_phrase(e.room) if e.room and e.type == "LightControllerV2"
+                    else f"{saying.thing(e, 'nom')} {_room_phrase(e.room, lang)}".strip()) for e, text in known if text != "aus"]
+        if not burning:
             wert = "all lights are off" if lang == "en" else "alle Lichter sind aus"
         else:
-            more = len(lit) - 4
-            names = ", ".join(lit[:4]) + ((f" and {more} more" if lang == "en" else f" und {more} weitere") if more > 0 else "")
-            wert = (f"still on: {names}" if lang == "en" else f"an {'ist' if len(lit) == 1 else 'sind'} noch: {names}")
+            more = len(burning) - 4
+            names = ", ".join(burning[:4]) + ((f" and {more} more" if lang == "en" else f" und {more} weitere") if more > 0 else "")
+            wert = (f"still on: {names}" if lang == "en" else f"Licht brennt noch {names}")
         return book.pick("state", lang, anrede=anrede, wert=wert, raum="")
     else:
         probe = QuickCommand("up" if topic == "shade" else "on", command.room, command.prep, "shade" if topic == "shade" else "light")
         found, _ = targets(house, area, probe)
         if not found:
             return None
-        wert = ", ".join(_reading(e.name, catalog.describe_state(e, state)) for e in found)
+        wert = ", ".join(told(e) for e in found)
     return book.pick("state", lang, anrede=anrede, wert=wert, raum="")
 
 

@@ -35,6 +35,8 @@ class TimerService:
         self._fire: FireCallback | None = None
         self._missed: MissedCallback | None = None
         self._ringing: set[asyncio.Task] = set()
+        # The one that rang last, for "noch fünf Minuten".
+        self.last_rung: dict | None = None
 
     def start(self, fire: FireCallback, missed: MissedCallback | None = None) -> None:
         self._fire = fire
@@ -155,6 +157,8 @@ class TimerService:
     async def _ring(self, timer: dict) -> None:
         if self._fire is None:
             return
+        if timer["kind"] != "action":
+            self.last_rung = {**timer, "rang_at": time.time()}
         try:
             await self._fire(timer)
         except Exception:  # noqa: BLE001

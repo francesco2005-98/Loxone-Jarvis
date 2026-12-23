@@ -1,4 +1,5 @@
 import asyncio
+import re
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -64,7 +65,7 @@ def test_the_dinner_timer_runs_without_gemini(house, area):
     timer = timers[0]
     assert timer["kind"] == "timer" and timer["label"] == "Essen" and timer["text"] == "da ist das Essen fertig"
     assert before + 3590 < timer["due_at"] < time.time() + 3610
-    assert "eine Stunde" in reply and done == ["timer Essen"]
+    assert re.search(r"eine Stunde|In einer Stunde", reply) and done == ["timer Essen"]
 
 
 def test_reminder_with_clock_and_reason(house, area):

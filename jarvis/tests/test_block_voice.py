@@ -114,7 +114,7 @@ def test_native_logic_via_button_and_unknown_type_change(project):
 def test_profile_reads_and_critical_actions(project):
     house, _, say, sent = project
     house.miniserver.state = lambda uuid, key: 4.5 if key == "power" else None
-    assert "4.5" in say("Status von der Wallbox im Garten")
+    assert "4,5" in say("Status von der Wallbox im Garten")
     assert "Schwimmbad" in say("Schwimmbad filtern")
     assert not sent
     say("Ja")

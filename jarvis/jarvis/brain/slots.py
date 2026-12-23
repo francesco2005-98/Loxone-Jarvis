@@ -71,7 +71,7 @@ TYPE_WORDS = {
     "light": {"licht", "lichter", "lampe", "lampen", "leuchte", "leuchten", "beleuchtung", "strahler", "spots"},
     "shading": {"rollo", "rollos", "rollladen", "rollläden", "rolladen", "rolläden", "jalousie", "jalousien", "raffstore",
                 "raffstores", "beschattung", "markise", "lamellen"},
-    "climate": {"heizung", "temperatur", "raumregler", "thermostat", "fußbodenheizung"},
+    "climate": {"heizung", "heizungen", "temperatur", "raumregler", "thermostat", "fußbodenheizung"},
     "window": {"fenster", "dachfenster", "oberlicht"},
     "gate": {"tor", "garagentor", "garage", "einfahrt", "hoftor", "gartentor"},
 }
@@ -248,7 +248,7 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
     if floor and not rooms:
         configured = house.aliases.floor(floor)
         if not configured:
-            return Understood(question=f"„{floor.capitalize()}“ ist in der Datei aliases.yaml noch nicht eingerichtet. Welche Räume gehören dazu?",
+            return Understood(question=f"Welche Räume gehören zu „{floor_name(floor)}“?", gap={"wants": "floor", "word": floor, "text": text},
                               reason=f"Stockwerk „{floor}“ ist nicht eingerichtet")
         rooms = [r for r in configured]
     if "lamellen" in words and action == "value":
@@ -298,6 +298,11 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
         groups = {"light"}  # "Alles aus": every light of this area
     group = "light" if "light" in groups else "climate" if "climate" in groups and unit == "grad" else sorted(groups)[0]
     return _for_group(house, area, group, action, detail, unit, rooms, words)
+
+
+def floor_name(word: str) -> str:
+    """ "oben", "Erdgeschoss", "EG"."""
+    return word if word in {"oben", "unten"} else word.upper() if len(word) == 2 else word.capitalize()
 
 
 def _device_gap(text: str, name: list[str], groups: set[str]) -> dict | None:
