@@ -26,6 +26,8 @@ log = logging.getLogger(__name__)
 TOKEN_KEY = "loxone.token"
 REQUEST_TIMEOUT = 15.0
 KEEPALIVE_SECONDS = 30.0
+# The Miniserver answers a keepalive at once. Without any frame for this long the line is dead.
+KEEPALIVE_ANSWER = 10.0
 
 
 class AuthError(RuntimeError):
@@ -56,6 +58,7 @@ class MiniserverClient:
         self._session: p.Session | None = None
         self._pending: deque[asyncio.Future] = deque()
         self._send_lock = asyncio.Lock()
+        self._heard_at = 0.0
         self._task: asyncio.Task | None = None
         self._kick = asyncio.Event()
         self._listeners: list[Callable[[set[str]], None]] = []
@@ -111,8 +114,13 @@ class MiniserverClient:
             if was_connected and cmd not in {"on", "off", "play", "pause"} and not cmd.isdecimal():
                 self.reconnect()
                 raise RuntimeError("Empfang unbestätigt. Befehl wurde nicht erneut gesendet.") from None
-            self.events.log("loxone", "Befehl wird wiederholt", "die Verbindung wird neu aufgebaut")
-            self.reconnect()
+            if self.status == "fehler":
+                # Another try would be another failed login, and the Miniserver locks the user after a few.
+                raise NotConnected("Der Miniserver hat die Anmeldung abgelehnt") from None
+            if self.status != "verbinde":
+                # A connection just being built is only waited for. Closing it would start all over.
+                self.events.log("loxone", "Befehl wird wiederholt", "die Verbindung wird neu aufgebaut")
+                self.reconnect()
             for _ in range(25):
                 await asyncio.sleep(0.2)
                 if self.connected:
@@ -152,7 +160,6 @@ class MiniserverClient:
                 self.status = "verbinde"
                 self.error = None
                 await self._connect(host, user, password)
-                backoff = 2.0
             except asyncio.CancelledError:
                 raise
             except AuthError as exc:
@@ -164,6 +171,7 @@ class MiniserverClient:
             except Exception as exc:  # noqa: BLE001
                 log.warning("Miniserver connection: %s", exc)
                 if self.status == "verbunden":
+                    backoff = 2.0
                     self.events.log("loxone", "Verbindung zum Miniserver getrennt", str(exc)[:200])
                 self.status = "getrennt"
                 self.error = str(exc)[:200]
@@ -229,6 +237,8 @@ class MiniserverClient:
                 finally:
                     keepalive.cancel()
                     refresher.cancel()
+            except NotConnected:
+                pass  # The line dropped while logging in. The close code below says why.
             finally:
                 reader.cancel()
                 if not ws.closed:
@@ -304,8 +314,14 @@ class MiniserverClient:
     async def _keepalive(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         while not ws.closed:
             await asyncio.sleep(KEEPALIVE_SECONDS)
+            asked = time.monotonic()
             async with self._send_lock:
                 await ws.send_str("keepalive")
+            await asyncio.sleep(KEEPALIVE_ANSWER)
+            if self._heard_at < asked:
+                self.events.log("loxone", "Miniserver antwortet nicht mehr", "die Verbindung wird neu aufgebaut")
+                await ws.close()
+                return
 
     async def _refresher(self, user: str) -> None:
         while True:
@@ -365,8 +381,17 @@ class MiniserverClient:
                 future.exception()
 
     async def _reader(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        try:
+            await self._read(ws)
+        finally:
+            # Whoever still waits for a reply on this line would otherwise sit out the whole timeout.
+            if self._ws is ws:
+                self._fail_pending(NotConnected("Verbindung getrennt"))
+
+    async def _read(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         expect: p.Header | None = None
         async for msg in ws:
+            self._heard_at = time.monotonic()
             if msg.type == aiohttp.WSMsgType.BINARY:
                 data: bytes = msg.data
                 if expect is None:

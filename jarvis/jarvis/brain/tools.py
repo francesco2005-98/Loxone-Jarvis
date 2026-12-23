@@ -553,7 +553,7 @@ class ToolRunner:
             items = timers.list(turn.area.id)
             return {"timers": [{"label": t["label"], "kind": t["kind"], "due": timers.describe(t)} for t in items]}
         if action == "cancel":
-            count = timers.cancel(bereich_id=turn.area.id, label=args.get("label") or None)
+            count = timers.cancel(bereich_id=turn.area.id, label=args.get("label") or None, planned=False)
             return {"cancelled": count}
         kind = args.get("kind") or "timer"
         if args.get("seconds"):

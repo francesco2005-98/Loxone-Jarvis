@@ -119,6 +119,16 @@ SCHEMA = [
                               total_ms INTEGER NOT NULL, data TEXT NOT NULL);
        CREATE INDEX voice_log_time ON voice_log(ts);
        CREATE INDEX voice_log_kind ON voice_log(kind, id);""",
+    # standing orders of the household (agenda.py), its lists (notes.py) and what the house reported (history.py)
+    """CREATE TABLE rules(id TEXT PRIMARY KEY, area TEXT, title TEXT NOT NULL, spec TEXT NOT NULL, actions TEXT NOT NULL DEFAULT '[]',
+                          say TEXT NOT NULL DEFAULT '', once INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1,
+                          origin TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT 'de', created_at REAL NOT NULL, fired_at REAL,
+                          holding INTEGER NOT NULL DEFAULT 0);
+       CREATE TABLE list_items(id INTEGER PRIMARY KEY AUTOINCREMENT, list TEXT NOT NULL, text TEXT NOT NULL, added_at REAL NOT NULL);
+       CREATE INDEX list_items_list ON list_items(list, id);
+       CREATE TABLE state_log(uuid TEXT NOT NULL, ts REAL NOT NULL, value TEXT NOT NULL, number REAL);
+       CREATE INDEX state_log_uuid ON state_log(uuid, ts);
+       CREATE INDEX state_log_time ON state_log(ts);""",
 ]
 
 

@@ -92,7 +92,9 @@ class TimerService:
             )
         return self._db.all("SELECT * FROM timers ORDER BY due_at")
 
-    def cancel(self, *, bereich_id: str | None, label: str | None = None, timer_id: str | None = None) -> int:
+    def cancel(self, *, bereich_id: str | None, label: str | None = None, timer_id: str | None = None,
+               planned: bool = True) -> int:
+        """planned=False leaves planned switching alone: "Stopp den Timer" does not mean the blinds at seven."""
         if timer_id:
             cur = self._db.execute("DELETE FROM timers WHERE id = ?", (timer_id,))
         elif label:
@@ -102,7 +104,8 @@ class TimerService:
             )
         else:
             cur = self._db.execute(
-                "DELETE FROM timers WHERE bereich_id = ? OR ? IS NULL", (bereich_id, bereich_id)
+                "DELETE FROM timers WHERE (bereich_id = ? OR ? IS NULL) AND (kind != 'action' OR ?)",
+                (bereich_id, bereich_id, int(planned)),
             )
         self._wake.set()
         return cur.rowcount

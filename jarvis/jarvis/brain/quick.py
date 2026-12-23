@@ -671,7 +671,7 @@ def followup(text: str, groups: set[str]) -> QuickCommand | None:
 
 _DELAY_IN = re.compile(r"\b(?:erst )?in ((?:[\wäöüß.]+ ){0,3}?(?:sekunden?|minuten?|stunden?|viertelstunde|dreiviertelstunde))\b")
 _DELAY_AT = re.compile(
-    r"\b(?:erst )?um ((?:halb|viertel (?:nach|vor)) [a-zäöüß]+|\d{1,2}(?:[:.]\d{2})?(?: uhr(?: \d{1,2})?)?|[a-zäöüß]+ uhr(?: (?:fünf|zehn|fünfzehn|zwanzig|dreißig|vierzig|fünfundvierzig|fünfzig))?)(?= |$)")
+    r"\b(?:erst )?um ((?:halb|viertel (?:nach|vor)) [a-zäöüß]+|\d{1,2}(?:[:.]\d{2})?(?: uhr(?: \d{1,2})?)?|mitternacht|[a-zäöüß]+ uhr(?: (?:fünf|zehn|fünfzehn|zwanzig|dreißig|vierzig|fünfundvierzig|fünfzig))?)(?= |$)")
 SCHEDULABLE = {"light", "dim", "shade", "kind", "named", "mood", "climate", "slat", "color", "white"}
 
 

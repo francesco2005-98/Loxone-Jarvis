@@ -1666,14 +1666,19 @@ class Coordinator:
         turn = Turn(area=area, lang=lang, text=text, origin="scheduled")
         command = quick.parse(text)
         try:
-            if command is not None and command.kind in quick.SCHEDULABLE:
+            planned = self._plan(area, [text])
+            if planned:
+                await self._run_plan(turn, planned)
+            elif command is not None and command.kind in quick.SCHEDULABLE:
                 await self._quick(turn, command=command)
         except Exception:  # noqa: BLE001
             log.exception("scheduled command failed")
-        if turn.done and turn.pending is None:
+        missing = list(dict.fromkeys(turn.failed_devices))
+        if turn.done and turn.pending is None and not missing:
             house.events.log("timer", f"Vorgemerkt ausgeführt: {text}", ", ".join(turn.done))
             return
-        house.events.log("timer", f"Vorgemerkter Auftrag fehlgeschlagen: {text}", area.name)
+        house.events.log("timer", f"Vorgemerkter Auftrag {'nur teilweise ausgeführt' if turn.done else 'fehlgeschlagen'}: {text}",
+                         ", ".join(missing) or area.name)
         if area.zone_uuid:
             line = house.phrases.pick("action_failed", lang, anrede=self._anrede(turn), wert=timer.get("label") or text)
             self._note_said(area.id, line)
@@ -1724,7 +1729,8 @@ class Coordinator:
             before = len(turn.done)
             await self._quick(turn, command=command, selected=entries)
             if len(turn.done) - before < len(entries):
-                turn.failed_devices.extend(e.name for e in entries)
+                sent = {entry.uuid for entry, _, _ in turn.actions}
+                turn.failed_devices.extend(e.name for e in entries if e.uuid not in sent and e.name not in turn.failed_devices)
         if turn.failed_devices:
             return turn.completed_reply() if turn.done else self.house.phrases.pick("failed", turn.lang, anrede=self._anrede(turn))
         return self.confirmation(turn)
@@ -1984,6 +1990,7 @@ class Coordinator:
         outcomes = [bool(result.get("ok")) for result in results]
         errors = [str(result["error"]) for result in results if result.get("error")]
         ok = all(outcomes)
+        turn.failed_devices.extend(entry.name for entry, done in zip(entries, outcomes) if not done)
         if not ok and errors and not any(outcomes):
             return _explain(errors[0], turn.lang)
         if not ok and len(entries) > 1:

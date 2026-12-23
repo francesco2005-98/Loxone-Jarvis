@@ -72,7 +72,7 @@ def test_action_words_are_normalized_per_block(home):
     assert cmds(house, e["Spots"], "on", "55") == [("dim", "55")]
     assert cmds(house, e["Lüftung Stufe"], "dim", 9) == [("sld", "4")], "clamped to the slider range"
     assert cmds(house, e["Raumregler Bad"], "set", "21") == [("irc", "setComfortTemperature/21.0")]
-    assert cmds(house, e["Alarmanlage"], "on") == [("alarm", "on/1")]
+    assert cmds(house, e["Alarmanlage"], "on") == [("alarm", "delayedon/1")]
     assert cmds(house, e["Steckdose Lampe"], "toggle") == [("sw", "off")], "toggle reads the current state"
 
 

@@ -9,11 +9,16 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from ..db import Database, dumps, loads
+from .protocol import LOX_EPOCH
 from .structure import LoxControl, Structure
+
+# "Heizung auf 23 Grad" outside the comfort times holds this long, then the schedule of the house is back.
+HEAT_NOW_S = 3 * 3600
 
 StateGetter = Callable[[str, str], Any]
 
@@ -269,6 +274,7 @@ class Catalog:
         self.structure = Structure()
         self._secured: set[str] = set()
         self._by_id: dict[str, Entry] = {}
+        self._by_uuid: dict[str, Entry] = {}
         self._allowed: tuple[Entry, ...] = ()
         self.revision = 0
         self._local: dict[tuple[str, str], list[Entry]] = {}
@@ -342,6 +348,7 @@ class Catalog:
         entries = [self._entry(row) for row in rows if row["uuid"] in self.structure.controls]
         self.revision += 1
         self._by_id = {entry.short_id: entry for entry in entries}
+        self._by_uuid = {entry.uuid: entry for entry in entries}
         self._allowed = tuple(entry for entry in entries if entry.allowed)
         self._local = {}
         self.by_speech_name = {}
@@ -394,6 +401,10 @@ class Catalog:
 
     def get(self, short_id: str) -> Entry | None:
         return self._by_id.get(short_id.strip().upper())
+
+    def find(self, uuid: str | None) -> Entry | None:
+        """The device with this Loxone id as it is right now, enabled or not. No database access."""
+        return self._by_uuid.get(uuid or "")
 
     def by_uuid(self, uuid: str) -> Entry | None:
         row = self._db.one("SELECT * FROM controls WHERE uuid = ?", (uuid,))
@@ -772,7 +783,13 @@ class Catalog:
                 raise ActionError(f"Szene nicht gefunden. Vorhanden: {names}")
             return [(uuid, f"changeTo/{mood['id']}")]
         if t == "ColorPickerV2":
+            white = _white(state(uuid, "color"))
+            if white is not None and action in ("on", "off", "dim"):
+                level = {"on": 100.0, "off": 0.0}.get(action)
+                return [(uuid, f"temp({number(0, 100) if level is None else level:.0f},{white[1]})")]
             h, s, v = _hsv(state(uuid, "color"))
+            if white is not None:
+                v = white[0]
             if action == "on":
                 return [(uuid, f"hsv({h},{s},100)")]
             if action == "off":
@@ -805,10 +822,19 @@ class Catalog:
             return [(uuid, action)]
         if t == "IRoomControllerV2":
             if action == "temperature":
-                return [(uuid, f"setComfortTemperature/{number(5, 30, what='Temperatur'):.1f}")]
+                degrees = number(5, 30, what="Temperatur")
+                mode, active = _number(state(uuid, "operatingMode")), _number(state(uuid, "activeMode"))
+                if mode in (3, 4, 5):
+                    return [(uuid, f"setManualTemperature/{degrees:.1f}")]
+                if active in (0, 2, 3):
+                    # Eco, building protection or a timer already running: the comfort temperature would only count
+                    # from the next schedule on. A manual timer holds the wish now and ends by itself.
+                    until = int(time.time() + HEAT_NOW_S - LOX_EPOCH)
+                    return [(uuid, f"override/3/{until}/{degrees:.1f}")]
+                return [(uuid, f"setComfortTemperature/{degrees:.1f}")]
             return [(uuid, f"setOperatingMode/{number(0, 5):.0f}")]
         if t == "Alarm":
-            return [(uuid, {"arm": "on/1", "disarm": "off", "quit": "quit"}[action])]
+            return [(uuid, {"arm": "delayedon/1", "disarm": "off", "quit": "quit"}[action])]
         if t == "Radio":
             if action == "off":
                 return [(uuid, "reset")]
@@ -860,6 +886,12 @@ def _hsv(color: Any) -> tuple[int, int, int]:
             h, s, v = (int(float(x)) for x in match.groups())
             return h, s, v
     return 0, 0, 100
+
+
+def _white(color: Any) -> tuple[int, int] | None:
+    """(brightness, kelvin) of a light that shows white right now, None for a coloured one."""
+    match = re.match(r"temp\(\s*([\d.]+)\s*,\s*([\d.]+)\s*\)", color) if isinstance(color, str) else None
+    return (int(float(match[1])), int(float(match[2]))) if match else None
 
 
 def _family(t: str) -> tuple[str, ...]:

@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Coroutine
 
+from .agenda import Agenda
 from .areas import Area, Areas
 from .audio.audioserver import Audioservers
 from .audio.speech import Speech
@@ -29,7 +30,7 @@ from .people import People
 from .rain import RainReminder
 from .security import Auth
 from .settings import ANREDE_LABELS, Settings
-from .timers import TimerService
+from .timers import GRACE_S, TimerService
 from .tls import Certificates
 from .brain.phrases import PhraseBook, fill
 from .brain import saying
@@ -96,6 +97,7 @@ class House:
         self.aliases = Aliases(config.data_dir)
         self._reply_warmup: asyncio.Task | None = None
         self.rain = RainReminder(self)
+        self.agenda = Agenda(self)
         self.started_at = time.time()
         self.settings.on_change(self._settings_changed)
 
@@ -106,6 +108,7 @@ class House:
         self.miniserver.start()
         self.audioserver.start()
         self.timers.start(self._timer_due, self._timer_missed)
+        self.agenda.start()
         await self.mics.start()
         self._trace_stop = asyncio.Event()
         self._trace_worker = asyncio.create_task(self._save_traces())
@@ -168,6 +171,7 @@ class House:
             task.cancel()
         await self.mics.stop()
         await self.timers.stop()
+        await self.agenda.stop()
         await self.audioserver.stop()
         self.feedback.close()
         self.sample.clear()
@@ -384,20 +388,39 @@ class House:
         self.events.log("timer", f"{what} verpasst: {timer.get('label') or timer.get('text')}",
                         f"Jarvis war zum Zeitpunkt nicht in Betrieb. {area.name if area else ''}".strip())
 
+    async def miniserver_ready(self, seconds: float) -> bool:
+        """Wait for the Miniserver after a start or a dropped line. False when it did not come in time."""
+        if self.miniserver.connected or not self.settings.get("loxone.host"):
+            return self.miniserver.connected
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and not self.miniserver.connected:
+            await asyncio.sleep(0.5)
+        if self.miniserver.connected:
+            await asyncio.sleep(1.0)  # The states follow the structure.
+        return self.miniserver.connected
+
     async def _timer_due(self, timer: dict) -> None:
+        # Right after a restart neither devices nor audio zones are known yet.
+        await self.miniserver_ready(GRACE_S["action"] if timer.get("kind") == "action" else 45.0)
         if timer.get("kind") == "action":
             await self.coordinator.run_scheduled(timer)
             return
         lang = timer.get("lang") or "de"
         message = await self.due_message(timer)
         self.events.log("timer", message)
-        if timer.get("origin") == "live":
-            browsers = [s for s in self.live_sessions if s.area.id == timer.get("bereich_id")]
+        await self.tell(timer.get("bereich_id"), message, lang, timer.get("origin") or "")
+
+    async def tell(self, area_id: str | None, message: str, lang: str = "de", origin: str = "") -> None:
+        """Say something nobody asked for right now: in its Bereich, on the tablet it was set from, or everywhere."""
+        if origin == "live":
+            browsers = [s for s in self.live_sessions if s.area.id == area_id]
             if browsers:
                 await asyncio.gather(*(s.announce(message, lang) for s in browsers), return_exceptions=True)
                 return
-        area = self.areas.get(timer.get("bereich_id"))
+        area = self.areas.get(area_id)
         areas = [area] if area else [a for a in self.areas.list() if a.zone_uuid]
+        if area is not None:
+            self.coordinator._note_said(area.id, message)
         await self.speech.say(message, lang, areas)
 
     async def due_message(self, timer: dict) -> str:

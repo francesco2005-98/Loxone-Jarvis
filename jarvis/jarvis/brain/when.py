@@ -91,7 +91,9 @@ def parse_clock(text: str, now: datetime) -> datetime | None:
     if match:
         hour = int(match.group(1))
         minute = int(match.group(2) or match.group(3) or 0)
-        exact = bool(match.group(2)) or hour >= 13
+        exact = bool(match.group(2)) or hour >= 13 or hour == 0
+    elif t in ("mitternacht", "mittag", "zwölf uhr mittags", "12 uhr mittags"):
+        hour, minute, exact = 0 if t == "mitternacht" else 12, 0, True
     else:
         match = re.fullmatch(r"halb (\w+)", t)
         number = word_number(match.group(1)) if match else None
@@ -102,6 +104,7 @@ def parse_clock(text: str, now: datetime) -> datetime | None:
             if match and word_number(match.group(1)) is not None:
                 hour = int(word_number(match.group(1)) or 0)
                 minute = int(word_number(match.group(2)) or 0) if match.group(2) else 0
+                exact = hour == 0 or hour >= 13
     if hour is None or minute is None or not (0 <= hour <= 24 and 0 <= minute < 60):
         return None
     hour %= 24
