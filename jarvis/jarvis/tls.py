@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import socket
+import ssl
 import threading
 from pathlib import Path
 from typing import Callable
@@ -39,11 +40,19 @@ def _now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 
 
-def _write_private(path: Path, key: ec.EllipticCurvePrivateKey) -> None:
-    data = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+def _write(path: Path, data: bytes, mode: int = 0o644) -> None:
+    """All or nothing: a power cut must not leave half a certificate behind."""
+    fresh = path.with_name(path.name + ".neu")
+    fd = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
     with os.fdopen(fd, "wb") as handle:
         handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(fresh, path)
+
+
+def _write_private(path: Path, key: ec.EllipticCurvePrivateKey) -> None:
+    _write(path, key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()), 0o600)
 
 
 def _local_addresses() -> set[str]:
@@ -110,23 +119,49 @@ class Certificates:
         with self._lock:
             if host in self.hosts:
                 return False
-            self.hosts.add(host)
-            self._hosts_file.write_text(json.dumps(sorted(self.hosts)), "utf-8")
-            self._sign_leaf(self._load_or_create_ca())
+            try:
+                _write(self._hosts_file, json.dumps(sorted(self.hosts | {host})).encode())
+                self.hosts.add(host)
+                self._sign_leaf(self._load_or_create_ca())
+            except OSError as exc:  # Called from the login, which has to work with a full disk as well.
+                log.warning("Zertifikat nicht um %s erweitert: %s", host, exc)
+                return False
         log.info("Zertifikat um %s erweitert", host)
+        self._changed()
+        return True
+
+    def renew(self) -> bool:
+        """Sign again before the certificate runs out. Without this a Jarvis that is never restarted loses HTTPS after a year."""
+        if not self.ready:
+            return False
+        with self._lock:
+            ca = self._load_or_create_ca()
+            if not self._leaf_outdated(ca):
+                return False
+            self._sign_leaf(ca)
+        log.info("Zertifikat erneuert")
+        self._changed()
+        return True
+
+    def _changed(self) -> None:
         for listener in list(self._listeners):
             try:
                 listener()
             except Exception:  # noqa: BLE001
                 log.exception("certificate reload failed")
-        return True
 
     # ------------------------------------------------------------ inside
     def _load_or_create_ca(self) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
         if self.ca_cert.exists() and self.ca_key.exists():
-            cert = x509.load_pem_x509_certificate(self.ca_cert.read_bytes())
-            key = serialization.load_pem_private_key(self.ca_key.read_bytes(), password=None)
-            if cert.not_valid_after_utc - _now() > dt.timedelta(days=VALID_DAYS + RENEW_DAYS):
+            try:
+                cert = x509.load_pem_x509_certificate(self.ca_cert.read_bytes())
+                key = serialization.load_pem_private_key(self.ca_key.read_bytes(), password=None)
+                intact = cert.public_key() == key.public_key()
+            except ValueError:
+                intact = False
+            if not intact:
+                log.warning("Das eigene Zertifikat ist unlesbar und wird neu erstellt. Auf jedem Gerät einmal neu installieren.")
+            elif cert.not_valid_after_utc - _now() > dt.timedelta(days=VALID_DAYS + RENEW_DAYS):
                 return cert, key  # type: ignore[return-value]
         key = ec.generate_private_key(ec.SECP256R1())
         name = x509.Name(
@@ -154,7 +189,7 @@ class Certificates:
             .sign(key, hashes.SHA256())
         )
         _write_private(self.ca_key, key)
-        self.ca_cert.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+        _write(self.ca_cert, cert.public_bytes(serialization.Encoding.PEM))
         if self.cert.exists():
             self.cert.unlink()
         return cert, key
@@ -164,7 +199,8 @@ class Certificates:
             return True
         try:
             cert = x509.load_pem_x509_certificate(self.cert.read_bytes())
-        except ValueError:
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(self.cert, self.key)  # Do the two still belong together?
+        except (ValueError, ssl.SSLError):
             return True
         if cert.issuer != ca[0].subject or cert.not_valid_after_utc - _now() < dt.timedelta(days=RENEW_DAYS):
             return True
@@ -201,9 +237,7 @@ class Certificates:
             .sign(ca_key, hashes.SHA256())
         )
         _write_private(self.key, key)
-        self.cert.write_bytes(
-            cert.public_bytes(serialization.Encoding.PEM) + ca_cert.public_bytes(serialization.Encoding.PEM)
-        )
+        _write(self.cert, cert.public_bytes(serialization.Encoding.PEM) + ca_cert.public_bytes(serialization.Encoding.PEM))
 
 
 def ensure_certificate(directory: Path) -> tuple[Path, Path]:

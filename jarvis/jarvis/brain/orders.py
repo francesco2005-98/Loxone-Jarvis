@@ -12,7 +12,7 @@ else is left to the caller, which never switches at once what was meant for late
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -20,7 +20,7 @@ from .. import undo
 from ..agenda import DAYS, MONTHS, RuleError, conditions, date_text, limit_text, value_unit
 from ..voice.wake import split_wake
 from ..loxone.catalog import ACTIONS
-from . import quick, saying, when
+from . import quick, saying, slots, when
 from .tools import Pending, Turn
 
 if TYPE_CHECKING:
@@ -81,7 +81,7 @@ _GET_UP = "Guten Morgen. Es ist Zeit aufzustehen."
 _ALARM_CLOCK = re.compile(r"^(?:(?:stelle?|mache?|setze?|richte?)(?: mir| uns)? )?(?:(?:den|einen|meinen) )?wecker(?: (?:für|auf|an|am|um|ein|stellen))*$")
 _FOR_A_WHILE = re.compile(rf"\b(?:für (?P<span>(?:die nächsten? )?(?:[\wäöüß]+ ){{1,3}}?(?:sekunden?|minuten?|stunden?|viertelstunde))|(?P<long>(?:\d+|\w+)(?: halbe)? (?:sekunden?|minuten?|stunden?|viertelstunde)) lang|bis (?:um )?(?P<until>{_CLOCK_WORDS}))\b")
 _ORDER = re.compile(r"^(?:bitte )?(?:mach|schalt|stell|fahr|dreh|dimm|spiel|start|öffn|schließ|lass|setz|aktivier|deaktivier|heiz|lüft)\w*\b"
-                    r"|\b(?:an|aus|ein|hoch|runter|herunter|heller|dunkler)$")
+                    r"|\b(?:an|aus|ein|hoch|runter|herunter|heller|dunkler|heizen)$")
 _QUESTION = re.compile(r"^(?:wie|was|wann|warum|wieso|weshalb|wer|wo|welche\w*|ist|sind|hat|haben|gibt|war|wird|werden)\b")
 
 _FOR = r"(?:(?:seit |schon |für )?(?:länger als |mehr als |mindestens |seit )(?P<for>(?:[\wäöüß.]+ ){1,3}?(?:sekunden?|minuten?|stunden?|viertelstunde)) )?"
@@ -101,6 +101,8 @@ _SOMEONE = re.compile(rf"^(?:sich )?(?:(?:jemand|wer|etwas|bewegung)(?: sich)? (
 _IF = re.compile(r"(?:^|(?<= ))(?P<always>immer |jedes mal |jedesmal |immer dann )?(?P<word>wenn|sobald|falls)(?= )")
 _SKIP = {"der", "die", "das", "dem", "den", "des", "ein", "eine", "einer", "einem", "im", "in", "am", "an", "auf", "vom", "von", "es", "mal", "etwas",
          "draußen", "mein", "meine", "unser", "unsere", "irgendein", "irgendeine", "steht", "wieder", "noch"}
+_NOBODY = re.compile(rf"^(?:(?:niemand|keiner) (?:mehr )?(?P<place>{_AT}?)|(?P<front>{_AT}?) (?:niemand|keiner)(?: mehr)?) ist(?= |$)")
+_DARK = re.compile(r"es (?:schon |draußen |bereits |noch )*(?:(?:dunkel|finster|nacht)|(?P<light>hell|tag)) (?:ist|wird)(?= |$)")
 # Words for a kind of device and the groups or types they may stand for.
 _KINDS = {
     "fenster": {"window", "Window", "WindowMonitor", "InfoOnlyDigital"}, "tür": {"window", "gate", "InfoOnlyDigital"}, "tor": {"gate"},
@@ -356,15 +358,38 @@ class Orders:
         return " ".join(filter(None, [before, lead, after]))
 
     # ----------------------------------------------------------- conditions
+    def _both(self, text: str, area) -> tuple[dict, str, str] | None:
+        """ "es dunkel ist und jemand im Bad ist": both at once. None when it is a single condition."""
+        for cut in re.finditer(r" und (?:wenn |gleichzeitig |zugleich )?", text):
+            left, right = text[:cut.start()], text[cut.end():]
+            if night := _DARK.fullmatch(left):
+                first, second = self.condition(right, area), {"sun": "light" if night["light"] else "dark"}
+                after = first[2] if first else ""
+            else:
+                first = self.condition(left, area)
+                if first is None or first[2]:
+                    continue
+                if night := _DARK.match(right):
+                    second, after = {"sun": "light" if night["light"] else "dark"}, right[night.end():].strip()
+                elif (other := self.condition(right, area)) is not None and other[0]["uuid"] and not other[0].get("for"):
+                    second, after = {k: v for k, v in other[0].items() if k != "kind"}, other[2]
+                else:
+                    continue
+            if first is None or first[0]["uuid"] is None:
+                continue
+            return {**first[0], "and": second}, first[1], after
+        return None
+
     def condition(self, text: str, area) -> tuple[dict, str, str] | None:
         """(trigger, the subject as spoken, what follows the condition). text starts right after "wenn"."""
         catalog = self.house.catalog
         if match := _RAIN.match(text):
             entry = catalog.get(self.house.settings.get("house.rain_contact"))
             return {"kind": "state", "uuid": entry.uuid if entry else None, "is": "on"}, "es", text[match.end():].strip()
-        if match := _SOMEONE.match(text):
-            entry = self._watchable(match["place"] or match["front"], "on", area, {"PresenceDetector"})
-            return None if entry is None else ({"kind": "state", "uuid": entry.uuid, "is": "on"}, "", text[match.end():].strip())
+        for pattern, what in ((_SOMEONE, "on"), (_NOBODY, "off")):
+            if match := pattern.match(text):
+                entry = self._watchable(match["place"] or match["front"], what, area, {"PresenceDetector"})
+                return None if entry is None else ({"kind": "state", "uuid": entry.uuid, "is": what}, "", text[match.end():].strip())
         found = []
         for what, pattern in _PREDICATE:
             for match in pattern.finditer(text):
@@ -446,6 +471,8 @@ class Orders:
         if (reply := self._manage(text, turn)) is not None:
             return reply
         now = datetime.now(self.house.settings.tz)
+        if (when_ := _IF.search(text)) and _DARK.search(text) and self._both(text[when_.end():].strip(), turn.area):
+            return await self._conditional(text, turn)  # "Wenn es dunkel ist und jemand im Flur ist" is no time of day.
         moment = self.moment(text, now)
         start = moment.rest if moment else text  # "Jeden Dienstag um acht erinnere mich an ..." starts with the moment.
         if match := (_REMIND.match(text) or _WAKE_UP.match(text) or _REMIND.match(start) or _WAKE_UP.match(start)):
@@ -461,7 +488,7 @@ class Orders:
     async def later(self, turn: Turn) -> str | None:
         """ "Um 22 Uhr alle Lichter aus und die Rollos runter": more than one plain order for a single moment."""
         now = datetime.now(self.house.settings.tz)
-        text, found = words_of(turn.text), quick.split_delay(turn.text)
+        text, found = words_of(turn.text), quick.split_delay(turn.text, exceptions=True)
         if turn.lang != "de":
             return None
         if found is not None:
@@ -480,9 +507,9 @@ class Orders:
                 at += timedelta(hours=12)
             elif at <= now:
                 at += timedelta(days=1)
-        if at is None or re.search(r"\b(?:wenn|falls|sobald|nicht|außer|oder|kein\w*)\b", rest):
+        if at is None or re.search(r"\b(?:wenn|falls|sobald|nicht|oder|kein\w*)\b", rest):
             return None
-        actions = await self._actions(_plain(words_of(rest)), turn)
+        actions = await self._actions(_plain(words_of(rest)), turn) or self._warmer(_plain(words_of(rest)), turn)
         if isinstance(actions, str):
             return actions
         return self._store(turn, {"kind": "date", "ts": at.timestamp()}, actions, "", True) if actions else None
@@ -503,9 +530,16 @@ class Orders:
         order = _cut(text, match)
         if end is None or end - now > timedelta(hours=24) or self.moment(order, now) is not None:
             return None
-        actions = await self._actions(order, turn)
+        actions = await self._actions(order, turn) or self._warmer(order, turn)
         if isinstance(actions, str):
             return actions
+        if actions and all(a["action"] == "off" for a in actions):
+            # What is dark already stays out of it: it must not come on by itself afterwards.
+            actions = [a for a in actions if (e := self.house.catalog.find(a["uuid"])) is None or quick.lit(self.house, e) is not False]
+            if not actions:
+                return "Dort ist schon alles aus. Ich habe nichts vorgemerkt."
+        if actions and all(a["action"] in ("temperature", "up", "down", "position") for a in actions):
+            return await self._and_back(turn, actions, end, when.in_duration(round((end - now).total_seconds())) if span else f"um {when.human_clock(end)}")
         back = {"on": "off", "dim": "off", "scene": "off", "off": "on"}
         if not actions or any(a["action"] not in back for a in actions):
             return None
@@ -528,6 +562,39 @@ class Orders:
         until = when.in_duration(round((end - now).total_seconds())) if span else f"um {when.human_clock(end)}"
         return f"{reply} {until[:1].upper()}{until[1:]} geht es wieder {'aus' if sent[0]['action'] != 'off' else 'an'}."
 
+    def _warmer(self, order: str, turn: Turn) -> list[dict] | None:
+        """ "Im Bad zwei Grad wärmer": the targets that means right now."""
+        coordinator = self.house.coordinator
+        understood = slots.understand(coordinator.normalized(order), self.house, turn.area, coordinator.room_names())
+        command = understood.command if understood else quick.parse(order)
+        if command is None or command.kind != "climate" or command.action != "warmer":
+            return None
+        rooms = quick.targets(self.house, turn.area, replace(command, action="temperature", value=20.0))[0]
+        return [{"uuid": e.uuid, "action": "temperature", "value": target, "value2": None}
+                for e in rooms if (target := coordinator._warmer([e], command.value)) is not None]
+
+    async def _and_back(self, turn: Turn, actions: list[dict], end: datetime, until: str) -> str:
+        """Heating or blinds for a while: afterwards exactly what the Miniserver reports now, or nothing at all."""
+        house = self.house
+        entries = [house.catalog.find(a["uuid"]) for a in actions]
+        before = [undo.former(house, e, a["action"]) if e is not None and not e.critical else None for e, a in zip(entries, actions)]
+        if any(state is None for state in before):
+            return "Den jetzigen Stand kenne ich nicht und könnte ihn danach nicht wiederherstellen. Ich habe nichts geändert."
+        results = await house.brain.runner.execute_all([(e, a["action"], a["value"], a["value2"]) for e, a in zip(entries, actions)], turn)
+        sent = [(e, state) for e, state, result in zip(entries, before, results) if result.get("ok")]
+        if not sent:
+            return "Das hat gerade nicht geklappt. Ich habe auch nichts vorgemerkt."
+        reply = house.coordinator.confirmation(turn, named_room=True)
+        try:
+            rule = house.agenda.add(area=turn.area.id, trigger={"kind": "date", "ts": end.timestamp()}, once=True, origin=turn.origin,
+                                    actions=[{"uuid": e.uuid, "action": op, "value": value, "value2": value2} for e, (op, value, value2) in sent])
+        except RuleError as exc:
+            return f"{reply} Zurückstellen kann ich es aber nicht von selbst: {exc}"
+        if (last := undo.record(turn)) is not None:
+            last.rules.append(rule.id)
+        back = f"auf {limit_text(house, sent[0][0], float(sent[0][1][1]))} zurück" if len(sent) == 1 and sent[0][1][0] == "temperature" else "wieder zurück"
+        return f"{reply} {until[:1].upper()}{until[1:]} stelle ich {back}."
+
     def not_now(self, turn: Turn) -> bool:
         """An order that names another moment, but was not understood. It must never be carried out at once."""
         text = words_of(turn.text)
@@ -539,13 +606,13 @@ class Orders:
         once = _ONCE.search(text)
         if once and once["rel"] != "heute" and not music:
             return True
-        return quick.split_delay(turn.text) is not None or (_CLOCK.search(text) is not None and not re.search(r"\b(?:timer|minuten?|stunden?)\b", text))
+        return quick.split_delay(turn.text, exceptions=True) is not None or (_CLOCK.search(text) is not None and not re.search(r"\b(?:timer|minuten?|stunden?)\b", text))
 
     async def _timed(self, moment: Moment, turn: Turn) -> str | None:
-        if not moment.rest or _LEFT_OVER.search(moment.rest) or re.search(r"\b(?:wenn|falls|sobald|nicht|außer|oder|kein\w*)\b", moment.rest):
+        if not moment.rest or _LEFT_OVER.search(moment.rest) or re.search(r"\b(?:wenn|falls|sobald|nicht|oder|kein\w*)\b", moment.rest):
             return None
         rest = _plain(re.sub(r"\s+", " ", re.sub(r"\b(?:dann|einmal|immer)\b", "", moment.rest)).strip())
-        actions = await self._actions(rest, turn)
+        actions = await self._actions(rest, turn) or self._warmer(rest, turn)
         if isinstance(actions, str):
             return actions
         if not actions:
@@ -559,7 +626,8 @@ class Orders:
         if match is None:
             return None
         before = text[:match.start()].strip()
-        found = self.condition(text[match.end():].strip(), turn.area)
+        said_if = text[match.end():].strip()
+        found = self._both(said_if, turn.area) or self.condition(said_if, turn.area)
         if found is None:
             return None
         trigger, subject, after = found
@@ -570,7 +638,7 @@ class Orders:
         always = bool(match["always"]) or bool(re.search(r"\b(?:immer|jedes mal)\b", order))
         order = re.sub(r"\b(?:immer|jedes mal|dann)\b", "", order)
         order = _plain(re.sub(r"\s+", " ", order).strip())
-        if not order:
+        if not order or "and" in trigger and self.moment(order, datetime.now(self.house.settings.tz)) is not None:
             return None
         if trigger["uuid"] is None:
             if _TELL.match(order) or quick.parse(order):
@@ -579,6 +647,8 @@ class Orders:
         if _TELL.match(order):
             said = "es " + subject[3:] if subject.startswith("es ") else quick.original_words(turn.text, subject)
             say = self._report(trigger, said)
+            if "and" in trigger:
+                say = f"{say.rstrip('.')}, während {self.house.agenda.second_text(trigger['and'])}."
             return self._store(turn, trigger, [], say, once=not always)
         actions = await self._actions(order, turn)
         if isinstance(actions, str):
@@ -606,7 +676,7 @@ class Orders:
         turn.done.append(f"Ablauf {rule.title}")
         if (last := undo.record(turn)) is not None:
             last.rules.append(rule.id)
-        reply = self.house.agenda.promise(rule)
+        reply = f"Sehr wohl. {self.house.agenda.when_text(rule)} wecke ich Sie." if say == _GET_UP else self.house.agenda.promise(rule)
         if trigger["kind"] == "state" and not trigger.get("for") and self.house.agenda._truth.get(rule.id):
             reply += " Im Moment ist das schon so, ich achte auf das nächste Mal."
         return reply

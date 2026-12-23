@@ -30,6 +30,9 @@ class Words:
     types: dict[str, list[str]] = field(default_factory=dict)      # light/shading/... -> words
 
 
+LEARNED = "stockwerke.yaml"  # Floors taught by voice. The household's own aliases.yaml is never rewritten.
+
+
 def _merge(base: Words, data: Any) -> Words:
     if not isinstance(data, dict):
         return base
@@ -49,6 +52,9 @@ def _merge(base: Words, data: Any) -> Words:
 class Aliases:
     def __init__(self, data_dir: Path | None = None):
         self.files = [DEFAULT_FILE] + ([Path(data_dir) / "aliases.yaml"] if data_dir else [])
+        self.learned = Path(data_dir) / LEARNED if data_dir else None
+        if self.learned:
+            self.files.insert(1, self.learned)
         self._stamp: tuple = ()
         self._words = Words()
 
@@ -101,6 +107,21 @@ class Aliases:
             if key(name) == key(word):
                 return [str(r) for r in rooms or []]
         return None
+
+    def learn_floor(self, word: str, rooms: list[str]) -> bool:
+        """Remember which rooms "oben" means. What aliases.yaml says about the same word is added to it."""
+        import yaml
+
+        if self.learned is None:
+            return False
+        try:
+            known = (yaml.safe_load(self.learned.read_text("utf-8")) or {}).get("floors") or {} if self.learned.exists() else {}
+        except Exception:  # noqa: BLE001  an unreadable file is written anew
+            known = {}
+        known[key(word)] = list(rooms)
+        self.learned.write_text(yaml.safe_dump({"floors": known}, allow_unicode=True), "utf-8")
+        self._stamp = ()
+        return True
 
     def device_aliases(self, name: str) -> list[str]:
         for device, spoken in self.words.devices.items():

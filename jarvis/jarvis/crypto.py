@@ -22,17 +22,24 @@ class SecretError(RuntimeError):
     pass
 
 
-def _load_salt(data_dir: Path) -> bytes:
+def _load_salt(data_dir: Path) -> bytes | None:
+    """None for a new installation. The salt is written once, whole or not at all."""
     path = data_dir / "secret.salt"
-    if path.exists():
-        return path.read_bytes()
+    if path.exists() and (salt := path.read_bytes()):
+        return salt
+    return None
+
+
+def _new_salt(data_dir: Path) -> bytes:
     data_dir.mkdir(parents=True, exist_ok=True)
     salt = os.urandom(16)
-    path.write_bytes(salt)
-    try:
-        path.chmod(0o600)
-    except OSError:
-        pass
+    fresh = data_dir / "secret.salt.neu"
+    fd = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(salt)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(fresh, data_dir / "secret.salt")
     return salt
 
 
@@ -46,7 +53,14 @@ class SecretStore:
 
     def __init__(self, db: Database, secret_key: str, data_dir: Path):
         self._db = db
-        self._aead = AESGCM(derive_key(secret_key, _load_salt(data_dir)))
+        salt = _load_salt(data_dir)
+        if salt is None:
+            if db.one("SELECT key FROM secrets LIMIT 1"):
+                # A new salt would only look like a wrong JARVIS_SECRET_KEY.
+                raise SystemExit(f"{data_dir / 'secret.salt'} fehlt oder ist leer. Ohne diese Datei sind die gespeicherten Zugänge nicht "
+                                 "lesbar. Die Datei aus der eigenen Sicherung des Datenvolumes zurückspielen.")
+            salt = _new_salt(data_dir)
+        self._aead = AESGCM(derive_key(secret_key, salt))
         self._check_key()
 
     def _check_key(self) -> None:

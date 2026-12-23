@@ -111,7 +111,7 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("status", re.compile(rf"^(?:ist|sind) {_SHADE}(?: {_PREP} {_ROOM})? (?:gerade )?(?P<state>oben|unten|auf|zu|offen|geschlossen)$")),
     ("status", re.compile(rf"^(?:ist jemand|ist wer)(?: {_PREP} {_ROOM}| da| zuhause| zu hause)?$")),
     ("status", re.compile(r"^(?:wie viel|wieviel) (?:strom|verbrauch|energie)(?: verbrauchen wir| ziehen wir| haben wir)?(?: gerade| aktuell| momentan| im moment)?$")),
-    ("status", re.compile(r"^(?:wie hoch ist (?:der |unser )?(?:strom)?verbrauch|was verbrauchen wir)(?: gerade| aktuell| momentan| im moment)?$")),
+    ("status", re.compile(r"^(?:(?:wie hoch|was|wie) ist (?:der |unser )?(?:aktuelle |momentane |derzeitige )?(?:strom)?verbrauch|welchen (?:strom)?verbrauch haben wir|was verbrauchen wir)(?: gerade| aktuell| momentan| im moment)?$")),
     ("music", re.compile(r"^(?:dreh |drehe |mach |mache )?(?:die |das )?(?:musik )?(?:(?P<much>viel |deutlich )|etwas |ein bisschen |noch )?(?P<music>lauter|leiser)(?: machen)?$")),
     ("music", re.compile(r"^(?:halt|halte|stoppe|stopp|stop)(?: mal)? (?:die |das )?musik(?: (?P<music>an|ab|aus))?$")),
     ("music", re.compile(r"^(?:dreh |drehe |mach |mache |schalte |schalt )?(?:die |das )?musik (?P<music>aus|an|pause|weiter|lauter|leiser|stopp|anhalten)$")),
@@ -252,24 +252,31 @@ _FRONT_ROOM = re.compile(
     rf"(?P<target>{_LIGHT_TARGET}) (?P<action>an|aus|ein)$"
 )
 _LIGHT_ACTION = re.compile(
-    r"\b(?:aus|an|ein|auf|zu|hoch|runter|öffne[n]?|schließ(?:e|en)|starte[n]?|stoppe[n]?|(?:ein|an|aus|ab)(?:knipsen|schalten|machen))\b"
+    r"\b(?:aus|an|ein|auf|zu|hoch|rauf|runter|herunter|höher|tiefer|wärmer|kälter|kühler|heller|dunkler|lauter|leiser|öffne[n]?|schließ(?:e|en)|starte[n]?|stoppe[n]?|"
+    r"(?:ein|an|aus|ab)(?:knipsen|schalten|machen|gehen)|(?:hoch|runter|herunter|zu|auf)(?:fahren|lassen|machen|ziehen|gehen))\b"
 )
+# "Lass das Licht im Flur an": it is to stay as it is, whatever it is. "Lass die Rollos runter" is an order.
+_LEAVE = re.compile(r"^(?:bitte )?(?:lass|lasse|lasst) (?:.+ )?(?:an|aus|so|offen|oben|unten|eingeschaltet|ausgeschaltet|in ruhe|wie (?:es|sie|er) (?:ist|sind))$")
+# A report that something does not work. It is neither an order nor a refusal.
+COMPLAINT = re.compile(r"\b(?:geht|gehen|reagiert|reagieren|lässt sich|lassen sich|will|wollen|schaltet|schalten) (?:\w+ )?nicht\b|\b(?:geht|gehen) (?:immer )?noch nicht\b")
 _RESTRICTION = re.compile(r"\b(?:nicht|nie|niemals|kein(?:e|en|em|er|es)?|außer|ausser|bis auf|ausgenommen|"
                           r"statt(?:dessen)?|oder|später|morgen|erst um|wenn|falls|sobald|sofern|nachdem|es sei denn)\b")
 
 
 def restricted_switch_reply(text: str) -> str | None:
     """An immediate switch must not discard a condition, exclusion or negation."""
-    if not _RESTRICTION.search(text.casefold()):
-        return None
     words = _WAKE.sub("", _norm(text)).strip()
+    if _LEAVE.match(re.sub(r"\b(?:bitte|ruhig|einfach|doch|mal|noch|erstmal|erst mal|weiter|jetzt) ?", "", words + " ").strip()):
+        return "Verstanden. Ich lasse alles, wie es ist."
+    if not _RESTRICTION.search(text.casefold()) or COMPLAINT.search(words):
+        return None
     if not _LIGHT_ACTION.search(words):
         return None
     # Leave information requests and explicit reminders to their normal handlers.
     if re.match(r"^(?:warum|wieso|weshalb|wie |was |ist |sind |erklär|erinner|stelle? (?:mir )?einen timer)", words):
         return None
-    if not (re.search(r"\b(?:mach[e]?|schalte?|knips[e]?|dreh[e]?|stell[e]?|fahr[e]?|öffne|schließe|"
-                      r"(?:an|aus|ein|ab)(?:knipsen|schalten|machen))\b", words)
+    if not (re.search(r"\b(?:mach[e]?|schalte?|knips[e]?|dreh[e]?|stell[e]?|fahr[e]?|lass|soll|sollen|öffne|schließe|"
+                      r"(?:an|aus|ein|ab)(?:knipsen|schalten|machen)|(?:hoch|runter|herunter)(?:fahren|lassen))\b", words)
             or re.search(rf"\b{_LIGHT_TARGET}\b", words)):
         return None
     if re.search(r"\boder\b", words):
@@ -566,7 +573,9 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             if groups.get("fav"):
                 return QuickCommand("favorite", room, groups.get("prep"), "music", scene=groups["fav"].strip())
             if groups.get("query"):
-                query = groups["query"].strip()
+                query = re.sub(r"^musik von ", "", groups["query"].strip())
+                if _ANY_MUSIC.fullmatch(query):
+                    return QuickCommand("play", room, groups.get("prep"), "music")  # "Spiel etwas Musik" is no title.
                 if re.search(r"\b(?:licht|lampe|rollo|fenster|tor|heizung|alarm)\b", query):
                     return None
                 return QuickCommand("search", room, groups.get("prep"), "music", scene=query)
@@ -615,6 +624,8 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             device = re.sub(r"^(?:das|die|den|der) ", "", device)
             if re.search(r"\b(?:heizung|temperatur)\b", device):
                 continue
+            if re.fullmatch(rf"{_SHADE}|{_WINDOW}", device):
+                continue  # "Rollos an" is not a device called "Rollos".
             if groups["state"] in {"hell", "dunkel"} or _REMARK.match(device):
                 # "Es ist zu dunkel" is a remark for Gemini, not a device called "es ist zu".
                 continue
@@ -680,7 +691,9 @@ _DELAY_AT = re.compile(
 SCHEDULABLE = {"light", "dim", "shade", "kind", "named", "mood", "climate", "slat", "color", "white"}
 
 
-_PLACE = r"(?:in der|in dem|im|in|auf der|auf dem|am|beim) (?!und\b)[a-zäöüß0-9\-]+(?: (?!und\b)[a-zäöüß0-9\-]+)?"
+# A place is one or two words; the second is never the switching word ("im Flur an, in der Küche aus").
+_PLACE = (r"(?:in der|in dem|im|in|auf der|auf dem|am|beim) (?!und\b)[a-zäöüß0-9\-]+"
+          r"(?: (?!(?:und|an|aus|ein|auf|zu|hoch|rauf|runter|herunter|heller|dunkler|wärmer|kälter|halb)\b)[a-zäöüß0-9\-]+)?")
 _ROOM_LIST = re.compile(rf"^(?P<head>.*?)\s*(?P<places>{_PLACE}(?:(?:,? und |, ){_PLACE})+) (?P<tail>[^,]+)$")
 
 
@@ -698,7 +711,36 @@ def expand_rooms(text: str) -> list[str] | None:
     return sentences
 
 
-def split_delay(text: str) -> tuple[str, int | None, str | None] | None:
+_PART = re.compile(r"\s*,\s*(?:und )?(?:dann )?|\s+und(?: dann)?\s+", re.I)
+_PART_STATE = (r"(?:an|aus|ein|auf|zu|hoch|rauf|runter|herunter|heller|dunkler|wärmer|kälter|auf [\wäöüß.,]+(?: ?(?:prozent|%|grad))?|"
+               r"(?:an|aus|ein)(?:schalten|machen)|(?:hoch|runter)(?:fahren|lassen|machen))")
+_PLACE_ONLY = re.compile(rf"(?:auch )?(?P<place>{_PLACE}) (?P<state>{_PART_STATE})", re.I)
+_PART_NOUN = re.compile(rf"\b(?:{_LIGHT}|{_SHADE}|(?:die )?heizung)\b", re.I)
+
+
+def carry_noun(text: str) -> str:
+    """ "Licht im Bad an, in der Küche aus": the second part is about the light too. Otherwise the text as it was."""
+    parts = [p for p in _PART.split(text.strip(" .!?")) if p]
+    if len(parts) < 2 or not re.search(rf"\b{_PART_STATE}$", parts[0], re.I) or not (noun := _PART_NOUN.search(parts[0])):
+        return text
+    said, changed = [parts[0]], False
+    for part in parts[1:]:
+        if match := _PLACE_ONLY.fullmatch(part):
+            said.append(f"{noun[0]} {match['place']} {match['state']}")
+            changed = True
+        elif re.search(rf"\b{_PART_STATE}$", part, re.I):
+            noun = _PART_NOUN.search(part) or noun
+            said.append(part)
+        else:
+            return text
+    return " und ".join(said) if changed else text
+
+
+_ANY_MUSIC = re.compile(r"(?:(?:ein bisschen|bisschen|ein wenig|etwas|irgendwelche|irgendeine|gute|schöne|die|mal|uns|mir) )*(?:musik|irgendwas|irgendetwas|was)")
+_SPARING = re.compile(r"\b(?:außer|ausser|bis auf|ausgenommen)\b")
+
+
+def split_delay(text: str, exceptions: bool = False) -> tuple[str, int | None, str | None] | None:
     """ "Mach das Licht in fünf Minuten aus" -> ("mach das licht aus", 300, None). Timers and reminders are not meant."""
     spoken = _WAKE.sub("", _norm(text)).strip()
     if re.search(r"\b(?:timer|wecker|erinner\w*|countdown|eieruhr)\b", spoken):
@@ -715,7 +757,7 @@ def split_delay(text: str) -> tuple[str, int | None, str | None] | None:
             return None
         clock = match.group(1)
     rest = re.sub(r"\s+", " ", spoken[:match.start()] + " " + spoken[match.end():]).strip()
-    if not rest or _RESTRICTION.search(rest):
+    if not rest or _RESTRICTION.search(_SPARING.sub(" ", rest) if exceptions else rest):
         return None
     return rest, seconds, clock
 
@@ -1010,6 +1052,15 @@ def brightness(house: "House", entry: "Entry") -> int | None:
     return max(0, min(100, int(round(number))))
 
 
+def lit(house: "House", entry: "Entry") -> bool | None:
+    """Whether a light is on, None when it does not say. A level set by hand counts: no mood is active then."""
+    level = brightness(house, entry)
+    if level is not None:
+        return level > 0
+    told = house.catalog.describe_state(entry, house.miniserver.state)
+    return None if not told or told == "unbekannt" else told.casefold() not in {"aus", "0 %"}
+
+
 def shade_position(house: "House", entry: "Entry") -> int | None:
     """How far a blind is closed, in percent."""
     raw = house.miniserver.state(entry.uuid, "position")
@@ -1022,13 +1073,20 @@ def original_words(original: str, reason: str | None) -> str:
     """The reason as the speaker said it, with capitals, e.g. 'da ist das Essen fertig'."""
     if not reason:
         return ""
-    words = re.findall(r"\d+[.,]\d+|[\wäöüßÄÖÜ'-]+", original)
-    lower = [w.lower() for w in words]
-    wanted = reason.split()
+    # "24. Dezember" and "18:30" keep their marks: without them the date is lost, and nothing would match below.
+    words = re.findall(r"\d+(?:[.,:]\d+)*\.(?=\s+\w)|\d+(?:[.,:]\d+)+|[\wäöüßÄÖÜ'-]+", original)
+    bare = lambda w: w.lower().rstrip(".")  # noqa: E731
+    lower, wanted = [bare(w) for w in words], [bare(w) for w in reason.split()]
     for i in range(len(lower) - len(wanted) + 1):
         if lower[i : i + len(wanted)] == wanted:
             return " ".join(words[i : i + len(wanted)])
-    return reason
+    # A word in between was dropped or written differently: the capitals of all the others still count.
+    said, start = [], 0
+    for word in reason.split():
+        at = next((i for i in range(start, len(lower)) if lower[i] == bare(word)), None)
+        said.append(word if at is None else words[at])
+        start = start if at is None else at + 1
+    return " ".join(said)
 
 
 _LABEL_SKIP = {"jarvis", "timer", "wecker", "stunde", "stunden", "minute", "minuten", "sekunden", "sir", "uhr", "erinnerung"}
@@ -1105,12 +1163,52 @@ def _reading(name: str, text: str) -> str:
     shown = (text or "unbekannt").strip()
     label = name.strip()
     spoken = re.sub(r" ?%", " Prozent", shown)
+    spoken = re.sub(r"(?<=\d)\.(?=\d)", ",", spoken)
+    for unit, word in _UNIT_WORDS.items():
+        spoken = re.sub(rf"(?<=\d) ?{unit}(?!\w)", f" {word}", spoken)
     if _LEVEL.fullmatch(shown):
         return f"{label} steht auf {spoken}"
     if _PREDICATE.match(shown):
         return f"{label} ist {spoken}"
     # Counts, meter values and texts do not follow "ist".
     return f"{label}: {spoken}"
+
+
+_UNIT_WORDS = {"kWh": "Kilowattstunden", "kW": "Kilowatt", "W": "Watt", "°C": "Grad", "°": "Grad", "lx": "Lux", "m³": "Kubikmeter"}
+
+
+def spoken_state(house: "House", entry: "Entry", where: bool = True) -> str | None:
+    """ "das Licht im Flur ist aus", "der Raffstore im Büro ist zu 40 Prozent geschlossen". None when it reports nothing."""
+    from . import saying  # Late: saying is built on the names of this package.
+
+    told = house.catalog.describe_state(entry, house.miniserver.state)
+    state = house.miniserver.state
+    name = saying.thing(entry, "nom")
+    if where and entry.room and entry.room.casefold() not in name.casefold() and entry.room.casefold() not in {"außen", "aussen"}:
+        name = f"{name} {saying.room_phrase(entry.room)}"
+    verb = "sind" if saying._plural(entry) else "ist"
+    if entry.group == "light":
+        on, level = lit(house, entry), brightness(house, entry)
+        if on is None:
+            return None
+        mood = re.match(r"Szene (.+)", told or "")
+        if not on:
+            return f"{name} {verb} aus"
+        return (f"{name} {verb} an" + (f", auf {level} Prozent" if level and level < 100 else "")
+                + (f", Stimmung {mood[1]}" if mood and "," not in mood[1] else ""))
+    if entry.type == "Jalousie":
+        level = shade_position(house, entry)
+        if level is None or house.catalog.is_awning(entry):
+            return _reading(name, told) if told else None
+        return f"{name} {verb} {'ganz oben' if level <= 1 else 'ganz unten' if level >= 99 else f'zu {level} Prozent geschlossen'}"
+    if entry.type == "IRoomControllerV2":
+        now, target = state(entry.uuid, "tempActual"), state(entry.uuid, "tempTarget")
+        if not isinstance(now, (int, float)):
+            return None
+        place = saying.room_phrase(entry.room) if entry.room else "dort"
+        return f"{place} sind es {_number(round(now, 1), 'de')} Grad" + (
+            f", eingestellt sind {_number(round(target, 1), 'de')}" if isinstance(target, (int, float)) else "")
+    return _reading(name if _PREDICATE.match(told) else entry.name, told) if told else None
 
 
 _PREDICATE = re.compile(r"(?:an|aus|zu|offen|geschlossen|scharf|unscharf|ganz offen|ganz zu|unbekannt|\d+ ?% (?:offen|geschlossen))\b", re.I)
@@ -1120,16 +1218,23 @@ _LEVEL = re.compile(r"\d+(?:[.,]\d+)? ?%")
 def _room_phrase(room: str | None, lang: str) -> str:
     if not room:
         return ""
-    return f"in the {room}" if lang == "en" else f"im {room}"
+    from .saying import room_phrase
+
+    return room_phrase(room, lang)
 
 
 def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str, anrede: str | None, book: "PhraseBook") -> str | None:
     """A reading from the Miniserver. None when the house has no such device."""
+    from . import saying
     from ..overview import windows_of  # Late: overview reads the wording helpers of this package.
 
     catalog = house.catalog
     state = house.miniserver.state
     topic = command.device
+
+    def told(e: "Entry") -> str:
+        said = spoken_state(house, e) if lang != "en" else None
+        return said or _reading(e.name, catalog.describe_state(e, state))
 
     def place(pool: list["Entry"]) -> list["Entry"]:
         if command.room is not None:
@@ -1148,7 +1253,7 @@ def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str,
         rooms = place([e for e in catalog.entries(only_allowed=True) if e.type == "IRoomControllerV2"])
         if not rooms:
             return None
-        wert = ", ".join(_reading(e.name, catalog.describe_state(e, state)) for e in rooms)
+        wert = ", ".join(told(e) for e in rooms)
     elif topic == "presence":
         people = place([e for e in catalog.entries(only_allowed=True) if e.type == "PresenceDetector"])
         if not people:
@@ -1160,7 +1265,7 @@ def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str,
         chosen = monitors or windows
         if not chosen:
             return None
-        wert = ", ".join(_reading(e.name, catalog.describe_state(e, state)) for e in chosen)
+        wert = ", ".join(told(e) for e in chosen)
     elif topic == "window" and command.scope == "house":
         entries = catalog.entries(only_allowed=True)
         windows = [(e, catalog.describe_state(e, state)) for e in entries if e.type == "Window"]
@@ -1192,7 +1297,7 @@ def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str,
             query = _tokens(command.scene)
             named = [e for e in found if _score(query, e) >= 1.0]
             found = named or found
-        parts = [_reading(e.name, catalog.describe_state(e, state)) for e in found if catalog.describe_state(e, state)]
+        parts = [told(e) for e in found if catalog.describe_state(e, state)]
         if not parts:
             return None
         wert = ", ".join(parts)
@@ -1211,25 +1316,26 @@ def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str,
         wert = ", ".join(parts)
     elif topic == "light" and command.scope == "house":
         lights = [e for e in catalog.entries(only_allowed=True) if e.group == "light" and "off" in ACTIONS.get(e.type, ())]
-        read = {e.uuid: catalog.describe_state(e, state) for e in lights}
+        read = {e.uuid: {True: "an", False: "aus", None: ""}[lit(house, e)] for e in lights}
         # A light controller speaks for its circuits. Where it reports nothing, the circuits speak for themselves.
         known = [(e, read[e.uuid]) for e in lights if read[e.uuid] and not (e.parent and read.get(e.parent))]
         if not known:
             return None
-        lit = [f"{e.name} {_room_phrase(e.room, lang)}".strip() for e, text in known if text.casefold() != "aus"]
-        if not lit:
+        burning = [(f"{e.name} {_room_phrase(e.room, lang)}".strip() if lang == "en" else saying.room_phrase(e.room) if e.room and e.type == "LightControllerV2"
+                    else f"{saying.thing(e, 'nom')} {_room_phrase(e.room, lang)}".strip()) for e, text in known if text != "aus"]
+        if not burning:
             wert = "all lights are off" if lang == "en" else "alle Lichter sind aus"
         else:
-            more = len(lit) - 4
-            names = ", ".join(lit[:4]) + ((f" and {more} more" if lang == "en" else f" und {more} weitere") if more > 0 else "")
-            wert = (f"still on: {names}" if lang == "en" else f"an {'ist' if len(lit) == 1 else 'sind'} noch: {names}")
+            more = len(burning) - 4
+            names = ", ".join(burning[:4]) + ((f" and {more} more" if lang == "en" else f" und {more} weitere") if more > 0 else "")
+            wert = (f"still on: {names}" if lang == "en" else f"Licht brennt noch {names}")
         return book.pick("state", lang, anrede=anrede, wert=wert, raum="")
     else:
         probe = QuickCommand("up" if topic == "shade" else "on", command.room, command.prep, "shade" if topic == "shade" else "light")
         found, _ = targets(house, area, probe)
         if not found:
             return None
-        wert = ", ".join(_reading(e.name, catalog.describe_state(e, state)) for e in found)
+        wert = ", ".join(told(e) for e in found)
     return book.pick("state", lang, anrede=anrede, wert=wert, raum="")
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -12,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from ..voice.timing import mark
 from ..areas import Area
-from ..loxone.catalog import ACTIONS, ALL_ACTIONS, ActionError, Entry
+from ..loxone.catalog import ACTIONS, ALL_ACTIONS, ActionError, Entry, _number
 from ..loxone.client import NotConnected
 from ..agenda import RuleError
 from .. import undo
@@ -59,6 +60,8 @@ class Turn:
     offer: Pending | None = None
     awaiting_state: bool = False
     failed_devices: list[str] = field(default_factory=list)
+    # Why a device did nothing, when that is known and can be said: {"Garagentor": "Das Öffnen ist gerade gesperrt."}
+    reasons: dict[str, str] = field(default_factory=dict)
     final_text: str | None = None
     done: list[str] = field(default_factory=list)
     # Spoken once when a web search is still running after a second, so the silence is not a failure.
@@ -88,14 +91,15 @@ class Turn:
     def completed_reply(self) -> str:
         """What was done, when no better sentence exists (Gemini fell silent or a device refused)."""
         en = self.lang == "en"
-        spoken = ("Done: " if en else "Erledigt: ") + ", ".join(self.said or self.done) + "."
-        if self.failed_devices:
-            names = ", ".join(self.failed_devices)
-            if en:
-                spoken += f" No response from {names}."
-            else:
-                spoken += f" {names} {'reagieren' if len(self.failed_devices) > 1 else 'reagiert'} nicht."
-        return spoken
+        done = ", ".join(self.said or self.done)
+        spoken = [("Done: " if en else "Erledigt: ") + done + "."] if done else []
+        failed = list(dict.fromkeys(self.failed_devices))
+        silent = [name for name in failed if name not in self.reasons]
+        if silent:
+            names = ", ".join(silent) if en or len(silent) == 1 else f"{', '.join(silent[:-1])} und {silent[-1]}"
+            spoken.append(f"No response from {names}." if en else f"{names} {'reagieren' if len(silent) > 1 else 'reagiert'} nicht.")
+        spoken += [f"{name}: {self.reasons[name].rstrip('. ')}." for name in failed if name in self.reasons]
+        return " ".join(spoken)
 
 
 _SPOKEN = {
@@ -456,13 +460,18 @@ class ToolRunner:
         results: list[dict] = []
         critical: list[tuple[Entry, str, Any, Any]] = []
         wanted: list[tuple[Entry, str, Any, Any]] = []
-        for item in args.get("actions") or []:
-            device = str(item.get("device", "")).strip().upper()
-            action = str(item.get("action", "")).strip()
-            entry = catalog.get(device)
-            if entry is None or not entry.allowed:
-                results.append({"device": device, "error": "nicht freigegeben oder unbekannt"})
+        orders = _orders(args)
+        if not orders:
+            # Without this an empty order counts as carried out, and its confirmation is spoken.
+            raise ActionError("Es wurde nichts geschaltet: actions ist leer. Jede Aktion braucht device und action.")
+        for item in orders:
+            device = str(item.get("device") or "").strip()
+            action = str(item.get("action") or "").strip()
+            entry = self.device(device)
+            if entry is None:
+                results.append({"device": device, "error": "nicht freigegeben oder unbekannt. Nur Kennungen aus der Geräteliste verwenden."})
                 continue
+            device = entry.short_id
             if action.casefold() == "bound":
                 results.append({"device": device, "error": "Nur über die zugeordnete Sprechweise ausführbar."})
                 continue
@@ -472,20 +481,55 @@ class ToolRunner:
             wanted.append((entry, action, item.get("value"), item.get("value2")))
         results.extend(await self.execute_all(wanted, turn))
         for result in results:
+            known = catalog.get(result.get("device") or "")
+            if known is None or not known.allowed:
+                continue  # The model made this one up. Nobody in the house would know "L99".
             if "error" in result:
-                failed = catalog.get(result["device"])
-                turn.failed_devices.append(failed.name if failed and failed.allowed else result["device"])
+                if known.name not in turn.failed_devices:
+                    turn.failed_devices.append(known.name)
+                if result.get("said"):
+                    turn.reasons[known.name] = result["error"]
+            elif known.name in turn.failed_devices:
+                turn.failed_devices.remove(known.name)  # The corrected second attempt worked.
+                turn.reasons.pop(known.name, None)
         if critical:
-            question = ", ".join(f"{e.name}: {a}" for e, a, _, _ in critical)
-            turn.pending = Pending("control", question, critical, lang=turn.lang, person_id=turn.person_id)
+            if turn.pending is not None and turn.pending.kind == "control":
+                critical = [*turn.pending.actions, *(order for order in critical if order not in turn.pending.actions)]
+            turn.pending = Pending("control", self.question(critical, turn), critical, lang=turn.lang, person_id=turn.person_id)
             results.append(
                 {
                     "status": "needs_confirmation",
                     "devices": [e.name for e, *_ in critical],
-                    "hint": "Frag in einem kurzen Satz, ob du das wirklich tun sollst. Erst ein Ja führt es aus.",
+                    "hint": "Jarvis stellt die Frage selbst. Erst ein Ja führt es aus.",
                 }
             )
         return {"results": results}
+
+    def device(self, wanted: str) -> Entry | None:
+        """A released device by its id, or by a name that only one device has."""
+        catalog = self.house.catalog
+        entry = catalog.get(wanted.strip().upper())
+        if entry is not None:
+            return entry if entry.allowed else None
+        name = wanted.strip().casefold()
+        found = [e for e in catalog.entries(only_allowed=True) if name and name in (e.name.casefold(), *(a.casefold() for a in e.aliases))]
+        return found[0] if len(found) == 1 else None
+
+    def question(self, orders: list[tuple[Entry, str, Any, Any]], turn: Turn) -> str:
+        """ "Soll ich das Garagentor öffnen, Sir?" for what needs a yes."""
+        house, de = self.house, turn.lang == "de"
+        parts: dict[str, list[str]] = {}
+        for entry, action, value, _ in orders:
+            action, value = house.catalog.normalize(entry, action, value, house.miniserver.state)
+            verb = (_VERBS if de else _VERBS_EN).get(action, "auslösen" if de else "trigger")
+            if "{v}" in verb:
+                verb = verb.format(v=str(value).replace(".", ",") if de else value) if value not in (None, "") else ("einstellen" if de else "set")
+            names = parts.setdefault(verb, [])
+            if entry.name not in names:
+                names.append(entry.name)
+        joined = " und " if de else " and "
+        what = joined.join(f"{joined.join(names)} {verb}" if de else f"{verb} {joined.join(names)}" for verb, names in parts.items())
+        return house.phrases.pick("confirm_ask", turn.lang, anrede=house.coordinator._anrede(turn), wert=what, raum="")
 
     def offer(self, raw: Any, turn: Turn) -> Pending | None:
         """A suggested follow-up the speaker can accept with a plain yes. Only allowed, non-critical devices."""
@@ -494,10 +538,8 @@ class ToolRunner:
             return None
         question = str(raw.get("question") or "").strip()
         actions: list[tuple[Entry, str, Any, Any]] = []
-        for item in raw.get("actions") or []:
-            if not isinstance(item, dict):
-                continue
-            entry = house.catalog.get(str(item.get("device", "")).strip().upper())
+        for item in _orders(raw):
+            entry = self.device(str(item.get("device") or ""))
             if entry is None:
                 continue
             action, _ = house.catalog.normalize(entry, str(item.get("action", "")), item.get("value"), house.miniserver.state)
@@ -521,7 +563,8 @@ class ToolRunner:
                 except Exception as exc:  # noqa: BLE001
                     if not isinstance(exc, (ValueError, RuntimeError)):
                         log.exception("order for %s failed", entry.short_id)
-                    return {"device": entry.short_id, "error": str(exc) or type(exc).__name__, "raised": True}
+                    return {"device": entry.short_id, "error": str(exc) or type(exc).__name__, "raised": True,
+                            "said": isinstance(exc, ActionError) and not isinstance(exc, NotConnected)}
 
         unique: list[tuple] = []
         place = []
@@ -538,7 +581,7 @@ class ToolRunner:
         house = self.house
         current = house.catalog.get(entry.short_id)
         if current is None or not current.allowed or current.uuid != entry.uuid or current.type != entry.type or current.critical != entry.critical:
-            return {"error": "Gerätefreigabe hat sich geändert. Bitte neu beauftragen."}
+            return {"device": entry.short_id, "error": "Gerätefreigabe hat sich geändert. Bitte neu beauftragen."}
         entry = current
         state = house.miniserver.state
         action, value = house.catalog.normalize(entry, action, value, state)
@@ -636,41 +679,39 @@ class ToolRunner:
         house = self.house
         action = args.get("action")
         value = args.get("value")
-        done = []
-        for area in self._target_areas(args.get("areas"), turn):
+        cmd = {"play": "play", "pause": "pause", "next": "next", "previous": "prev", "louder": "volUp", "quieter": "volDown"}.get(action)
+        if action == "volume":
+            level = _number(value)
+            if level is None:
+                raise ActionError("Lautstärke fehlt")
+            cmd = f"volume/{max(0, min(100, round(level)))}"
+        if cmd is None and action not in ("favorite", "search"):
+            raise ActionError("unbekannte Musikaktion")
+
+        async def one(area: Area) -> dict:
             zone = house.zone_of(area)
             if zone is None:
-                done.append({"area": area.name, "error": "keine Audio-Zone zugeordnet"})
-                continue
+                return {"area": area.name, "error": "keine Audio-Zone zugeordnet"}
+            title = None
             if action == "favorite":
                 await house.play_favorite(zone, value)
             elif action == "search":
                 title = await house.play_query(zone, str(value or ""))
-                turn.done.append(f"Musik {title} {area.name}")
-                done.append({"area": area.name, "ok": True, "title": title})
-                continue
             else:
-                cmd = {
-                    "play": "play",
-                    "pause": "pause",
-                    "next": "next",
-                    "previous": "prev",
-                    "louder": "volUp",
-                    "quieter": "volDown",
-                }.get(action)
-                if action == "volume":
-                    try:
-                        cmd = f"volume/{max(0, min(100, int(float(value))))}"
-                    except (TypeError, ValueError) as exc:
-                        raise ActionError("Lautstärke fehlt") from exc
-                if cmd is None:
-                    raise ActionError("unbekannte Musikaktion")
                 reply = await house.miniserver.command(zone.uuid, cmd)
                 if not reply.ok:
-                    done.append({"area": area.name, "error": f"Code {reply.code}"})
-                    continue
-            turn.done.append(f"Musik {action} {area.name}")
-            done.append({"area": area.name, "ok": True})
+                    return {"area": area.name, "error": f"Code {reply.code}"}
+            turn.done.append(f"Musik {title or action} {area.name}")
+            return {"area": area.name, "ok": True, **({"title": title} if title else {})}
+
+        done = []
+        for area in self._target_areas(args.get("areas"), turn):
+            try:
+                done.append(await one(area))
+            except Exception as exc:  # noqa: BLE001  one room that fails does not keep the others silent
+                if not isinstance(exc, (ValueError, RuntimeError)):
+                    log.exception("music in %s failed", area.name)
+                done.append({"area": area.name, "error": (str(exc) or type(exc).__name__)[:200]})
         return {"results": done}
 
     # ------------------------------------------------------------- announce
@@ -700,12 +741,22 @@ class ToolRunner:
             return {"timers": [{"label": t["label"], "kind": t["kind"], "due": timers.describe(t)} for t in items]}
         if action == "cancel":
             count = timers.cancel(bereich_id=turn.area.id, label=args.get("label") or None, planned=False)
+            if count:
+                turn.done.append(f"Timer gelöscht: {args.get('label') or count}")
             return {"cancelled": count}
         kind = args.get("kind") or "timer"
-        if args.get("seconds"):
-            due = time.time() + max(1, int(args["seconds"]))
+        seconds = _number(args.get("seconds"))
+        if seconds is not None and seconds != 0:
+            if seconds < 0:
+                raise ActionError("Die Dauer liegt in der Vergangenheit.")
+            due = time.time() + max(1, seconds)
         elif args.get("at"):
-            due = timers.parse_at(str(args["at"]))
+            try:
+                due = timers.parse_at(str(args["at"]))
+            except ValueError as exc:
+                raise ActionError("Der Zeitpunkt ist unklar, als Ortszeit in ISO 8601 angeben.") from exc
+            if due <= time.time():
+                raise ActionError("Dieser Zeitpunkt ist schon vorbei. Ist der nächste Tag gemeint?")
         else:
             raise ActionError("Dauer oder Zeitpunkt fehlt")
         timer = timers.add(
@@ -819,6 +870,30 @@ class ToolRunner:
         if self.config_task is None:
             raise ActionError("Loxone Config ist nicht verbunden")
         return await self.config_task(str(args.get("task", "")), turn)
+
+
+# What a critical device is asked about: "Soll ich Garagentor öffnen?"
+_VERBS = {"open": "öffnen", "close": "schließen", "stop": "anhalten", "arm": "scharf schalten", "arm_home": "scharf schalten",
+          "disarm": "unscharf schalten", "on": "einschalten", "off": "ausschalten", "press": "auslösen", "dim": "auf {v} Prozent stellen",
+          "position": "auf {v} Prozent stellen", "temperature": "auf {v} Grad stellen", "up": "hochfahren", "down": "herunterfahren",
+          "quit": "quittieren", "scene": "auf {v} stellen", "set": "auf {v} stellen", "select": "auf {v} stellen"}
+_VERBS_EN = {"open": "open", "close": "close", "stop": "stop", "arm": "arm", "arm_home": "arm", "disarm": "disarm", "on": "switch on",
+             "off": "switch off", "press": "trigger", "up": "raise", "down": "lower", "quit": "acknowledge"}
+
+
+def _orders(args: dict) -> list[dict]:
+    """The actions of a call, also when the model wrote a single one, or the list as text."""
+    raw = args.get("actions")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = None
+    if isinstance(raw, dict):
+        raw = [raw]
+    if raw is None and args.get("device") and args.get("action"):
+        raw = [args]
+    return [item for item in raw if isinstance(item, dict)] if isinstance(raw, (list, tuple)) else []
 
 
 def _key(text: str) -> str:

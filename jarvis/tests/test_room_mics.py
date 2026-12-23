@@ -224,22 +224,47 @@ def test_a_short_blip_does_not_make_him_answer(house):
     assert coordinator.session(area.id).phase == Phase.IDLE
 
 
-def test_a_wake_in_the_tail_of_the_announcement_is_ignored(house):
+def test_a_wake_in_the_tail_of_the_announcement_is_heard_out(house):
+    """The room may still ring, or somebody answers quickly: only the echo is dropped, not the order."""
     area = house.areas.create("Wohnen")
     mic = board(house, area.id)
+    record_events(house)
     coordinator = house.coordinator
-    coordinator.set_speaking(area.id, True, "Das Licht ist an.")
-    coordinator.set_speaking(area.id, False)
+    handled, said = [], []
+    words = []
+
+    async def transcribe(audio, area_id=None):
+        return audio, Transcript(words[-1], "de", 0.0, 0.0)
+
+    async def handle_text(session, area_, text, *args, **kwargs):
+        handled.append(text)
+        return "Erledigt.", []
+
+    async def say(text, *args, **kwargs):
+        said.append(text)
+        return True
+
+    coordinator._transcribe, coordinator.handle_text, house.speech.say = transcribe, handle_text, say
+
+    async def speak(text):
+        words.append(text)
+        coordinator._note_said(area.id, "Das Licht ist an, Sir.")
+        coordinator.set_speaking(area.id, True, "Das Licht ist an, Sir.")
+        coordinator.set_speaking(area.id, False)
+        assert await coordinator.on_start(mic, "conv", "jarvis") == 0
+        for part in (tone(0.3, 30), tone(0.6, 9000), tone(1.0, 20)):
+            coordinator.on_audio(mic, part)
+        await asyncio.sleep(0.05)
 
     async def go():
-        ignored = await coordinator.on_start(mic, "conv", "jarvis")
-        coordinator._quiet_until[area.id] = 0
-        accepted = await coordinator.on_start(mic, "conv", "jarvis")
-        return ignored, accepted
+        await speak("Sir")
+        await speak("ist an, Sir")
+        await speak("")
+        assert handled == [] and said == [], "his own words, or nothing"
+        await speak("Fahr die Rollos runter")
+        assert handled == ["Fahr die Rollos runter"] and said == ["Erledigt."]
 
-    ignored, accepted = asyncio.run(go())
-    assert ignored is None
-    assert accepted == 0
+    asyncio.run(go())
 
 
 def test_saying_jarvis_while_he_speaks_interrupts_him(house):
@@ -496,7 +521,7 @@ def test_tv_command_after_board_wake_is_ignored_with_speaker_filter(house):
 def test_lost_reply_to_pulse_is_never_replayed(house):
     server = house.miniserver
     sent = []
-    async def lost(cmd):
+    async def lost(cmd, timeout=0):
         sent.append(cmd)
         raise TimeoutError
     server.status = "verbunden"

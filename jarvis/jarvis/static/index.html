@@ -30,8 +30,8 @@
       <h2 id="gate-title">Dein Zuhause denkt mit.</h2>
       <div class="tag" id="gate-tag">DEINE KI. DEINE STIMME. DEINE KONTROLLE.</div>
       <form id="gate-form" autocomplete="on">
-        <input class="input" id="gate-password" type="password" autocomplete="current-password" placeholder="Passwort" required minlength="10">
-        <input class="input hidden-field" id="gate-password2" type="password" autocomplete="new-password" placeholder="Passwort wiederholen" minlength="10">
+        <input class="input" id="gate-password" type="password" autocomplete="current-password" placeholder="Passwort" aria-label="Passwort" required minlength="10">
+        <input class="input hidden-field" id="gate-password2" type="password" autocomplete="new-password" placeholder="Passwort wiederholen" aria-label="Passwort wiederholen" minlength="10">
         <button class="btn primary" type="submit" id="gate-submit">Anmelden</button>
         <div class="error-text" id="gate-error" role="alert"></div>
       </form>
@@ -58,6 +58,7 @@
         <button data-page="mics">Mikrofone</button>
         <button data-page="loxone">Loxone</button>
         <button data-page="agenda">Abläufe</button>
+        <button data-page="help">Sätze</button>
         <button data-page="live">Live</button>
         <button data-page="logs">Logs</button>
         <span class="underline" id="nav-underline"></span>
@@ -77,6 +78,7 @@
   </div>
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
+  <noscript>Für diese Oberfläche muss JavaScript eingeschaltet sein.</noscript>
   <script type="module" src="/static/js/app.js"></script>
 </body>
 </html>

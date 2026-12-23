@@ -386,7 +386,7 @@ def test_repeated_answers_are_spoken_from_memory(house):
 
     async def post(payload):
         calls.append(payload["text"])
-        return b"RIFF" + payload["text"].encode()
+        return wav.encode(wav.Pcm(np.ones(500, dtype="<i2"), 22050))
 
     house.piper._post = post
     first = run(house.piper.synthesize("Sehr wohl.", "de"))

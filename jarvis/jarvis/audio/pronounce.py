@@ -16,6 +16,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from .spoken import spoken
+
 # Whole words only. Plurals ("Apps", "Meetings", "Storys") and the possessive
 # "Sir's" add the plural sound inside the marker. "Tipps" is not "tip",
 # and "links" is not "link".
@@ -58,7 +60,18 @@ _ENGLISH: dict[str, str] = {
     'siri':       'sˈiəɹɪ',
     'apple':      'ˈæpəl',
     'oled':       'ˈəʊlɛd',
+    'spot':       'spˈɒt',
+    'beamer':     'bˈiːmɐ',
+    'intercom':   'ˈɪntəkˌɒm',
+    'gym':        'dʒˈɪm',
+    'boost':      'bˈuːst',
+    'comfort':    'kˈʌmfət',
+    'loxone':     'lɔksˈoːn',
+    'miniserver':  'mˈɪnɪsˌɜːvɐ',
+    'audioserver': 'ˈaʊdɪoːsˌɜːvɐ',
     # Dienste
+    'gemini':    'dʒˈɛmɪnaɪ',
+    'hue':       'hjˈuː',
     'youtube':   'jˈuːtjuːb',
     'youtuber':  'jˈuːtjuːbɐ',
     'spotify':   'spˈɒtɪfˌaɪ',
@@ -120,6 +133,9 @@ _ENGLISH: dict[str, str] = {
     'interview':  'ˈɪntəvjˌuː',
     # Musik und Medien
     'jazz':       'dʒˈæz',
+    'movie':      'mˈuːvɪ',
+    'cinema':     'sˈɪnəmɐ',
+    'relax':      'ɹɪlˈæks',
     'pop':        'pˈɒp',
     'chill':      'tʃˈɪl',
     'lounge':     'lˈaʊndʒ',
@@ -194,6 +210,17 @@ _HYPHENATED: dict[str, str] = {
     'wi-fi':   'wˈaɪfˌaɪ',
     'make-up': 'mˌeɪkˈʌp',
     'to-do':   'tədˈuː',
+    'hip-hop': 'hˈɪphˌɒp',
+}
+
+# German words around the house that espeak stresses or lengthens wrongly.
+_GERMAN: dict[str, str] = {
+    'markise': 'maɾkˈiːzə', 'markisen': 'maɾkˈiːzən',
+    'kommode': 'kɔmˈoːdə', 'kommoden': 'kɔmˈoːdən',
+    'gartentor': 'ɡˈaɾtəntˌoːɾ', 'hoftor': 'hˈoːftˌoːɾ', 'hoflicht': 'hˈoːflˌɪçt', 'hofbeleuchtung': 'hˈoːfbəlˌɔøçtʊŋ',
+    'boiler': 'bˈɔølɜ', 'photovoltaik': 'fˌoːtoːvɔltˈɑːɪk',
+    'ruhetemperatur': 'rˈuːətɛmpəratˌuːɾ',
+    'ac': 'ˈɑː tsˈeː', '1live': 'ˈaɪns lˈaɪv',
 }
 
 # Plural and possessive: "s" after a marker is read as the letter "es".
@@ -205,7 +232,9 @@ _SIBILANT = set("szʃʒ")
 _INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"))
 
 _BLOCK = re.compile(r"\[\[[^\]]*\]\]")
-_WORD = re.compile(r"[A-Za-zÄÖÜäöüß']+")
+_WORD = re.compile(r"1LIVE\b|[A-Za-zÄÖÜäöüß']+", re.I)
+# "Deckenspots", "Einbauspot": the voice would say "Spoot". The hyphen keeps both halves apart and is not heard.
+_SPOTS = re.compile(r"(?<=[a-zäöüß]{3})-?(spots?)\b")
 # A mark glued to the following comma or period swallows the next word.
 _SEPARATE = re.compile(r"\]\](?=[^\w\s\[])")
 _HYPHEN_RE = re.compile(
@@ -232,9 +261,9 @@ def _separate(text: str) -> str:
 
 
 def _apply(text: str) -> str:
-    # Hyphenated words first ("E-Mail", "Wi-Fi"), then single words.
+    # Figures and abbreviations first, then hyphenated words ("E-Mail", "Wi-Fi"), then single words.
     # Phoneme markers are skipped, so a marker is never rewritten.
-    rewritten = _hyphen(text)
+    rewritten = _hyphen(_SPOTS.sub(r"-\1", spoken(text)))
     return _join(_BLOCK.split(rewritten), _BLOCK.findall(rewritten), _words)
 
 
@@ -292,7 +321,7 @@ def _hyphen(text: str) -> str:
 def _words(text: str) -> str:
     def replace(match: re.Match) -> str:
         key = match.group(0).lower()
-        phonemes = _ENGLISH.get(key)
+        phonemes = _ENGLISH.get(key) or _GERMAN.get(key)
         plural = False
         if phonemes is None and key.endswith("'s"):
             phonemes = _ENGLISH.get(key[:-2])

@@ -262,6 +262,9 @@ function view(pitch, height) {
 const TEMPO_REST = 0.3;
 const TEMPO_ACTIVE = 0.5;
 const IDLE_ENERGY = 0.15;
+// At rest the scene drifts so slowly that 30 pictures a second look the same and cost a wall tablet half as much.
+const REST_FRAME_MS = 25;
+const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 // Energy per phase: enough to see that Jarvis is listening, thinking or speaking without turning hectic.
 const RESTING = { attention: 0.3, listening: 0.45, collecting: 0.45, followup: 0.32, thinking: 0.36, speaking: 0.5 };
@@ -316,7 +319,7 @@ export class Scene {
       this.software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer);
       if (this.software) {
         this.dprCap = 1;
-        this.lite = true;
+        this.simplify();
       }
       this.setup();
     } catch (err) {
@@ -472,7 +475,24 @@ export class Scene {
     this.frame = 0;
   }
 
+  resting() {
+    if (this.phase !== "idle" || Math.abs(this.energy - IDLE_ENERGY) > 0.02) return false;
+    const { globe: g, target: t } = this;
+    return Math.abs(g.x - t.x) < 0.5 && Math.abs(g.y - t.y) < 0.5 && Math.abs(g.r - t.r) < 0.5 && Math.abs(g.alpha - t.alpha) < 0.005;
+  }
+
   loop(now) {
+    const resting = this.resting();
+    if (resting && calm.matches) {
+      // Whoever asked the system for less motion gets a still picture. Everything that changes it calls kick().
+      this.frame = 0;
+      this.draws();
+      return;
+    }
+    if (resting && now - this.last < REST_FRAME_MS) {
+      this.frame = requestAnimationFrame((t) => this.loop(t));
+      return;
+    }
     const raw = (now - this.last) / 1000;
     const dt = Math.min(0.05, Math.max(0, raw));
     this.last = now;
@@ -483,25 +503,35 @@ export class Scene {
     const k = 1 - Math.exp(-dt * 2.6);
     for (const key of ["x", "y", "r", "alpha"]) this.globe[key] += (this.target[key] - this.globe[key]) * k;
     this.energy += (this.energyTarget - this.energy) * (1 - Math.exp(-dt * 2.5));
-    const resting = RESTING[this.phase] ?? IDLE_ENERGY;
-    this.energyTarget += (resting - this.energyTarget) * (1 - Math.exp(-dt * 1.5));
+    const rest = RESTING[this.phase] ?? IDLE_ENERGY;
+    this.energyTarget += (rest - this.energyTarget) * (1 - Math.exp(-dt * 1.5));
     this.rot += dt * tempo * (0.24 + this.energy * 0.22);
     this.pulse += dt * tempo * (0.14 + this.energy * 0.12);
-    this.adapt(raw);
+    this.adapt(raw, resting ? 1 / 24 : 1 / 34);
+    this.draws();
+  }
+
+  // Fewer passes, and no blurred glass over a moving picture: that is what costs a weak device most.
+  simplify() {
+    this.lite = true;
+    document.documentElement.classList.add("lite");
+  }
+
+  draws() {
     if (this.mode === "gl") this.draw();
     else this.draw2d();
   }
 
   // Trades resolution for frame rate on weak or software GPUs so the motion stays fluid.
-  adapt(raw) {
+  adapt(raw, slowest) {
     if (raw <= 0 || raw > 0.5) return;
     this.avg += (raw - this.avg) * 0.05;
     if (++this.frames < 90) return;
     this.frames = 0;
-    if (this.avg < 1 / 34) return;
+    if (this.avg < slowest) return;
     const current = Math.min(window.devicePixelRatio || 1, this.dprCap);
     if (current > 1) this.dprCap = Math.max(1, current - 0.5);
-    else if (!this.lite) this.lite = true;
+    else if (!this.lite) this.simplify();
     else if (current > 0.6) this.dprCap = Math.max(0.6, current - 0.2);
     else return;
     this.resize();

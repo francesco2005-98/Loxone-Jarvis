@@ -115,11 +115,16 @@ def test_phrase_endpoints(house):
 
 
 def test_warmed_named_switch_answers_use_piper_cache(house, monkeypatch):
+    import numpy as np
+
+    from jarvis.audio import wav
+
     posted = []
+    voice = wav.encode(wav.Pcm(np.ones(2205, dtype="<i2"), 22050))
 
     async def render(payload):
         posted.append(payload["text"])
-        return b"cached voice"
+        return voice
 
     async def no_wait(_seconds):
         pass
@@ -138,7 +143,7 @@ def test_warmed_named_switch_answers_use_piper_cache(house, monkeypatch):
         lines = {f"Ich schalte das Licht {verb}, {address}." for verb in ("ein", "aus")}
         lines |= {f"{fill(lead, anrede=address)} Ich schalte das Licht ein." for lead in saying.LEADS["de"]}
         for line in lines:
-            assert await house.piper.synthesize(line, "de") == b"cached voice"
+            assert await house.piper.synthesize(line, "de") == voice
         assert len(posted) == count, "the light confirmations of the own room are already rendered"
 
     run(scenario())

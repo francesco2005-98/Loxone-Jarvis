@@ -32,14 +32,72 @@ export default function agendaPage(view, ctx) {
   const rulesBox = h("div", { class: "agenda-list" });
   const timersBox = h("div", { class: "agenda-list" });
   const listsBox = h("div", { class: "grid agenda-lists" });
+  const notesBox = h("div", { class: "grid agenda-lists" });
 
   root.append(
     h("div", { class: "grid agenda-main" },
       card("Neuer Ablauf", h("p", { class: "hint" }, "Ein Satz genügt, genau wie am Mikrofon. Tore, Schlösser und Alarm sind ausgenommen."), newForm, answer, examples),
       card("Abläufe", rulesBox),
       card("Einmalig vorgemerkt", timersBox),
-      card("Listen", h("p", { class: "hint" }, "Am Mikrofon: „Setz Milch und Brot auf die Einkaufsliste“, „Was steht auf der Einkaufsliste?“"), listsBox)),
+      card("Listen", h("p", { class: "hint" }, "Am Mikrofon: „Setz Milch und Brot auf die Einkaufsliste“, „Was steht auf der Einkaufsliste?“"), listsBox),
+      card("Notizen", h("p", { class: "hint" }, "Was Jarvis sich gemerkt hat und bei Antworten berücksichtigt. Am Mikrofon: „Merk dir, dass die Tonne donnerstags kommt“, „Was hast du dir gemerkt?“"), notesBox)),
   );
+
+  // Notes: the household first, then everybody with a profile. One line is one note.
+  const noteBlocks = new Map();
+
+  function noteBlock(person, name) {
+    const input = h("input", { class: "input", placeholder: "Neue Notiz", maxlength: "300", "aria-label": `Neue Notiz: ${name}` });
+    const items = h("div", {});
+    const add = async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      try {
+        await ctx.api("/notes", { method: "POST", body: { person, text } });
+        if (input.value.trim() === text) input.value = "";
+        await loadNotes();
+      } catch (err) {
+        toast(err.message, "bad");
+      }
+    };
+    const el = h("div", { dataset: { notes: person || "house" } }, h("b", {}, name), items,
+      h("form", { class: "agenda-new", on: { submit: add } }, input, h("button", { class: "btn small", type: "submit" }, "Dazu")));
+    return { el, items, input };
+  }
+
+  async function forget(person, text) {
+    if (!(await confirmDialog("Notiz löschen?", text, "Löschen"))) return;
+    try {
+      await ctx.api("/notes", { method: "DELETE", body: { person, text } });
+    } catch (err) {
+      toast(err.message, "bad");
+    }
+    loadNotes();
+  }
+
+  async function loadNotes() {
+    try {
+      const { notes } = await ctx.api("/notes");
+      if (!root.isConnected) return;
+      for (const [person, block] of noteBlocks) {
+        if (!notes.some((n) => n.person === person)) {
+          block.el.remove();
+          noteBlocks.delete(person);
+        }
+      }
+      for (const { person, name, items } of notes) {
+        if (!noteBlocks.has(person)) {
+          noteBlocks.set(person, noteBlock(person, name));
+          notesBox.append(noteBlocks.get(person).el);
+        }
+        clear(noteBlocks.get(person).items).append(...(items.length
+          ? items.map((text) => h("div", { class: "agenda-row note-row" }, h("div", { class: "agenda-text" }, text),
+            h("button", { class: "btn small danger", type: "button", "aria-label": `Notiz löschen: ${text}`, on: { click: () => forget(person, text) } }, "Löschen")))
+          : [h("p", { class: "hint agenda-items" }, "Noch nichts gemerkt.")]));
+      }
+    } catch { /* The next message tries again. */ }
+  }
 
   // One block per list. It stays in the page, only its entries are redrawn, so nothing typed is ever lost.
   const listBlocks = new Map();
@@ -187,12 +245,14 @@ export default function agendaPage(view, ctx) {
 
   load();
   loadLists();
+  loadNotes();
   loadAreas();
   const tick = setInterval(load, 30000);
   return {
     destroy: () => clearInterval(tick),
     onLive: (msg) => {
       if (msg.type === "agenda" || msg.type === "timer" || (msg.type === "connection" && msg.online)) load();
+      if (msg.type === "notes" || (msg.type === "connection" && msg.online)) loadNotes();
       if (msg.type === "lists" || (msg.type === "connection" && msg.online)) loadLists();
     },
   };

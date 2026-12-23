@@ -80,6 +80,8 @@ class AreaSession:
     last_sources: list = field(default_factory=list)
     activation_id: str | None = None
     awaiting_command: bool = False
+    # Sentences in a row that were not understood and said so. A running television must not keep him apologising.
+    missed: int = 0
     woke_at: float = 0.0
     context_until: float = 0.0
     last_room: str | None = None
@@ -91,6 +93,8 @@ class AreaSession:
     targets_speaker: str | None = None
     # What the last sentence changed, for "mach das rückgängig". Outlives the conversation (see undo.py).
     undo: object | None = None
+    # The last order with its parts, for "nein, in der Küche" and "und im Flur auch" (see brain/dialog.py). Expires by itself.
+    last_order: object | None = None
     # How the last sentence was routed (local or Gemini, why, which intent): for the Logs page.
     route: dict = field(default_factory=dict)
 
@@ -101,6 +105,7 @@ class AreaSession:
             self.reset()
         self.context_until = 0.0
         self.awaiting_command = False
+        self.missed = 0
         self.woke_at = now
 
     def expects_reply(self) -> bool:
@@ -212,6 +217,14 @@ class AreaSession:
         self.followup_mic = None
         self.followup_until = 0.0
 
+    def release(self) -> None:
+        """The board that was listening gives way to another one. Dialogue and an open question stay."""
+        self.phase = Phase.IDLE
+        self.candidates = {}
+        self.winner = None
+        self.followup_mic = None
+        self.followup_until = 0.0
+
     def wait_for_name(self, limit: float) -> None:
         """Keep recent dialogue for a named follow-up. Discard every pending action."""
         history, spoken, playback, sources = self.history, self.last_spoken, self.last_playback, self.last_sources
@@ -240,6 +253,7 @@ class AreaSession:
         self.targets_speaker = None
         self.context_until = 0.0
         self.awaiting_command = False
+        self.missed = 0
         self.phase = Phase.IDLE
         self.candidates = {}
         self.winner = None

@@ -70,7 +70,7 @@ def rate_limit(details: Any, message: str = "") -> tuple[str, float | None, str]
         except ValueError:
             details = {"message": details}
     quota_ids: list[str] = []
-    limit = ""
+    limit = unit = ""
     retry: float | None = None
     for node in _walk(details):
         quota = node.get("quotaId") or node.get("quota_id")
@@ -79,6 +79,7 @@ def rate_limit(details: Any, message: str = "") -> tuple[str, float | None, str]
             value = node.get("quotaValue") or node.get("quota_value")
             if value and not limit:
                 limit = str(value)
+                unit = "Token" if "token" in f"{quota} {node.get('quotaMetric', '')}".lower() else "Anfragen"
         delay = node.get("retryDelay") or node.get("retry_delay")
         if isinstance(delay, str):
             match = re.match(r"\s*([\d.]+)\s*s", delay)
@@ -92,7 +93,7 @@ def rate_limit(details: Any, message: str = "") -> tuple[str, float | None, str]
     else:
         # No details: a retry hint of more than a few minutes only fits the daily budget.
         kind = "day" if retry is not None and retry > 600 else "minute"
-    words = f"Limit {limit} Anfragen pro {'Tag' if kind == 'day' else 'Minute'}" if limit else ""
+    words = f"Limit {limit} {unit} pro {'Tag' if kind == 'day' else 'Minute'}" if limit else ""
     return kind, retry, words
 
 
@@ -129,6 +130,11 @@ class Quota:
         if current is None or current.until < block.until:
             self._blocks[model] = block
         return self._blocks[model]
+
+    def reset(self) -> None:
+        """Another key: nothing of the old one's budget applies."""
+        self._blocks.clear()
+        self._requests.clear()
 
     def clear(self, model: str) -> None:
         self._blocks.pop(model, None)

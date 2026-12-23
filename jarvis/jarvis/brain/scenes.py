@@ -29,7 +29,7 @@ class SceneNames:
             return None
         name, scene = teach[1].strip().casefold(), teach[2].strip()
         if not re.fullmatch(r"[\w -]{2,60}", name) or quick.parse(name) or name in {"ja", "nein", "stopp", "jarvis", "okay", "danke"}:
-            return "Wähle bitte einen eigenen Namen für die Szene.", None
+            return "Wählen Sie bitte einen eigenen Namen für die Szene.", None
         command = quick.parse("Szene " + scene)
         if not command or command.kind != "mood":
             return "Wie heißt die Szene in Loxone?", None

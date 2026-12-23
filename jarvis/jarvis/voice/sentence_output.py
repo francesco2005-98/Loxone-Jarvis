@@ -121,6 +121,9 @@ class SentenceOutput:
         """
         if not self.sentences or not reply:
             return reply
+        if _key(reply) == _key(" ".join(self.sentences)):
+            # Compared as a whole first: "Es sind 21. Die Antwort wurde unterbrochen." is not split after the number.
+            return ""
         known = {_key(s) for s in (*self.sentences, *self.dropped)}
         parts, rest = split_sentences(reply.strip() + " ")
         if rest.strip():

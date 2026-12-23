@@ -71,10 +71,10 @@ export default function overview(view, ctx) {
   const saveHouse = h("button", { class: "btn primary", type: "button" }, "Speichern");
 
   const houseForm = form(saveHouse, notes, tzSelect, anredeSelect);
-  let loaded = false;
 
   // Location: picked from the search, from the device, or found automatically when saving a typed address.
   const site = { label: "", lat: null, lon: null };
+  let placed = false; // Typed or picked here and not saved yet: a later load leaves it alone.
   const locInput = h("input", { class: "input", maxlength: 200, placeholder: "Adresse, z. B. Musterstraße 1, 80331 München" });
   const locSearch = h("button", { class: "btn", type: "button" }, "Suchen");
   const locHere = h("button", { class: "btn", type: "button" }, "Aktuellen Standort verwenden");
@@ -93,6 +93,7 @@ export default function overview(view, ctx) {
   }
 
   function pick(result) {
+    placed = true;
     site.label = result.label;
     site.lat = result.lat;
     site.lon = result.lon;
@@ -131,6 +132,7 @@ export default function overview(view, ctx) {
     }
   });
   locInput.addEventListener("input", () => {
+    placed = true;
     if (locInput.value.trim() !== site.label) {
       site.lat = null;
       site.lon = null;
@@ -172,7 +174,8 @@ export default function overview(view, ctx) {
         method: "PUT",
         body: {
           values: {
-            "house.notes": notes.value,
+            // Only what was edited here: Jarvis may have noted something by voice since this page was opened.
+            ...(houseForm.changed(notes) ? { "house.notes": notes.value } : {}),
             "house.timezone": tzSelect.value,
             "house.default_anrede": anredeSelect.value,
             "house.location": site.label,
@@ -182,6 +185,7 @@ export default function overview(view, ctx) {
         },
       });
       showPlace();
+      placed = false;
       houseForm.saved();
       toast("Haushalt gespeichert");
     } catch (e) {
@@ -438,6 +442,11 @@ export default function overview(view, ctx) {
     renderPeople(res.people);
   }
 
+  async function refreshNotes() {
+    const data = await ctx.api("/overview").catch(() => null);
+    if (data) houseForm.put(notes, data.notes);
+  }
+
   async function load() {
     try {
       const [data, areaRes, micRes] = await Promise.all([ctx.api("/overview"), ctx.api("/areas"), ctx.api("/mics")]);
@@ -452,12 +461,13 @@ export default function overview(view, ctx) {
       houseForm.put(tzSelect, data.timezone);
       houseForm.put(anredeSelect, data.default_anrede ?? "sir");
       const loc = data.location || {};
-      Object.assign(site, { label: loc.label || "", lat: loc.lat ?? null, lon: loc.lon ?? null });
-      locInput.value = site.label || loc.suggestion || "";
+      if (!placed) {
+        Object.assign(site, { label: loc.label || "", lat: loc.lat ?? null, lon: loc.lon ?? null });
+        locInput.value = site.label || loc.suggestion || "";
+      }
       if (!site.label && loc.suggestion) locInput.placeholder = `Aus Loxone: ${loc.suggestion}`;
       showPlace();
       await loadPeople();
-      loaded = true;
       houseForm.ready();
     } catch (e) {
       toast(e.message, "bad");
@@ -495,7 +505,8 @@ export default function overview(view, ctx) {
         coreLabel.textContent = "Keine Verbindung";
         coreLabel.classList.add("idle");
       }
-      if (msg.type === "hello" && !loaded) load();
+      if (msg.type === "hello") load(); // Also after a lost connection.
+      if (msg.type === "notes") refreshNotes();
       if (msg.type === "hello" || msg.type === "status") renderStatus(msg.status);
       if (msg.type === "phase") renderPhase();
       if (msg.type === "event") {

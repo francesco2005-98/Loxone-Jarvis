@@ -178,6 +178,7 @@ def test_two_microphones_still_compare_for_a_moment(house):
 
     area = house.areas.create("Wohnen")
     first, second = _mic("m1", area.id), _mic("m2", area.id)
+    first.connected = second.connected = True
     house.mics.mics[first.id] = first
     house.mics.mics[second.id] = second
 

@@ -339,7 +339,7 @@ def test_local_room_context_and_reading_permissions(home):
     assert "22,3" in ask("Wie warm ist es im Bad?")
     assert "22,3" in ask("Wie warm ist es dort?")
     assert "21,5" in ask("Und im Wohnzimmer auch?")
-    assert "1.24" in ask("Was meldet der Hausverbrauch?")
+    assert "1,24" in ask("Was meldet der Hausverbrauch?")
     house.catalog.update(entries["Hausverbrauch"].short_id, allowed=False)
     assert "1.24" not in ask("Was meldet der Hausverbrauch?")
     house.miniserver.disconnected_at = time.time() - 10

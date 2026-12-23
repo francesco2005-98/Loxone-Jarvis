@@ -288,3 +288,50 @@ def test_scene_name_is_learned_only_after_yes_and_rechecks_permission(house):
     assert ask("Feierabend")[1] and len(sent) == 1
     house.catalog.update(light.short_id, allowed=False)
     assert not ask("Feierabend")[1] and len(sent) == 1
+
+
+def test_a_gate_asked_about_during_an_open_scene_hears_the_yes(house):
+    """The question came from Gemini while "Gute Nacht" was waiting. The "Ja" belongs to the gate, not to the scene."""
+    from jarvis.brain.tools import Pending
+
+    area, person, sent, light = prepare(house)
+    scripted(house, [("Gute Nacht", "Darf ich anmerken, dass die Terrassentür noch offen ist, Sir?")])
+    session = AreaSession(area.id)
+    run(house.coordinator.handle_text(session, area, "Gute Nacht", "de", person))
+    house.coordinator.note_playback(session, session.affair.line, True)
+
+    async def answer(turn, history):
+        turn.pending = Pending("control", "Soll ich das öffnen, Sir?", [(light, "off", None, None)], person_id=turn.person_id)
+        return "Soll ich das öffnen, Sir?", history
+
+    house.brain.answer = answer
+    run(house.coordinator.handle_text(session, area, "Welche Tür ist das?", "de", person))
+    assert session.pending is not None and sent == []
+    run(house.coordinator.handle_text(session, area, "Ja", "de", person))
+    assert len(sent) == 1 and "changeTo/7" not in sent[0][1]
+    assert session.affair is not None and not session.affair.executed
+
+
+def test_a_yes_of_an_unknown_voice_keeps_the_question_open(dry_house):
+    """A single "Ja" is often too short for the speaker recognition. It switches nothing and costs nothing."""
+    house, area, sent = dry_house
+    session = AreaSession(area.id)
+    luca, eva = (house.people.create(name, "sir", "")["id"] for name in ("Luca", "Eva"))
+    say = lambda text, who: run(house.coordinator.handle_text(session, area, text, "de", who))[0]  # noqa: E731
+    assert "?" in say("Öffne das Garagentor", luca)
+    assert "nicht erkannt" in say("Ja", None) and sent == []
+    say("Ja", luca)
+    assert len(sent) == 1 and "gate" in sent[0][0]
+    sent.clear()
+    say("Öffne das Garagentor", luca)
+    say("Ja", eva)  # Somebody else who was recognised ends the question.
+    say("Ja", luca)
+    assert sent == []
+
+
+def test_a_light_dimmed_by_hand_is_on(dry_house):
+    house, _area, _sent = dry_house
+    entry = next(e for e in house.catalog.entries() if e.name == "Lichtsteuerung Wohnzimmer")
+    assert house.catalog.describe_state(entry, house.miniserver.state) == "aus"
+    house.miniserver.values["s-wz-mv"] = 35
+    assert house.catalog.describe_state(entry, house.miniserver.state) == "an, 35 %"

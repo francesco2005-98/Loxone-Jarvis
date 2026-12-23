@@ -545,7 +545,7 @@ def test_direct_question_retries_unwanted_silence_without_tools(setup):
     house, area, dimmer, gate, sent = setup
     client = FakeClient([text("[still]"), text("Zu Ihren Diensten.")])
     house.brain._genai = lambda: client
-    reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, "Bist du da?", "de", None))
+    reply, done = run(house.coordinator.handle_text(AreaSession(area.id), area, "Was ist ein Quasar?", "de", None))
     assert reply == "Zu Ihren Diensten." and not done and not sent
     assert len(client.models.calls) == 2
     assert not client.models.calls[-1]["config"].tools
@@ -674,7 +674,7 @@ def test_flexible_switch_orders_dispatch_the_expected_command(setup):
         await house.coordinator.handle_text(AreaSession(area.id), area,
             "Schalte das Hauptlicht aus und die indirekte Beleuchtung an", "de", None)
         assert sent == [(main.uuid, "off"), (indirect.uuid, "on")]
-        for sentence in ("Mach das Licht im Wohnzimmer nicht aus", "Mach alle Lichter außer dem Hauptlicht aus",
+        for sentence in ("Mach das Licht im Wohnzimmer nicht aus", "Mach alle Lichter außer dem Kronleuchter aus",
                          "Mach das Hauptlicht an und das Hauptlicht aus",
                          "Mach das Hauptlicht an und das Licht im nirgendwo aus", "Mach morgen das Hauptlicht aus",
                          "Mach das Hauptlicht oder die indirekte Beleuchtung an"):

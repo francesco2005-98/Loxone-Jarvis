@@ -1,5 +1,8 @@
 import asyncio
 
+import numpy as np
+
+from jarvis.audio import wav
 from jarvis.audio.audioserver import AudioserverClient, AudioserverError
 from jarvis.audio.tts import Piper
 from jarvis.db import Database
@@ -18,7 +21,7 @@ def _piper(tmp_path):
     async def post(payload):
         calls.append(payload["text"])
         await asyncio.sleep(0.05)
-        return b"RIFF" + payload["text"].encode()
+        return wav.encode(wav.Pcm(np.arange(len(payload["text"]), dtype="<i2"), 22050))
 
     piper._post = post
     return piper, calls
