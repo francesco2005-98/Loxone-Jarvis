@@ -9,6 +9,7 @@ work exactly as before.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import tempfile
@@ -19,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from ..audio.wav import pcm16_to_float
+from .vad import load_detector
 
 log = logging.getLogger(__name__)
 
@@ -131,6 +133,7 @@ class Recognizer:
             return sherpa_onnx.OnlineRecognizer.from_transducer(**basic)
 
     def preload(self, name: str) -> None:
+        load_detector()
         if name == KROKO and not self._kroko_installed():
             name = "small"
         self._model(name)
@@ -335,13 +338,18 @@ _MISHEARD = {
 
 
 def _bpe_vocab(tokens: Path) -> Path:
-    """A unigram list so house names can be biased. Longer pieces win the split."""
+    """The word pieces with scores, so a house name is split the way the model writes it.
+
+    A biased name only counts when its pieces are the ones the model emits. tokens.txt lists them by how
+    common they are but without the scores; a score that falls with the logarithm of the place splits
+    99 % of the words like the model does. ("Rollos" is "R-oll-o-s"; as "R-ol-lo-s" it was never found.)
+    """
     lines = ["<unk>\t0", "<s>\t0", "</s>\t0"]
     for raw in tokens.read_text(encoding="utf-8").splitlines():
-        piece, sep, _idx = raw.rpartition(" ")
+        piece, sep, place = raw.rpartition(" ")
         if not sep or not piece or piece.startswith("<"):
             continue
-        lines.append(f"{piece}\t{-0.05 / max(len(piece), 1):.4f}")
+        lines.append(f"{piece}\t{-2 - 0.9 * math.log(max(int(place), 1)):.4f}")
     text = "\n".join(lines) + "\n"
     dest = tokens.with_name("bpe.vocab")
     try:

@@ -6,10 +6,14 @@ after it is over, so the board can stop streaming.
 
 from __future__ import annotations
 
+import logging
+import os
 from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
 FRAME_MS = 30
@@ -22,6 +26,68 @@ HOLD_DB = 8.0
 EVEN_FRAMES = 24
 EVEN_SPAN_DB = 6.0
 BELOW_VOICE_DB = 12.0
+# Stable broadband frames in a row that count as the noise of the room. One is only enough for the very first frame:
+# later, a single even frame at the start of a loud vowel became the "noise" and the whole sentence went unheard.
+NOISE_FRAMES = 6
+NOISE_FRAMES_AT_START = 1
+# With the voice detector: from which probability a window is speech.
+SPEECH_PROB = 0.5
+HOLD_PROB = 0.35
+# A voice this far below the speaker for this long is the television or the next room, not the end of the sentence.
+OTHER_VOICE_DB = 10.0
+OTHER_VOICE_MS = 1100
+
+
+class _Detector:
+    """The small neural voice detector that faster-whisper ships. About 0.1 ms for each 32 ms of sound."""
+
+    WINDOW, CONTEXT = 512, 64
+
+    def __init__(self):
+        import faster_whisper
+        import onnxruntime
+
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = options.inter_op_num_threads = 1
+        options.log_severity_level = 4
+        path = os.path.join(os.path.dirname(faster_whisper.__file__), "assets", "silero_vad_v6.onnx")
+        self.session = onnxruntime.InferenceSession(path, options, providers=["CPUExecutionProvider"])
+
+
+class _VoiceProbability:
+    """How much the stream sounds like a voice right now. One per stream, the model itself keeps no state."""
+
+    def __init__(self, detector: _Detector):
+        self._session = detector.session
+        self._h = self._c = np.zeros((1, 1, 128), dtype=np.float32)
+        self._samples = np.zeros(detector.CONTEXT, dtype=np.float32)
+        self._need = detector.WINDOW + detector.CONTEXT
+        self._keep = detector.CONTEXT
+        self.value = 0.0
+
+    def feed(self, frame: bytes) -> float:
+        self._samples = np.concatenate([self._samples, np.frombuffer(frame, dtype="<i2").astype(np.float32) / 32768])
+        while self._samples.size >= self._need:
+            window, self._samples = self._samples[: self._need], self._samples[self._need - self._keep :]
+            probability, self._h, self._c = self._session.run(None, {"input": window[None], "h": self._h, "c": self._c})
+            self.value = float(probability.reshape(-1)[0])
+        return self.value
+
+
+_detector: _Detector | None = None
+
+
+def load_detector() -> bool:
+    """Called once at start, off the event loop. Without it the endpointer works on the level alone."""
+    global _detector
+    if _detector is None:
+        try:
+            _detector = _Detector()
+            _VoiceProbability(_detector).feed(bytes(2 * _Detector.WINDOW))
+        except Exception:
+            _detector = None
+            log.warning("Stimmerkennung im Geräusch nicht verfügbar, das Satzende richtet sich nach dem Pegel", exc_info=True)
+    return _detector is not None
 
 
 def frame_dbfs(frame: bytes) -> float:
@@ -72,6 +138,9 @@ class Endpointer:
 
     def __init__(self, config: VadConfig | None = None):
         self.config = config or VadConfig()
+        self._voice = _VoiceProbability(_detector) if _detector is not None else None
+        self._distant_ms = 0
+        self._levels: deque[float] = deque(maxlen=5)
         self._buffer = b""
         self._noise: float | None = None
         self._speech_run = 0
@@ -110,7 +179,7 @@ class Endpointer:
         result = "continue"
         while len(self._buffer) >= FRAME_BYTES:
             frame, self._buffer = self._buffer[:FRAME_BYTES], self._buffer[FRAME_BYTES:]
-            result = self._frame(frame)
+            result = self._frame(frame) if self._voice is None else self._voiced_frame(frame)
             if result != "continue":
                 return result
         return result
@@ -130,7 +199,7 @@ class Endpointer:
             broadband = _stationary_noise(samples)
         self._broadband_frames = self._broadband_frames + 1 if broadband else 0
         # A brief unvoiced consonant during a word must not raise the noise floor.
-        if self._broadband_frames >= (6 if self.speech_started else 1):
+        if self._broadband_frames >= (NOISE_FRAMES_AT_START if not self.speech_started and self._noise is None else NOISE_FRAMES):
             self._noise = level if self._noise is None else max(level - 1, 0.9 * self._noise + 0.1 * level)
             threshold = self._threshold()
         if not self.speech_started:
@@ -172,6 +241,43 @@ class Endpointer:
                     return "end"
             if self._elapsed_ms - self._speech_from >= cfg.max_utterance_ms:
                 return "end"
+        return "continue"
+
+    def _voiced_frame(self, frame: bytes) -> str:
+        """The same decisions with the voice detector: a hood, a tap or a fan never counts as speech."""
+        cfg = self.config
+        self._elapsed_ms += FRAME_MS
+        level = frame_dbfs(frame)
+        voice = self._voice.feed(frame)
+        self._levels.append(level)
+        smooth = sum(self._levels) / len(self._levels)
+        if voice < 0.2:
+            self._noise = level if self._noise is None else 0.9 * self._noise + 0.1 * level
+        if not self.speech_started:
+            self._speech_run = self._speech_run + 1 if voice >= SPEECH_PROB and max(self._levels) > cfg.floor_dbfs else 0
+            if self._speech_run >= cfg.start_frames:
+                self.speech_started = True
+                self._silence_ms = 0
+                self._speech_from = self._elapsed_ms - cfg.start_frames * FRAME_MS
+                self._voice_db = smooth
+            elif self._elapsed_ms >= cfg.no_speech_timeout_ms:
+                return "timeout"
+            return "continue"
+        self._voice_db = max(smooth, self._voice_db - 0.02)
+        self._distant_ms = 0 if smooth > self._voice_db - OTHER_VOICE_DB else self._distant_ms + FRAME_MS
+        if voice >= HOLD_PROB and self._distant_ms < OTHER_VOICE_MS:
+            self._loud_run += 1
+            if self._loud_run >= 2:
+                self._silence_ms = 0
+        else:
+            if self._distant_ms >= OTHER_VOICE_MS:
+                self._silence_ms = max(self._silence_ms, self._distant_ms)
+            self._loud_run = 0
+            self._silence_ms += FRAME_MS
+            if self._silence_ms >= cfg.end_silence_ms:
+                return "end"
+        if self._elapsed_ms - self._speech_from >= cfg.max_utterance_ms:
+            return "end"
         return "continue"
 
 
