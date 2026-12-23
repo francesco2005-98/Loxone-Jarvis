@@ -45,6 +45,8 @@ def test_shopping_list_by_voice(home):
     assert say("Steht Butter auf der Einkaufsliste?").startswith("Nein")
     say("Streich den Orangensaft von der Einkaufsliste")
     assert [i["text"] for i in house.lists.items("Einkaufsliste")] == ["Milch", "Brot", "Salz"]
+    say("Kannst du bitte Klopapier auf die Einkaufsliste schreiben?")
+    assert house.lists.items("Einkaufsliste")[-1]["text"] == "Klopapier"
     assert not sent
 
 
@@ -239,3 +241,51 @@ def test_lists_in_the_interface(home):
     item = client.get("/api/lists").json()["lists"][0]["items"][0]
     assert client.delete(f"/api/lists/{item['id']}", headers=H).status_code == 200
     assert client.delete(f"/api/lists/{item['id']}", headers=H).status_code == 404
+
+
+# ------------------------------------------------- moments that must not be carried out at once
+def test_on_for_a_while_switches_now_and_back_later(home):
+    house, _, sent, say = home
+    reply = say("Mach das Licht im Flur für zehn Minuten an")
+    assert sent == [("lc-flur", "plus")] and "In 10 Minuten geht es wieder aus" in reply
+    rule = house.agenda.list()[0]
+    assert rule.once and rule.actions[0]["uuid"] == "lc-flur" and rule.actions[0]["action"] == "off"
+    assert abs(rule.trigger["ts"] - time.time() - 600) < 5
+
+
+def test_several_orders_for_one_moment_all_wait(home):
+    house, _, sent, say = home
+    say("Mach in fünf Minuten das Licht im Bad aus und fahr die Rollos im Schlafzimmer runter")
+    assert not sent
+    assert {a["uuid"] for a in house.agenda.list()[0].actions} == {"lc-bad", "jal-schlaf"}
+
+
+@pytest.mark.parametrize("text", [
+    "Spiel jeden Morgen um 7 Radio", "Schalte die Heizung im Bad werktags von 6 bis 8 Uhr auf 23 Grad",
+    "Fahr am Montag um 8 die Rollos hoch und am Dienstag um 9", "Mach das Licht in der Küche um acht an und um neun wieder aus",
+    "Mach das Garagentor in zehn Minuten zu", "Mach das Garagentor für zehn Minuten auf",
+])
+def test_a_moment_that_is_not_understood_never_switches_at_once(home, text):
+    house, _, sent, say = home
+
+    async def planning(turn, history):
+        assert turn.later  # Gemini may only plan here, the tools refuse to switch at once.
+        return "Vorgemerkt.", history
+
+    house.brain.answer = planning
+    reply = say(text)
+    assert not sent and "finde ich nicht" not in reply
+
+
+@pytest.mark.parametrize("text", ["Guten Morgen, mach das Licht im Flur an", "Mach heute mal das Licht im Flur an", "Mach das Licht im Flur an, wenn du kannst"])
+def test_politeness_is_not_a_condition(home, text):
+    *_, sent, say = home
+    say(text)
+    assert sent == [("lc-flur", "plus")]
+
+
+def test_returning_alarm_clock(home):
+    house, _, _, say = home
+    say("Stell einen Wecker für werktags 6 Uhr 30")
+    assert say("Welche Wecker sind gestellt?") == "Gestellt ist ein Wecker: Werktags um 6 Uhr 30."
+    assert say("Lösch den Wecker") == "Der Wecker ist gelöscht." and not house.agenda.list()

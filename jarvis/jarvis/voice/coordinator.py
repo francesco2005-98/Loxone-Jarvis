@@ -70,6 +70,12 @@ _FAST_KINDS = {"light", "dim", "named", "kind", "shade", "mood", "climate", "col
 _CANCEL_PLANNED = re.compile(
     r"(?:vergiss|lösch\w*|streich\w*|brich|storniere?)\b.*\b(?:vorgemerkt\w*|geplant\w*|vormerkung\w*)\b.*|"
     r"(?:das )?(?:vorgemerkte|geplante)\b.*\b(?:doch nicht|abbrechen|streichen|vergessen|löschen)")
+# "Mach das Licht aus, wenn du kannst": politeness, not a condition.
+_POLITE_IF = re.compile(r"[, ]*\b(?:wenn|falls|sobald) (?:du (?:gerade )?(?:kannst|magst|möchtest|willst|zeit hast|so nett (?:bist|wärst|wärest)|(?:schon|eh) dabei bist)"
+                        r"|es (?:dir )?(?:nichts ausmacht|geht|möglich ist)|möglich)\b[, ]*", re.I)
+_VERBS = r"(?=(?:bitte )?(?:mach|schalt|stell|fahr|dreh|dimm|spiel|start|öffn|schließ|lass|setz)\w*\b)"
+# "Guten Morgen, mach das Licht an" greets and orders. "Mach heute mal die Rollos runter" means now.
+_GREETED = re.compile(rf"^(?:guten (?:morgen|tag|abend)|morgen|hallo|hi)[,.!]? (?:jarvis[,.!]? )?{_VERBS}|(?<=\w) heute (?:mal|einfach|ausnahmsweise)(?= )", re.I)
 _UNSPECIFIED_DEVICE = re.compile(
     r"(?:jarvis[, ]+)?(?:mach|mache|schalte|schalt|stell|stelle) (?:bitte )?(?:das|es|das da|die|den)"
     r" (?:bitte )?(?:an|aus|ein|auf|zu|höher|niedriger)[.!?]?", re.I,
@@ -1066,6 +1072,8 @@ class Coordinator:
             ) if value not in (None, "")}
 
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
+        text = _POLITE_IF.sub("", text).strip(" ,") or text
+        text = _GREETED.sub("", text)
         if lang == "de" and REPEAT.match(words_of(text)) and (said := session.last_spoken or self._recent_said(area.id)):
             # A question that is still open stays open.
             self._routed(session, "lokal", "letzten Satz wiederholt")
@@ -1105,6 +1113,17 @@ class Coordinator:
                 self._routed(session, "lokal", "Schaltung zum Vormerken")
                 _remember(session, text, planned[0])
                 return planned
+            reply = await self.house.orders.later(turn) or await self.house.orders.for_a_while(turn)
+            if reply is not None:
+                self._routed(session, "lokal", "Schaltung zum Vormerken")
+                _remember(session, text, reply)
+                return reply, turn.done
+            known = quick.parse(text)
+            if (known is None or known.kind == "music") and self.house.orders.not_now(turn):
+                restriction = "Die Zeitangabe habe ich so nicht verstanden. Ich habe nichts geschaltet."
+                if self.house.secrets.has("gemini.api_key"):
+                    return await self._plan_with_gemini(session, area, text, lang, person_id, origin, restriction)
+                return restriction, []
         if _CANCEL_PLANNED.fullmatch(split_wake(text)[1].strip(" .!?").casefold() if split_wake(text)[0] else text.strip(" .!?").casefold()):
             timers = self.house.timers
             count = sum(timers.cancel(bereich_id=area.id, timer_id=t["id"]) for t in timers.list(area.id) if t["kind"] == "action")

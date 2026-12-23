@@ -44,7 +44,7 @@ REPEAT = re.compile(
     r"|(?:noch ?mal|noch einmal) bitte|wiederhole?(?: das| dich)?|(?:ich habe? )?(?:das |dich )(?:akustisch )?nicht verstanden|kannst du das (?:bitte )?(?:wiederholen|noch ?mal sagen))$")
 UNDO = re.compile(
     r"^(?:(?:mach|mache|nimm|kannst du)(?: bitte)? (?:das|es|das letzte|alles|die letzte änderung|den letzten befehl)(?: bitte| mal| wieder)* (?:rückgängig|zurück|ungeschehen)(?: machen)?|rückgängig(?: machen)?"
-    r"|(?:das )?(?:war|ist) (?:doch )?(?:falsch|nicht (?:richtig|gemeint)) (?:mach|nimm) (?:das|es) (?:wieder )?(?:rückgängig|zurück)|stell(?:e)? (?:das |alles )?(?:wieder )?(?:so )?(?:her )?wie (?:vorher|es war|zuvor))$")
+    r"|(?:das )?(?:war|ist) (?:doch )?(?:falsch|nicht (?:richtig|gemeint)) (?:mach|nimm) (?:das|es) (?:wieder )?(?:rückgängig|zurück)|(?:stelle?|mache?) (?:das |alles |es |die |den )?(?:licht |rollos |rollo |heizung |lichter )?(?:wieder )?(?:so )?(?:her )?wie (?:vorher|es war|zuvor))$")
 
 _NOTE = re.compile(r"^(?:merke?|notiere?) dir (?:mal |doch )?(?:dass |folgendes )?(?P<note>.{4,})$")
 _NOTES_SHOW = re.compile(r"^(?:was (?:hast du dir|hast du|weißt du)(?: alles| so| noch)* (?:gemerkt|über (?:mich|uns)|notiert)|(?:welche notizen|was für notizen)(?: \w+){1,3}|(?:lies|zeig)(?: mir)? (?:deine|die) notizen(?: vor)?)$")
@@ -103,7 +103,7 @@ class Household:
         said = turn.text
         if re.search(r"liste\b|zettel\b", said, re.I):
             said = re.sub(r",(?:\s*und\b)?(?!\d)", " und ", said)  # The commas separate the entries.
-        text = words_of(said)
+        text = re.sub(r"^(?:(?:kannst|könntest|würdest|magst) du |ich möchte |wir brauchen )(?:(?:bitte|mal|mir|uns|noch) )*", "", words_of(said))
         if turn.lang != "de" or len(text) < 5:
             return None
         if UNDO.match(text):
@@ -152,8 +152,10 @@ class Household:
             return f"Von der {name} gestrichen: {overview.joined(gone, 9)}."
         for pattern in _LIST_ADD:
             if match := pattern.match(text):
-                if re.search(r"\b(?:nicht|kein\w*|wenn|warum|wieso|welche\w*)\b", match["items"]):
+                if re.search(r"\b(?:nicht|kein\w*|wenn|warum|wieso|welche\w*|ich|du|er|wir|mich|dich|uns|ihn|stehe|steht|stehen)\b", match["items"]):
                     return None
+                if pattern is not _LIST_ADD[0] and list_name(match["list"]) not in lists.names():
+                    return None  # "Der Film auf der Bestenliste" is not an entry.
                 return self.add_items(turn, list_name(match["list"]), said(_items(match["items"])))
         return None
 
