@@ -45,6 +45,12 @@ SEARCH_TIMEOUT = 25.0
 # fallback model, instead of using up the whole wait.
 ATTEMPT_TIMEOUT = 7.0
 SEARCH_ATTEMPT = 18.0
+# These limits are for the first word. An answer that is being written goes on while it keeps coming: its first
+# sentences are playing already, and a long explanation takes longer than a short wait for a word.
+STREAM_IDLE = 6.0
+STREAM_TOTAL = 45.0
+# Thinking that was switched on in the settings takes its time before the first word.
+THINKING_WAIT = {"medium": 5.0, "high": 12.0}
 # Less time than this left: no further attempt.
 MIN_ATTEMPT = 2.0
 MAX_ATTEMPTS = 3
@@ -60,6 +66,12 @@ MAX_SENTENCES = 3
 FOLLOWUP_TAG = "[Nachfrage]"
 DETAIL_TAG = "[Ausführlich]"
 SILENT = "[still]"
+# Written into the history for the model. It is never spoken, also when the model copies it.
+DONE_MARK = "[Ausgeführte Aktionen]"
+CLAIM_HINT = (
+    "[System] Du hast kein Werkzeug aufgerufen, im Haus ist nichts geschehen. Rufe jetzt das passende Werkzeug auf. "
+    "Gibt es keines dafür, sag in einem kurzen Satz ehrlich, dass und warum es nicht geht."
+)
 VOICE_PREFIX = "[Antwort]"
 VOICE_RULE = (
     "\nFür die Sprachausgabe: Beginne eine reine Antwort ohne Werkzeug mit [Antwort]. "
@@ -133,10 +145,21 @@ class Brain:
         self.last_model: str | None = None
 
     # ------------------------------------------------------------- client
+    def _load(self) -> None:
+        """Read the library ahead, aside from the event loop: that alone takes half a second and more."""
+        try:
+            from google import genai  # noqa: F401
+            from google.genai import errors, types  # noqa: F401
+        except ImportError:
+            log.exception("gemini library missing")
+
     def _genai(self):
         key = self.house.secrets.get("gemini.api_key")
         if not key:
             raise BrainUnavailable("Kein Gemini-Schlüssel hinterlegt")
+        if self._client_key is not None and key != self._client_key:
+            # Another key has a budget of its own.
+            self.quota.reset()
         if self._client is None or key != self._client_key:
             from google import genai
             from google.genai import types
@@ -171,6 +194,8 @@ class Brain:
             await self._session.close()
 
     async def keep_warm(self) -> None:
+        if self.house.secrets.has("gemini.api_key"):
+            await asyncio.to_thread(self._load)
         while True:
             if time.monotonic() - self._used_at < WARM_AFTER_USE:
                 await self.warm()
@@ -321,22 +346,25 @@ class Brain:
         return config.model_copy(update=update)
 
     # ------------------------------------------------------------ request
-    async def generate(self, contents: list, config, *, output=None, grounded=False, budget: float | None = None) -> Any:
+    async def generate(self, contents: list, config, *, output=None, grounded=False, budget: float | None = None,
+                       guard=None) -> Any:
         """One answer from Gemini, with at most a few quick attempts inside the time a spoken reply may take.
 
         A dropped connection, an empty or broken answer is tried once more. An exhausted budget, an overloaded or
         missing model goes to the fallback model. Nothing is tried again once part of the answer was spoken.
+        guard is asked before the first streamed sentence is spoken; what it objects to is only returned.
         """
         client = self._genai()
         started = time.monotonic()
         self._used_at = started
         stats = turn_stats.get()
         searching = any(getattr(tool, "google_search", None) is not None for tool in (getattr(config, "tools", None) or []))
-        total = SEARCH_TIMEOUT if searching else ANSWER_TIMEOUT
+        patience = THINKING_WAIT.get(self._thinking_level() or "", 0.0)
+        total = (SEARCH_TIMEOUT if searching else ANSWER_TIMEOUT) + patience
         if budget is not None:
             total = max(MIN_ATTEMPT, min(total, budget))
         deadline = started + total
-        per_attempt = SEARCH_ATTEMPT if searching else ATTEMPT_TIMEOUT
+        per_attempt = (SEARCH_ATTEMPT if searching else ATTEMPT_TIMEOUT) + patience
         failure: BrainUnavailable | None = None
         skip: set[str] = set()
         again: set[str] = set()
@@ -348,17 +376,17 @@ class Brain:
             spoken = len(output.sentences) if output is not None else 0
             attempt_started = time.monotonic()
             try:
-                response = await asyncio.wait_for(
-                    self._request(client, model, contents, config, output, grounded), max(0.5, min(per_attempt, left)))
+                response = await self._in_time(
+                    lambda beat: self._request(client, model, contents, config, output, grounded, beat, guard),
+                    max(0.5, min(per_attempt, left)))
                 _check(response)
             except Exception as exc:  # noqa: BLE001  classified below; programming errors are raised again
                 failure, step = self._failed(exc, model, min(per_attempt, left))
                 self._note_call(stats, attempt_started, str(failure), model=model)
                 log.info("gemini %s failed: %s", model, failure)
-                if output is not None and len(output.sentences) > spoken:
-                    # Part of the answer is out already. A second attempt would say it again.
-                    raise failure from exc
-                if step == "stop":
+                if step == "stop" or (output is not None and len(output.sentences) > spoken):
+                    # Refused for good, or part of the answer is out already and a second attempt would repeat it.
+                    self.last_error = str(failure)[:200]
                     raise failure from exc
                 if step == "retry-style":
                     continue
@@ -381,12 +409,37 @@ class Brain:
         self.last_error = str(failure)[:200]
         raise failure
 
-    async def _request(self, client, model: str, contents: list, config, output, grounded: bool) -> Any:
+    @staticmethod
+    async def _in_time(request, first: float) -> Any:
+        """The request, given up when its first word takes longer than this, or when a running answer falls silent."""
+        started = time.monotonic()
+        last = [0.0]  # when the latest piece of the answer came
+
+        def beat() -> None:
+            last[0] = time.monotonic()
+
+        task = asyncio.ensure_future(request(beat))
+        try:
+            while True:
+                until = min(max(started + first, last[0] + STREAM_IDLE), started + max(first, STREAM_TOTAL)) if last[0] else started + first
+                wait = until - time.monotonic()
+                if wait > 0:
+                    await asyncio.wait([task], timeout=wait)
+                if task.done():
+                    return task.result()
+                if time.monotonic() >= started + max(first, STREAM_TOTAL) or time.monotonic() >= max(started + first, last[0] + STREAM_IDLE):
+                    raise asyncio.TimeoutError
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.wait([task], timeout=1.0)
+
+    async def _request(self, client, model: str, contents: list, config, output, grounded: bool, beat=None, guard=None) -> Any:
         config = self._for_model(config, model)
         self.quota.count(model)
         if output is None:
             return await client.aio.models.generate_content(model=model, contents=contents, config=config)
-        return await output.receive(self._receive_stream(client, model, contents, config, output, grounded))
+        return await output.receive(self._receive_stream(client, model, contents, config, output, grounded, beat, guard))
 
     def _failed(self, exc: Exception, model: str, waited: float) -> tuple[BrainUnavailable, str]:
         """What went wrong, and what to do: "same" (try once more), "other" (fallback model) or "stop"."""
@@ -492,7 +545,7 @@ class Brain:
         else:
             stats["gemini_ok"] = True
 
-    async def _receive_stream(self, client, model, contents, config, output, grounded):
+    async def _receive_stream(self, client, model, contents, config, output, grounded, beat=None, guard=None):
         from google.genai import types
 
         stats = turn_stats.get()
@@ -500,12 +553,15 @@ class Brain:
         pending = ""
         speak = grounded
         has_call = muted = False
-        usage = grounding = finish = None
+        usage = grounding = finish = refused = None
         stream = await client.aio.models.generate_content_stream(model=model, contents=contents, config=config)
         async with aclosing(stream):
             async for chunk in stream:
                 output.check()
+                if beat is not None:
+                    beat()
                 usage = chunk.usage_metadata or usage
+                refused = getattr(chunk.prompt_feedback, "block_reason", None) or refused
                 for candidate in (chunk.candidates or [])[:1]:
                     grounding = candidate.grounding_metadata or grounding
                     finish = candidate.finish_reason or finish
@@ -520,6 +576,10 @@ class Brain:
                         speak = True
                     if not output.sentences and pending.lstrip().casefold().startswith(SILENT):
                         muted = True
+                    if not output.sentences and guard is not None and guard(pending):
+                        muted = True  # Says something was done, and nothing was. The caller sorts that out.
+                    if (trace := pending.find(DONE_MARK)) >= 0:
+                        pending = pending[:trace]
                     if speak and not muted:
                         ready, pending = split_sentences(pending)
                         for sentence in ready:
@@ -527,6 +587,8 @@ class Brain:
                                 stats.setdefault("first_sentence_at", time.monotonic())
                             output.put(sentence)
         output.check()
+        if refused and finish is None:
+            raise BrainUnavailable(f"Gemini: SAFETY {getattr(refused, 'name', refused)}")
         if finish not in (types.FinishReason.STOP, types.FinishReason.MAX_TOKENS):
             raise BrainUnavailable(f"Gemini: {getattr(finish, 'name', finish) or 'Antwort ohne Abschluss'}")
         calls = [p.function_call for p in parts if p.function_call]
@@ -560,6 +622,9 @@ class Brain:
         except Exception as exc:  # noqa: BLE001
             log.info("model list failed: %s", exc)
         current = self.model
+        if not names:
+            # Not kept: with only the chosen model in the list, no fallback would be found for an hour.
+            return self._models or [current]
         if current not in names:
             names.append(current)
         self._models = sorted(set(names), key=lambda n: (("flash" not in n), n), reverse=False)
@@ -676,12 +741,17 @@ class Brain:
         if output is not None:
             output.limit = None if turn.detailed else MAX_SENTENCES
         config = self._config(system + (VOICE_RULE if output else ""), declarations, long=turn.detailed)
-        contents = list(history[-HISTORY_ITEMS:])
+        contents = _recent(history)
         tags = [tag for tag, on in ((FOLLOWUP_TAG, turn.followup), (DETAIL_TAG, turn.detailed)) if on]
         said = " ".join([*tags, turn.text])
         contents.append(types.Content(role="user", parts=[types.Part.from_text(text=said)]))
         text = ""
-        deadline = time.monotonic() + TURN_BUDGET
+        corrected = looked_up = acted = False
+        deadline = time.monotonic() + TURN_BUDGET + THINKING_WAIT.get(self._thinking_level() or "", 0.0)
+
+        def unfounded(sentence: str) -> bool:
+            return not turn.done and not acted and turn.pending is None and claims_action(sentence, turn.text)
+
         for step in range(MAX_STEPS):
             if output:
                 output.check()
@@ -694,7 +764,7 @@ class Brain:
             if output and step == 0:
                 hold = asyncio.get_running_loop().call_later(HOLD_ANY, output.offer_hold, turn.hold)
                 try:
-                    response = await self.generate(contents, config, output=output, budget=left)
+                    response = await self.generate(contents, config, output=output, budget=left, guard=unfounded)
                 finally:
                     hold.cancel()
             else:
@@ -708,12 +778,20 @@ class Brain:
             calls = response.function_calls or []
             if not calls:
                 text = _whole(response, (response.text or "").strip().removeprefix(VOICE_PREFIX).strip())
+                if unfounded(text) and not turn.failed_devices and not (output and output.sentences):
+                    if corrected or deadline - time.monotonic() < MIN_ATTEMPT:
+                        text = _not_done(turn)
+                        break
+                    corrected = True
+                    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=CLAIM_HINT)]))
+                    continue
                 break
-            if output and output.sentences:
+            if output and output.sentences and not all(_reads_only(c) for c in calls):
                 # A round that committed to speech may not subsequently operate the house.
                 text = output.interrupted_reply(turn.lang)
                 break
-            if (output and step == 0 and len(calls) == 1 and calls[0].name == "web_search"):
+            looked_up = looked_up or bool(output and output.sentences)
+            if (output and not output.sentences and step == 0 and len(calls) == 1 and calls[0].name == "web_search"):
                 query = str((calls[0].args or {}).get("query", ""))
                 timer = asyncio.get_running_loop().call_later(HOLD_AFTER, output.offer_hold, turn.hold)
                 try:
@@ -728,8 +806,15 @@ class Brain:
                 args = dict(call.args or {})
                 result = await self.runner.run(call.name, args, turn)
                 done_already = done_already and settled(call.name, args, result)
+                acted = acted or (not _reads_only(call) and _went_through(result))
                 parts.append(types.Part.from_function_response(name=call.name, response=result))
             contents.append(types.Content(role="user", parts=parts))
+            if turn.pending is not None:
+                # The question is asked right here. Left to another round, that round could fail, and a yes to
+                # something else would then have opened the gate.
+                text = " ".join(filter(None, (self._so_far(turn), turn.pending.question)))
+                contents.append(types.Content(role="model", parts=[types.Part.from_text(text=text)]))
+                break
             spoken = _spoken(calls, candidate)
             if (done_already and turn.pending is None and turn.final_text
                     and any(c.name in ("announce", "automation") for c in calls)):
@@ -768,12 +853,14 @@ class Brain:
                 turn, history, "Du wurdest direkt angesprochen. Antworte in deiner Rolle. "
                 "Es wurde keine Aktion ausgeführt. Wenn dir etwas fehlt, frag konkret nach."
             )
-        text = re.sub(re.escape(SILENT), "", text, flags=re.IGNORECASE).strip()
+        text = re.sub(re.escape(SILENT), "", text.split(DONE_MARK, 1)[0], flags=re.IGNORECASE).strip()
         text = speakable(text)
         if output and output.sentences:
             # What was streamed is the answer. Sentences past the limit were never said and must not be said later.
-            text = " ".join(output.sentences)
-        elif not turn.detailed:
+            # What a look at the web or at a list brought afterwards is added once.
+            more = output.remainder(text) if looked_up and not turn.pending else turn.pending.question if turn.pending else ""
+            text = " ".join(filter(None, (*output.sentences, first_sentences(more, None if turn.detailed else MAX_SENTENCES))))
+        elif not turn.detailed and turn.pending is None:
             text = first_sentences(text, MAX_SENTENCES)
         if not text:
             if turn.pending:
@@ -783,7 +870,7 @@ class Brain:
             else:
                 text = ("Verzeihung, darauf habe ich gerade keine Antwort." if turn.lang == "de"
                         else "I'm sorry, I have no answer to that just now.")
-        if turn.failed_devices and turn.done:
+        if turn.failed_devices and (turn.done or unfounded(text)):
             text = turn.completed_reply()
             if turn.pending:
                 text += " " + turn.pending.question
@@ -797,12 +884,20 @@ class Brain:
         # start the next request with an orphaned function response.
         remembered = text
         if turn.done:
-            remembered += "\n[Ausgeführte Aktionen] " + ", ".join(turn.done)
+            remembered += f"\n{DONE_MARK} " + ", ".join(turn.done)
         exchange = [
             types.Content(role="user", parts=[types.Part.from_text(text=turn.text)]),
             types.Content(role="model", parts=[types.Part.from_text(text=remembered)]),
         ]
         return text, (history + exchange)[-HISTORY_ITEMS:]
+
+    def _so_far(self, turn: Turn) -> str:
+        """What happened before a question is asked: what was switched, what did not answer, what was found out."""
+        if turn.failed_devices:
+            return turn.completed_reply()
+        if turn.actions:
+            return self.house.coordinator.confirmation(turn)
+        return turn.final_text or (turn.completed_reply() if turn.done else "")
 
     async def scene_reaction(self, turn: Turn, hint: str) -> str:
         """Interpret an unfamiliar reply without offering tools to the model."""
@@ -827,11 +922,11 @@ class Brain:
         from google.genai import types
 
         config = self._config(self.system_for(turn, False), long=False)
-        contents = list(history[-HISTORY_ITEMS:])
+        contents = _recent(history)
         said = "\n\n".join(part for part in (instruction, turn.text) if part)
         contents.append(types.Content(role="user", parts=[types.Part.from_text(text=said)]))
         response = await self.generate(contents, config)
-        return first_sentences(speakable((response.text or "").strip().strip("„“\"")), MAX_SENTENCES)
+        return first_sentences(speakable(_whole(response, (response.text or "").strip().strip("„“\""))), MAX_SENTENCES)
 
     async def due_sentence(self, timer: dict, anrede: str | None) -> str:
         """One spoken sentence for a due timer or reminder, in the configured personality."""
@@ -852,7 +947,7 @@ class Brain:
             max_output_tokens=self.tokens(120),
         )
         response = await self.generate([types.Content(role="user", parts=[types.Part.from_text(text=prompt)])], config)
-        return (response.text or "").strip().strip("„“\"")[:300]
+        return first_sentences(speakable(_whole(response, (response.text or "").strip().strip("„“\""))), 2)
 
     async def suggest(self, turn: Turn):
         """After an instant command: one fitting follow-up as an offer, or None. Never blocks the answer."""
@@ -939,6 +1034,60 @@ _STATE_CLAIM = re.compile(
 def claims_state(text: str) -> bool:
     """ "Das Licht ist an", "Gedimmt auf 30 Prozent": says the house already is in the wanted state."""
     return bool(_STATE_CLAIM.search(text or ""))
+
+
+# "Ich schalte das Licht aus", "Sehr wohl, Sir.": words that fit only when a tool has run.
+_LEAD = (r"(?:sehr wohl|sehr gern[e]?|gern[e]?|natürlich|selbstverständlich|wird gemacht|in ordnung|okay|ok|jawohl|ja|erledigt|"
+         r"alles klar|wie sie wünschen)(?:[,]? (?:sir|ma'am|madam))?[.,!:]*\s*")
+_ACTION_CLAIM = re.compile(
+    rf"^\s*(?:\[antwort\]\s*)?(?:{_LEAD})*(?:und )?(?:ich|dann) (?:(?:ich )?(?:schalte|dimme|öffne|schließe|aktiviere|deaktiviere|starte|pausiere|"
+    r"stoppe|notiere|speichere|fahre|lösche|benenne)\b|(?:stelle|setze) (?!mir|mich|voraus|mal voraus)|merke mir\b|füge\b.*\bhinzu\b|"
+    r"richte\b.*\bein\b|spiele\b(?!.*\bgern))", re.I)
+_BARE_LEAD = re.compile(rf"^\s*(?:\[antwort\]\s*)?(?:sehr wohl|wird gemacht|erledigt|jawohl)(?:[,]? (?:sir|ma'am|madam))?[.!]*\s*$", re.I)
+_PAST_CLAIM = re.compile(
+    rf"^\s*(?:\[antwort\]\s*)?(?:{_LEAD})*ich habe\b.*\b(?:(?:ein|aus|um)?geschaltet|gedimmt|geöffnet|geschlossen|(?:ein)?gestellt|gestartet|"
+    r"hinzugefügt|notiert|gemerkt|gespeichert|eingerichtet|gelöscht)\b", re.I)
+_ASKED = re.compile(r"\?\s*$|^\W*(?:(?:und|aber|jarvis),? )*(?:hast|hat|haben|ist|sind|war|waren|was|wer|wie|wann|warum|wieso|weshalb|welche\w*|"
+                    r"wo|wurde\w*|kannst|könntest|bist|gibt|erzähl\w*|erklär\w*)\b", re.I)
+
+
+_ORDERED = re.compile(r"\b(?:mach|schalt|stell|dreh|fahr|öffn|schließ|spiel|start|stopp|dimm|setz|bring|sorg|aktivier|deaktivier|lösch|merk|"
+                      r"notier|trag|erinner|weck)\w*|\b(?:turn|switch|set|open|close|play|start|stop|remind)\b", re.I)
+
+
+def claims_action(text: str, asked: str = "") -> bool:
+    """The answer says that something is being switched, stored or started."""
+    text = text or ""
+    if _PAST_CLAIM.search(text):
+        # "Hast du das Licht ausgeschaltet?" is about earlier, and may be answered like this.
+        return not _ASKED.search(asked)
+    # "Sehr wohl, Sir." also answers "Danke, das war alles". After an order it says that the order was carried out.
+    return bool(_ACTION_CLAIM.search(text) or (_BARE_LEAD.search(text) and _ORDERED.search(asked)))
+
+
+def _not_done(turn: Turn) -> str:
+    return ("Verzeihung, das habe ich nicht ausgeführt. Nennen Sie mir bitte das Gerät und was damit geschehen soll." if turn.lang == "de"
+            else "My apologies, I have not done that. Please name the device and what it should do.")
+
+
+def _reads_only(call: Any) -> bool:
+    """This call only looks something up. It may still run when the answer has begun."""
+    args = call.args or {}
+    return call.name in ("web_search", "history") or (call.name, args.get("action")) in (
+        ("lists", "show"), ("timer", "list"), ("automation", "list"))
+
+
+def _went_through(result: dict) -> bool:
+    results = result.get("results")
+    return any(item.get("ok") for item in results) if isinstance(results, list) else "error" not in result
+
+
+def _recent(history: list) -> list:
+    """The latest exchanges, starting with what a person said: Gemini refuses a conversation that starts with itself."""
+    recent = list(history[-HISTORY_ITEMS:])
+    while recent and getattr(recent[0], "role", "user") == "model":
+        recent.pop(0)
+    return recent
 
 
 def _check(response: Any) -> None:

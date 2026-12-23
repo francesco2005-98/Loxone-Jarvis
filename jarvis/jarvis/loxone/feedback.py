@@ -22,12 +22,12 @@ class DeviceFeedback:
         self.forget(entry.uuid)
         if entry.type in {"Switch", "Dimmer", "EIBDimmer"} and action in {"on", "off", "dim"}:
             key = "active" if entry.type == "Switch" else "position"
-            target = None if action == "on" else float(value) if action == "dim" else 0
+            target = None if action == "on" else _level(wire_command, value) if action == "dim" else 0
             timeout = 5
         elif entry.type in {"Window", "Jalousie", "Gate"} and action in {"up", "down", "open", "close", "position"}:
             key = "position"
             if action == "position":
-                target = float(value) / 100
+                target = _level(wire_command, value) / 100
             elif entry.type == "Jalousie":
                 target = 1 if action == "down" else 0
             else:
@@ -112,3 +112,12 @@ class DeviceFeedback:
     def close(self):
         for uuid in tuple(self.pending):
             self.forget(uuid)
+
+
+def _level(wire_command, value):
+    """The level that was really sent: "150" goes out as 100, and 49.6 as 50."""
+    number = str(wire_command or "").rsplit("/", 1)[-1]
+    try:
+        return float(number)
+    except ValueError:
+        return float(str(value).replace(",", ".").rstrip("% "))

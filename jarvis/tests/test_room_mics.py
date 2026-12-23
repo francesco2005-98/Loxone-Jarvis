@@ -521,7 +521,7 @@ def test_tv_command_after_board_wake_is_ignored_with_speaker_filter(house):
 def test_lost_reply_to_pulse_is_never_replayed(house):
     server = house.miniserver
     sent = []
-    async def lost(cmd):
+    async def lost(cmd, timeout=0):
         sent.append(cmd)
         raise TimeoutError
     server.status = "verbunden"

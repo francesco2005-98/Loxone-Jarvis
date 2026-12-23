@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass
@@ -9,10 +10,11 @@ from typing import Any
 
 from .settings import Settings
 
+# "get_page" and "listBlocks" read, "checkout_project" and "readdress" do not. "helpful" words must end where they end.
 _READ_PREFIX = re.compile(
-    r"^(get|list|read|search|find|describe|query|show|inspect|explain|help|status|check|validate|lookup|fetch)[_\-.A-Z]",
-    re.I,
+    r"^(?i:get|list|read|search|find|describe|query|show|inspect|explain|help|status|check|validate|lookup|fetch)(?:[_\-.]|(?<=[a-z])[A-Z]|$)"
 )
+_STRUCTURED_LIMIT = 12000
 _SAVE = re.compile(
     r"(save|upload|transfer|deploy|send|write|übertrag|speicher).{0,40}(miniserver)|"
     r"(miniserver).{0,40}(save|upload|transfer|deploy|speicher)",
@@ -111,7 +113,11 @@ class ConfigMcp:
                 texts.append(f"[{block.get('type')}]")
         payload: dict[str, Any] = {"content": "\n".join(texts)[:8000]}
         if result.get("structuredContent") is not None:
-            payload["structured"] = result["structuredContent"]
+            # The whole project can come back in here. The text above says the same, and Gemini pays for every word.
+            if len(json.dumps(result["structuredContent"], default=str)) <= _STRUCTURED_LIMIT:
+                payload["structured"] = result["structuredContent"]
+            elif not payload["content"]:
+                payload["content"] = json.dumps(result["structuredContent"], ensure_ascii=False, default=str)[:8000] + " … gekürzt"
         if result.get("isError"):
             payload["error"] = True
         return payload
