@@ -25,6 +25,10 @@ log = logging.getLogger(__name__)
 API_PORT = 6053
 KEY_PREFIX = "mic.key."
 LISTEN_CHECK_S = 0.6
+# The firmware gives its microphone to one connection and refuses a second one without telling. After a dropout the
+# board holds on to the dead link for up to 150 s; a server that is back sooner was connected and never heard a word
+# until the next reconnect. Asking again a few times (seconds after the connect) settles it. Repeats do no harm.
+RESUBSCRIBE_S = (5.0, 20.0, 45.0, 90.0, 160.0)
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{1,62}$")
 
 
@@ -55,6 +59,10 @@ class Mic:
     starts: int = 0
     # What the server last saw from this board: wake-ups since start, the last one, its outcome, the audio.
     diag: dict = field(default_factory=dict)
+    # One link at a time: two connections to one board fight over its microphone, and the loser hears nothing.
+    dialling: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Setups in a row that failed, so a board that never becomes ready is not dialled without a pause.
+    failures: int = 0
 
     def public(self) -> dict:
         return {
@@ -118,14 +126,25 @@ class MicManager:
     # --------------------------------------------------------- connection
     async def start(self) -> None:
         self.load()
-        for mic in self.mics.values():
-            await self._connect(mic)
+        for mic in list(self.mics.values()):
+            try:
+                await self._connect(mic)
+            except Exception:  # noqa: BLE001
+                # One board with a broken entry must not keep the others silent.
+                log.exception("connecting %s failed", mic.name)
+                self.house.events.log("mic", f"{mic.label} lässt sich nicht verbinden", "Bitte neu koppeln")
 
     async def stop(self) -> None:
-        for mic in self.mics.values():
-            await self._disconnect(mic)
+        for mic in list(self.mics.values()):
+            async with mic.dialling:
+                await self._disconnect(mic)
 
-    async def _connect(self, mic: Mic) -> None:
+    async def _connect(self, mic: Mic, instead_of: Any = None) -> None:
+        async with mic.dialling:
+            if self.mics.get(mic.id) is mic and (instead_of is None or mic.client is instead_of):
+                await self._dial(mic)
+
+    async def _dial(self, mic: Mic) -> None:
         from aioesphomeapi import APIClient, ReconnectLogic
 
         key = self.house.secrets.get(KEY_PREFIX + mic.id)
@@ -144,15 +163,23 @@ class MicManager:
         mic.client = client
 
         # An error in one of these would end the reconnecting for good and leave the board deaf until a restart.
+        # A link that was replaced meanwhile has no say any more.
         async def on_connect() -> None:
+            if mic.client is not client:
+                return
             try:
                 await self._on_connect(mic)
+                mic.failures = 0
             except Exception as exc:  # noqa: BLE001
                 log.exception("setting up %s failed", mic.name)
+                if mic.client is not client:
+                    return
                 mic.connected = False
                 self.house.background(self._start_over(mic, client, exc), "mic start over")
 
         async def on_disconnect(expected: bool) -> None:
+            if mic.client is not client:
+                return
             mic.connected = False
             mic.unsubscribe = None
             try:
@@ -176,7 +203,10 @@ class MicManager:
             self.house.events.log("mic", f"{mic.label} war nicht bereit, neuer Versuch", str(exc)[:200])
         except Exception:  # noqa: BLE001
             log.exception("event log")
-        await self._connect(mic)
+        delay = min(60.0, 5.0 * 2 ** (mic.failures - 1)) if mic.failures else 0.0
+        mic.failures += 1
+        await asyncio.sleep(delay)
+        await self._connect(mic, instead_of=client)
 
     async def _disconnect(self, mic: Mic) -> None:
         if mic.reconnect is not None:
@@ -192,6 +222,11 @@ class MicManager:
         mic.client = None
         mic.reconnect = None
         mic.connected = False
+        # The old link reports nothing any more, so a sentence it was carrying ends here.
+        try:
+            await self.house.coordinator.drop_mic(mic)
+        except Exception:  # noqa: BLE001
+            log.exception("disconnect of %s", mic.name)
 
     async def _on_connect(self, mic: Mic) -> None:
         client = mic.client
@@ -224,12 +259,18 @@ class MicManager:
             await coordinator.on_stop(mic, abort)
 
         async def handle_audio(data: bytes, data2: bytes | None = None) -> None:
-            coordinator.on_audio(mic, data)
+            try:
+                coordinator.on_audio(mic, data)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("audio from %s", mic.name)
+                coordinator.broken_run(mic, exc)
 
         mic.unsubscribe = client.subscribe_voice_assistant(
             handle_start=handle_start, handle_stop=handle_stop, handle_audio=handle_audio
         )
         mic.connected = True
+        for delay in RESUBSCRIBE_S:
+            asyncio.get_running_loop().call_later(delay, self._ask_for_microphone, mic, client)
         mic.diag["connected_at"] = time.time()
         self._save(mic)
         # The board keeps the wake word switch across reboots. A mute sent while it was
@@ -244,6 +285,19 @@ class MicManager:
                 log.info("set_server_url failed for %s", mic.name, exc_info=True)
         self.house.events.publish({"type": "mic", "mic": mic.public()})
         self.house.events.log("mic", f"{mic.label} verbunden", mic.host or "")
+
+    def _ask_for_microphone(self, mic: Mic, client: Any) -> None:
+        """The same subscription once more, on the same connection (see RESUBSCRIBE_S)."""
+        if mic.client is not client or not mic.connected:
+            return
+        from aioesphomeapi.api_pb2 import SubscribeVoiceAssistantRequest
+        from aioesphomeapi.model import VoiceAssistantSubscriptionFlag
+
+        try:
+            client._get_connection().send_message(
+                SubscribeVoiceAssistantRequest(subscribe=True, flags=VoiceAssistantSubscriptionFlag.API_AUDIO))
+        except Exception:  # noqa: BLE001
+            log.debug("subscribing %s again failed", mic.name, exc_info=True)
 
     # --------------------------------------------------------------- pair
     async def pair(self, host: str, device_name: str) -> Mic:
@@ -278,7 +332,8 @@ class MicManager:
 
         existing = next((m for m in self.mics.values() if m.mac == mac), None)
         if existing:
-            await self._disconnect(existing)
+            async with existing.dialling:
+                await self._disconnect(existing)
             mic = existing
             mic.host = host
             mic.name = device_name
@@ -322,6 +377,8 @@ class MicManager:
         elif mic.host != host:
             mic.host = host  # stored once the board with the right key answered there
             await self._connect(mic)
+        elif mic.dialling.locked():
+            pass  # Already being dialled.
         elif mic.reconnect is None:
             await self._connect(mic)
         else:
@@ -338,10 +395,11 @@ class MicManager:
                 await asyncio.sleep(0.3)
             except Exception:  # noqa: BLE001
                 pass
-        await self._disconnect(mic)
+        self.mics.pop(mic.id, None)  # First, so nothing dials it again.
+        async with mic.dialling:
+            await self._disconnect(mic)
         self.house.secrets.delete(KEY_PREFIX + mic.id)
         self.house.db.execute("DELETE FROM mics WHERE id = ?", (mic.id,))
-        self.mics.pop(mic.id, None)
 
     # ------------------------------------------------------------ control
     def send(self, mic: Mic, event: str, data: dict[str, str] | None = None) -> None:
