@@ -213,6 +213,10 @@ class Comfort:
             return None
         if match and re.search(r"\balles\b", base) and re.search(r" (?:auf|zu|hoch|runter)$", base):
             return "„Alles“ ist mir dafür zu ungenau. Sagen Sie zum Beispiel „Alle Rollos außer im Büro runter“."
+        if match and "," not in turn.text and (group_word := _ALL.search(base)):
+            lead = [w for w in re.findall(r"[a-zäöüß]+", base[:group_word.start()]) if w not in slots.VERBS | slots.FILLER | {"jarvis", "nur", "dann", "so", "ok", "okay", "also", "nun", "los"}]
+            if lead:
+                return None  # Something was said before it that nobody understood. The whole house does not hang on a guess.
         words = [("heizung" if w == "heizungen" else w) for w in base.split()]
         kinds = slots._types(words, self.house) or ({"light"} if "alles" in words else set())
         value, unit = slots._value(base)

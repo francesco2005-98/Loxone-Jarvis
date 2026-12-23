@@ -124,7 +124,7 @@ def test_a_misheard_verb_in_front_of_a_whole_order_is_ignored(env):
     assert not missed, missed
 
 
-@pytest.mark.parametrize("name", ["Fara", "Dimma"])
+@pytest.mark.parametrize("name", ["Macha", "Dimma"])
 def test_the_name_of_somebody_in_the_house_is_no_verb(dry_house, name):
     from jarvis.brain import misheard
 
@@ -143,3 +143,19 @@ def test_a_verb_in_the_past_without_anybody_is_an_order(sentence, switches):
     """Recognition likes to run "mach das" together. Who tells what happened says who did it."""
     [out] = evaluate([Case("verhört", "ask", sentence, False)])
     assert bool(out.sent) == switches, out
+
+
+@pytest.mark.parametrize("sentence", [
+    "Ach, kommt, zweiundzwanzig nur, alle Lichter außer im Flur aus.", "Nachbarm zwei uns und sich nur alle Lichter außer im Flur aus.",
+    "Zweiundzwanzig, Licht aus", "Nachbarn uns alle Lichter außer im Flur aus", "Führer Licht an"])
+def test_a_garbled_start_never_switches_at_once(sentence):
+    """Heard for "Mach um 22 Uhr alle Lichter außer im Flur aus" and "Flurlicht an" in the spoken test run."""
+    [out] = evaluate([Case("verhört", "ask", sentence, False)])
+    assert out.sent == [], out
+
+
+@pytest.mark.parametrize("sentence, count", [
+    ("Alle Lichter außer im Flur aus", 9), ("Wir gehen jetzt, alle Lichter außer im Flur aus", 9), ("Mach zwei Grad wärmer die Heizung im Bad", 1)])
+def test_a_clear_start_still_switches(sentence, count):
+    [out] = evaluate([Case("gruppe", "local", sentence, False)])
+    assert len(out.sent) == count, out

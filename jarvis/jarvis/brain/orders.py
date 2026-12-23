@@ -234,6 +234,9 @@ def _reminding(text: str) -> str:
     return f"Zur Erinnerung: {text}."
 
 
+_BEFORE_DEVICE = re.compile(r"(?P<lead>.+?)\b(?:alle|alles|sämtliche|überall|\w*licht(?:er)?|\w*lampen?|\w*leuchten?|\w*roll(?:l?aden|l?äden|os?)|jalousien?|raffstores?|heizung(?:en)?|musik)\b")
+
+
 class Orders:
     def __init__(self, house: "House"):
         self.house = house
@@ -610,7 +613,26 @@ class Orders:
         once = _ONCE.search(text)
         if once and once["rel"] != "heute" and not music:
             return True
+        if not music and self._stray_number(text):
+            return True
         return quick.split_delay(turn.text, exceptions=True) is not None or (_CLOCK.search(text) is not None and not re.search(r"\b(?:timer|minuten?|stunden?)\b", text))
+
+    def _stray_number(self, text: str) -> bool:
+        """ "Ach kommt zweiundzwanzig nur alle Lichter aus": a number in front that belongs to nothing was a time of day."""
+        lead = _BEFORE_DEVICE.match(text)
+        if lead is None:
+            return False
+        words = re.findall(r"[a-zäöüß]+|\d+(?:[.,:]\d+)?", lead["lead"])
+        for at, word in enumerate(words):
+            if word in {"a", "an", "ein", "eine", "einen", "einem", "einer", "eins", "halb", "halbe"} or when.word_number(word) is None:
+                continue
+            if at + 1 < len(words) and re.fullmatch(r"prozent|grad|minuten?|stunden?|sekunden?|stufen?|räumen?|mal|tagen?|wochen?|euro|personen", words[at + 1]):
+                continue
+            if any(re.search(rf"(?<!\d){re.escape(word)}(?!\d)", name.casefold()) for e in self.house.catalog.entries(only_allowed=True)
+                   for name in (e.name, e.room or "", *e.aliases)):
+                continue  # "Zone 2 Licht an" names a device.
+            return True
+        return False
 
     async def _timed(self, moment: Moment, turn: Turn) -> str | None:
         if not moment.rest or _LEFT_OVER.search(moment.rest) or re.search(r"\b(?:wenn|falls|sobald|nicht|oder|kein\w*)\b", moment.rest):

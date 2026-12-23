@@ -35,17 +35,18 @@ _MEANING = frozenset(
     "schlecht schlechtes still zehn zwischen sonst gestern heute morgen "
     # Verbs that report something or ask for something else.
     "schlaf schlafe schläft schlägt schreib schreibe schickt schick schieb schneit scheint schein schafft schaffe steh stehe stehen sieh zeige "
-    "wache wach lache suche rede fahrt droht dumm ziemlich himmel dame marie michael matthias stella "
+    "wache lache suche rede fahrt droht dumm ziemlich himmel dame marie michael matthias stella "
     "fährt dreht zieht dimmt nacht acht drei mal ja nein doch danke bitte spiel spiele stopp stoppe öffne schließ schließe".split())
 _PAST = re.compile(r"(?:ge\w+t|ge\w+en|\w+ierte?n?|(?!sch(?!alt))\w+te[nt]?|schaltete[nt]?|fuhr\w*|zog\w*|ließ\w*)")
 
 
-def _sounds_like_an_order(word: str) -> bool:
+def _sounds_like_an_order(word: str, blinds: bool = True) -> bool:
+    """blinds: nobody says "fahr" to a light. "Führer Licht an" was "Flurlicht an"."""
     if len(word) < 3 or word in _MEANING or _PAST.fullmatch(word) and word not in _ORDERS or word.endswith("halte"):
         return False
     # "Scheiterte" for "schalte": the beginning that no other order has may stand for a little more of the word.
     alike = 0.55 if re.match(r"sch\w*t", word) else ALIKE
-    return any(SequenceMatcher(None, word, sound).ratio() >= alike for sound in _SOUNDS)
+    return any(SequenceMatcher(None, word, sound).ratio() >= alike for sound in _SOUNDS if blinds or not sound.startswith(("fahr", "zieh")))
 
 
 _REPORT = re.compile(rf"\s*(?:{normalize.WAKE}\b[\s,.!]*)?(?:hat|hatten?|haben|machten?|schalteten?|stellten?|drehten?|dimmten?|"
@@ -91,5 +92,7 @@ def without_lead(text: str, house: "House", area) -> str | None:
         return None
     found = coordinator._resolve_part(area, None, norm)
     if found is None or found[0].kind == "mood" or any(e.critical or e.group not in _GROUPS for e in found[1]):
+        return None
+    if not _sounds_like_an_order(lead, blinds=all(e.group == "shading" for e in found[1])):
         return None
     return rest
