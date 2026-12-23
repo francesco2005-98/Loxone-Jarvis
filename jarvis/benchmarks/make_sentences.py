@@ -4,7 +4,7 @@
     python -m benchmarks.make_sentences
 
 Sources are the sentences Jarvis is known to understand: tests/routing_cases.tsv, tests/routing_skills.tsv, the house
-corpus, the examples of the web page and EXTRA below. tests/routing_holdout.tsv is left out on purpose, it measures
+corpus, the patterns of phrasings.py, the examples of the web page and EXTRA below. tests/routing_holdout.tsv is left out on purpose, it measures
 the recognition (stt_eval.py). Names of the example house become slots, the real names are filled in at run time.
 """
 
@@ -18,6 +18,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from benchmarks.house_corpus import build_cases
+from benchmarks.phrasings import variants
 from benchmarks.routing_eval import load
 from jarvis.brain.saying import room_phrase
 from jarvis.examples import TOPICS
@@ -65,7 +66,7 @@ def shape(text: str) -> str:
     said = " ".join(re.sub(r"^jarvis\b", "", plain(text)).split())
     for room in ROOMS:
         said = re.sub(rf"\b{re.escape(room_phrase(room.capitalize()).lower())}\b", "{in}", said)
-        said = re.sub(rf"\b{room}n?(?=licht|lampe)", "{stem}", said)
+        said = re.sub(rf"\b{room}n?(?=licht|lampe|rollo|rollladen|jalousie|raffstore|heizung|fenster|tür|temperatur)", "{stem}", said)
         said = re.sub(rf"\b{room}\b", "{room}", said)
     for device in DEVICES:
         said = re.sub(rf"\b{device}\b", "{device}", said)
@@ -82,6 +83,7 @@ def main() -> int:
     garbled = re.compile(r"verh|hör|stt|erkenn", re.I)
     said += [c.text for c in build_cases() if c.expect != "gemini" and not garbled.search(c.category)]
     said += [re.sub(r"\{\w+\}", "im Wohnzimmer", s) for topic in TOPICS if not topic.gemini for s in topic.sentences]
+    said += [text for text in (case.text for _, _, case, _ in variants(each=14, seed=1))]
     shapes = {shape(s) for s in said} | {s.strip() for line in EXTRA.splitlines() for s in line.split("|")}
     lines = sorted(s for s in shapes if s)
     SHAPES.write_text("# Written by benchmarks/make_sentences.py. Shapes of sentences, see voice/wording.py.\n" + "\n".join(lines) + "\n", encoding="utf-8")

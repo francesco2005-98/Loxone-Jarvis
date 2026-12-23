@@ -35,6 +35,9 @@ def word_number(word: str) -> float | None:
         return float(_TENS[word])
     if word in _FRACTIONS:
         return _FRACTIONS[word]
+    if (big := re.fullmatch(r"(zwei|drei|vier|fünf|sechs|sieben|acht|neun)?hundert(\w+)?", word)) and (big[1] or big[2]):
+        rest = word_number(big[2]) if big[2] else 0.0
+        return None if rest is None or rest >= 100 or rest % 1 else (_ONES[big[1]] if big[1] else 1) * 100.0 + rest
     match = re.fullmatch(r"(\w+?)und(zwanzig|dreißig|dreissig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig)", word)
     if match and match.group(1) in _ONES:
         return float(_ONES[match.group(1)] + _TENS[match.group(2)])

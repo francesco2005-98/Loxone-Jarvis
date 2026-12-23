@@ -130,6 +130,8 @@ class Recognizer:
         with self._decode:
             sound = engine.encode([np.ascontiguousarray(v) for v in versions])
             readings = engine.listen(sound)
+        if len(readings) > 1 and not readings[0].text and readings[1].score > readings[0].score - 1.5:
+            readings = readings[1:]  # "Nothing was said" and "Ich friere" nearly as likely: then something was said.
         text = polish(readings[0].text) if readings else ""
         lang = language if language in LANGS else guess_language(text)
         if not text:
@@ -228,6 +230,8 @@ def polish(text: str) -> str:
     def one(match: re.Match[str]) -> str:
         return _MISHEARD.get(match.group(0).casefold(), match.group(0))
 
+    for heard, meant in _MISHEARD_ANYWHERE:
+        text = heard.sub(meant, text)
     return re.sub(r"[A-Za-zÄÖÜäöüß]+", one, text)
 
 
@@ -260,6 +264,15 @@ _MISHEARD_START = tuple((re.compile(_LEAD + heard, re.IGNORECASE), r"\g<lead>" +
     (r"(?:sagt|sah|sage|sagte|seid|sach|sagst) bescheid(?=,? wenn\b|,? sobald\b)", "Sag Bescheid"),
     (r"merkt? (?:ihr|dir),? (?=dass\b)", "Merk dir, "),
     (r"erinnert mich (?=(?:um|morgen|heute|in|an|gegen|jeden)\b)", "Erinnere mich "),
+))
+
+
+# "Alle Teime", "Kartoffelteamer", "sind geradezu?", "unterhalb sieben".
+_MISHEARD_ANYWHERE = tuple((re.compile(heard, re.IGNORECASE), meant) for heard, meant in (
+    (r"(?<=[a-zäöüß])t(?:eim|eam|aim|im)er\b", "timer"),
+    (r"\b(?:tei|tai|thei)m(?:er|e|a|ar)\b|\bteamer\b|\btime(?= (?:laufen|auf|von|für|über|stellen|löschen)\b)|(?<=alle )time\b", "Timer"),
+    (r"(?<= )geradezu(?=[.?!]?$)", "gerade zu"),
+    (r"\bunterhalb (?=(?:eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|\d{1,2})\b(?! (?:grad|prozent)))", "um halb "),
 ))
 
 

@@ -638,6 +638,9 @@ class Coordinator:
     def _main_clause(self, area: Area, text: str) -> str | None:
         """ "Wir essen jetzt, mach im Esszimmer das Licht an": the one complete order beside a remark without any condition."""
         clauses = [c.strip() for c in re.split(r"[,.;!]+\s+", text.strip(" .!")) if c.strip()]
+        if len(clauses) == 1 and (cut := re.match(r"(?P<remark>(?!(?:kannst|könntest|würdest|wer|wie|was|wo|bitte)\b)\S+(?: \S+){2,9}) (?P<order>(?:mache?|schalte?|fahre?|dimme?) .+)", clauses[0], re.I)):
+            # The recognition writes no comma: "Der Kleine schläft gleich mach im Kinderzimmer das Rollo runter".
+            clauses = [cut["remark"], cut["order"]]
         if not 2 <= len(clauses) <= 3 or len(text.split()) > 24:
             return None
         orders = [c for c in clauses if dialog.ORDER_START.match(c)]

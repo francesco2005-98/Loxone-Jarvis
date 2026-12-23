@@ -76,6 +76,8 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"wie lange (?:geht|dauert|braucht)(?: denn)? der timer(?: denn)?(?: noch)?", "wie lange läuft der timer noch"),
     (r"wie viel strom (?:brauchen wir|brauche ich|verbrauchen wir|verbraucht das haus|braucht das haus|zieht das haus|ziehen wir)(?: gerade| im moment| momentan| aktuell| jetzt)?", "wie viel strom verbrauchen wir gerade"),
     (r"wie viel(?: strom)? (?:produziert|liefert|bringt|erzeugt|macht)(?: gerade)? (?:die|unsere) (?:solaranlage|photovoltaik|photovoltaikanlage|pv|pv anlage|solar)(?: gerade| im moment| aktuell| momentan)?", "wie viel strom produzieren wir gerade"),
+    # ---- two orders in one breath
+    (r"(?P<x>(?:mach |mache |schalt |schalte )?(?:das |die )?(?:{l}|{b})(?: {in})? (?:an|aus|hoch|runter|auf|zu))[ ,]+(?P<y>(?:mach |fahr )?(?:das |die )?(?:{l}|{b})(?: {in})? (?:an|aus|hoch|runter|auf|zu))", "{x} und {y}"),
     # ---- the rest
     (r"(?:weck|wecke) mich früh um (?P<t>.+)", "weck mich morgen früh um {t}"),
     (r"(?:pausiere|pausier|halte|halt) die musik(?: an)?", "musik pause"),
@@ -120,13 +122,17 @@ def _whole(text: str, rules: list[tuple[re.Pattern, str]]) -> str | None:
 def meant(text: str, rooms) -> str | None:
     """The sentence as Jarvis knows it, or None when it is not one of these."""
     rules = _compiled(tuple(sorted(rooms)))
+    # "Lichtküche an", "Das Lichtesszimmer": two words the recognition wrote as one.
+    apart = re.sub(rf"\b(licht|beleuchtung|rollos?|heizung)({'|'.join(re.escape(r) for r in rooms if len(r) > 2) or '(?!)'})\b", r"\1 \2", text, flags=re.I)
     # As it was said first: the normal form drops "wir brauchen" and "kannst du", which decide some of the rules.
-    said = normalize.numbers(" ".join(re.findall(r"[a-zäöüß]+|\d+(?:[.,]\d+)?", text.lower().replace("%", " prozent ").replace("°", " grad "))))
-    for form in (said, normalize.basic(text)):
+    said = normalize.numbers(" ".join(re.findall(r"[a-zäöüß]+|\d+(?:[.,]\d+)?", apart.lower().replace("%", " prozent ").replace("°", " grad "))))
+    for form in (said, normalize.basic(apart)):
         form = re.sub(rf"^{normalize.WAKE}\b\s*|\s*\b{normalize.WAKE}$", "", form)
         said = " ".join(re.sub(r"\b(?:bitte|mal|doch|eben|kurz|danke|jetzt)\b", " ", form).split())
         if (whole := _whole(said, rules)) is not None:
             return whole
+    if apart != text:
+        return apart
     parts = re.split(r" und (?:dann )?", said)
     if not 1 < len(parts) < 4:
         return None

@@ -5,6 +5,7 @@ import pytest
 from benchmarks import phrasings
 from benchmarks.routing_eval import Case, evaluate
 from jarvis.brain import colloquial
+from jarvis.voice.stt import polish
 
 ROOMS = {"küche": "Küche", "bad": "Bad", "büro": "Büro", "wohnzimmer": "Wohnzimmer", "schlafzimmer": "Schlafzimmer"}
 
@@ -51,6 +52,20 @@ def test_an_order_beside_a_gate_runs_at_once_and_the_gate_is_asked_for():
         assert out.ok and out.reply.endswith("?") and "Garagentor" in out.reply, out
     out = evaluate([Case("sicher", f"do:{light}", "Schließ das Garagentor und mach das Licht aus"), Case("sicher", "do:Garagentor: close", "Ja", True)])[1]
     assert out.done == ["Garagentor: close"], out
+
+
+@pytest.mark.parametrize("heard, done", [
+    ("Licht an Rollos runter", ["Lichtsteuerung Wohnzimmer: on", "Jalousie Wohnzimmer Süd: down", "Jalousie Wohnzimmer West: down"]),
+    ("Lichtküche an", ["Lichtsteuerung Küche: on"]),
+    ("Der Kleine schläft gleich mach im Kinderzimmer das Rollo runter", ["Rollladen Kinderzimmer: down"]),
+    ("Mach mir einen Kartoffelteamer über zwanzig Minuten", ["timer Kartoffeln"]),
+    ("Fahr werktags unterhalb sieben die Rollos im Schlafzimmer hoch", ["Ablauf Werktags um 6 Uhr 30: Der Rollladen im Schlafzimmer fährt hoch"]),
+    ("Licht im Bad auf zweihundert Prozent", []),
+    ("Peter meint wir sollen jetzt mach das Licht an", []),
+])
+def test_what_the_recognition_runs_together_is_taken_apart(heard, done):
+    out = evaluate([Case("stt", "say", polish(heard))])[0]
+    assert (out.route, out.done) == ("local", done) if done else not out.sent, out
 
 
 def test_a_sentence_of_the_household_keeps_its_meaning():

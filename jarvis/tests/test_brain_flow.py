@@ -149,7 +149,7 @@ def test_free_sentence_switches_and_critical_waits_for_yes(setup):
     )
     house.brain._genai = lambda: client
     session = AreaSession(area.id)
-    reply, done = run(house.coordinator.handle_text(session, area, "Licht auf 40 und Garage auf", "de", "test-person"))
+    reply, done = run(house.coordinator.handle_text(session, area, "Bereite bitte alles für die Heimkehr mit dem Auto vor", "de", "test-person"))
     assert "Garagentor" in reply
     assert sent == [(dimmer.uuid, "40")]
     assert session.pending is not None and session.pending.kind == "control"
