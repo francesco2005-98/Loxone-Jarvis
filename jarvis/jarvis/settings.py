@@ -170,6 +170,8 @@ FIELDS: dict[str, Field] = {
     # A complete, unambiguous local order ends after a short pause instead of the full end-of-sentence silence.
     "voice.fast_end": Field(True, _bool),
     "voice.known_speakers_only": Field(False, _bool),
+    # Sound of misheard sentences on this server (recordings.py). Off until the household wants it.
+    "voice.keep_recordings": Field(False, _bool),
     "voice.free_followup": Field(False, _bool),
     "voice.followup_s": Field(8, _int(0, 20)),
     "voice.conversation_s": Field(60, _int(15, 300)),

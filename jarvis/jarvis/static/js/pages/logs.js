@@ -1,3 +1,4 @@
+import { recordingsCard } from "../recordings.js";
 import { busy, card, clear, confirmDialog, h, pageHead, toast } from "../dom.js";
 
 // One colour per step, the same in the bar, the legend and the details.
@@ -72,6 +73,9 @@ export default function logsPage(view, ctx) {
   const list = h("div", { class: "logs-list" });
   const foot = h("p", { class: "hint" });
   root.append(h("div", { class: "grid logs-main" }, card("Verlauf", h("div", { class: "row wrap between" }, chips, legend), cause, list, foot)));
+
+  const recordings = recordingsCard(ctx, () => render());
+  root.append(recordings.el);
 
   function renderChips() {
     clear(chips);
@@ -162,6 +166,7 @@ export default function logsPage(view, ctx) {
     return h("div", { class: "logs-details" },
       rows,
       notes.length ? h("ul", { class: "logs-notes" }, notes) : null,
+      recordings.mark(entry),
       (entry.actions || []).length ? h("p", { class: "hint" }, `Ausgeführt: ${entry.actions.join(", ")}`) : null);
   }
 
@@ -228,6 +233,7 @@ export default function logsPage(view, ctx) {
   load();
   return {
     onLive(msg) {
+      if (msg.type === "hello" || msg.type === "recordings" || (msg.type === "voicelog" && msg.entry.recording)) recordings.load();
       if (msg.type === "hello") load(); // Sentences spoken while the connection was gone.
       if (msg.type !== "voicelog") return;
       entries.unshift(msg.entry);
@@ -238,6 +244,7 @@ export default function logsPage(view, ctx) {
     },
     destroy() {
       clearTimeout(reload);
+      recordings.destroy();
     },
   };
 }

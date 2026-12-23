@@ -26,7 +26,7 @@ from .. import voicelog
 from .stt import KROKO
 from .vad import FRAME_BYTES, Endpointer, VadConfig, high_pass
 from ..brain.tools import Turn
-from .coordinator import NO_RECOGNITION, STT_TIMEOUT, TURN_TIMEOUT, _failed, _missed, _too_long, hold_line
+from .coordinator import CORRECTION, NO_RECOGNITION, STT_TIMEOUT, TURN_TIMEOUT, _failed, _missed, _too_long, hold_line
 from .wake import WAKE, has_words, split_wake
 
 if TYPE_CHECKING:
@@ -529,7 +529,7 @@ class LiveSession:
             if self.phase == "idle":
                 await self._state("idle")
             if self.phase == "listening":
-                await self._not_understood(transcript.text, "de", gen)
+                await self._not_understood(transcript.text, "de", gen, pcm)
             return
         followup = self.phase == "followup" and not woke
         if woke:
@@ -545,7 +545,8 @@ class LiveSession:
                 await self.send({"type": "heard", "text": transcript.text})
                 if self._wake_tail_s >= SPOKEN_AFTER_WAKE_S:
                     # "Jarvis" was heard and a sentence followed, but nothing usable came of it.
-                    self._nothing("Weckwort erkannt, der Satz danach war nicht verständlich", transcript.text)
+                    self._nothing("Weckwort erkannt, der Satz danach war nicht verständlich", transcript.text,
+                                  await self._misheard(pcm, transcript.text))
                     await self._play_line(_missed(transcript.lang or "de"), transcript.lang or "de", gen)
                 await self._state("listening", time.monotonic() + LISTEN_SECONDS)
                 return
@@ -557,22 +558,25 @@ class LiveSession:
             text = rest if woke else transcript.text
         await self._handle(text, transcript.lang, pcm, followup, gen)
 
-    async def _not_understood(self, text: str, lang: str, gen: int | None) -> None:
+    async def _not_understood(self, text: str, lang: str, gen: int | None, pcm: bytes) -> None:
         """Say so and listen again, twice at most: a running television would keep him apologising without end."""
         self.session.missed += 1
         if self.session.missed > 2:
             self._nothing("Wieder kein verwertbarer Satz, Jarvis fragt nicht weiter nach", text)
             await self._end()
             return
-        self._nothing("Nach dem Weckwort kein verwertbarer Satz, Jarvis hat nachgefragt", text)
+        self._nothing("Nach dem Weckwort kein verwertbarer Satz, Jarvis hat nachgefragt", text, await self._misheard(pcm, text))
         await self._play_line(_missed(lang), lang, gen)
         if self._current(gen):
             await self._state("listening", time.monotonic() + LISTEN_SECONDS)
 
-    def _nothing(self, reason: str, text: str = "") -> None:
+    async def _misheard(self, pcm: bytes, text: str) -> str | None:
+        return await self.house.coordinator.misheard(source="Live", area=self.area, pcm=pcm, heard=text, reason="Nicht verstanden")
+
+    def _nothing(self, reason: str, text: str = "", recording: str | None = None) -> None:
         """For the Logs page: the tablet heard something, and no answer came of it."""
         self.house.voicelog.add(voicelog.dropped(source="Live", area=self.area.name, reason=reason, text=text,
-                                                 stt_ms=getattr(self, "_stt_ms", 0)))
+                                                 stt_ms=getattr(self, "_stt_ms", 0), recording=recording))
 
     def _current(self, gen: int | None) -> bool:
         return gen is None or self._gen == gen
@@ -645,9 +649,11 @@ class LiveSession:
                 self._nothing("Nicht an Jarvis gerichtet, Gespräch beendet", text)
                 await self._end()
                 return
-            await self._not_understood(text, lang, gen)
+            await self._not_understood(text, lang, gen, pcm)
             return
         self.session.missed = 0
+        house.recordings.taken_back(self.area.id, text, (self.session.route or {}).get("reason") == CORRECTION)
+        recording = house.recordings.hold(source="Live", area_id=self.area.id, area=self.area.name, pcm=pcm, heard=text, done=bool(done))
         await self.send({"type": "heard", "text": text})
         latency = brain_ms + self._stt_ms
         coordinator.latencies.append(latency)
@@ -676,7 +682,7 @@ class LiveSession:
             source="Live", area=self.area.name, text=text, reply=reply, actions=done,
             pause_ms=float(house.settings.get("voice.end_silence_ms")), stt_ms=self._stt_ms,
             to_audio_ms=timing.get("transcript_to_audio_ms"), answer_ms=brain_ms,
-            voice={"tts": timing.get("voice")}, stats=stats, switching=switching, route=self.session.route,
+            voice={"tts": timing.get("voice")}, stats=stats, switching=switching, route=self.session.route, recording=recording,
         ))
         if not self._current(gen):
             return

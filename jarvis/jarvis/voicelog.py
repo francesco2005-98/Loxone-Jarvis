@@ -38,7 +38,7 @@ PATHS = {
 
 def build(*, source: str, area: str, text: str, reply: str, actions: list[str], pause_ms: float, stt_ms: float,
           to_audio_ms: float | None, answer_ms: float, voice: dict | None, stats: dict | None, switching: dict | None = None,
-          route: dict | None = None) -> dict:
+          route: dict | None = None, recording: str | None = None) -> dict:
     """The stored entry for one answered sentence. All times in milliseconds."""
     stats = stats or {}
     voice = {k: max(0, int(v or 0)) for k, v in (voice or {}).items() if k in ("tts", "upload", "server")}
@@ -85,7 +85,7 @@ def build(*, source: str, area: str, text: str, reply: str, actions: list[str], 
     return {
         "kind": "turn", "ts": time.time(), "source": source, "area": area, "text": (text or "")[:200], "reply": (reply or "")[:300],
         "actions": [str(a)[:80] for a in (actions or [])[:8]], "path": path, "total_ms": total, "steps": steps,
-        "slowest": slowest, "notes": notes, "route": route,
+        "slowest": slowest, "notes": notes, "route": route, "recording": recording,
     }
 
 
@@ -94,13 +94,14 @@ def reply_from_gemini(stats: dict) -> bool:
 
 
 def dropped(*, source: str, area: str, reason: str, text: str = "", pause_ms: float = 0, stt_ms: float = 0,
-            notes: list[str] | None = None) -> dict:
+            notes: list[str] | None = None, recording: str | None = None) -> dict:
     """A wake-up that led to nothing, with the reason first."""
     steps = {key: int(round(value)) for key, value in (("pause", pause_ms), ("stt", stt_ms)) if value and value >= 1}
     return {
         "kind": "drop", "ts": time.time(), "source": source, "area": area, "text": (text or "")[:200], "reply": "",
         "actions": [], "path": "drop", "total_ms": sum(steps.values()), "steps": steps,
         "slowest": max(steps, key=steps.get) if steps else "", "notes": [reason[:200], *[str(n)[:200] for n in (notes or [])[:4]]],
+        "recording": recording,
     }
 
 

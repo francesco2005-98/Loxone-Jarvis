@@ -111,6 +111,7 @@ _HUSH = re.compile(
 )
 
 
+CORRECTION = "Korrektur der letzten Schaltung"
 # A board sends audio every few hundredths of a second. Silent for this long means it is gone.
 STALL_S = 2.5
 # A board that still sends this long after the end of its run missed it, and would never hear "Jarvis" again.
@@ -144,6 +145,8 @@ class Run:
     named: bool = False
     # No voice stood out from the room. Only a plain order counts, everything else is noise.
     faint: bool = False
+    # Number of the kept sound (recordings.py).
+    recording: str | None = None
 
 
 @dataclass
@@ -203,13 +206,25 @@ class Coordinator:
         mic.diag.update(result=result[:160], result_at=time.time(), **values)
         self.house.events.publish({"type": "mic", "mic": mic.public()})
 
-    def _nothing(self, mic: "Mic", reason: str, *notes: str, text: str = "", pause_ms: float = 0, stt_ms: float = 0) -> None:
+    def _nothing(self, mic: "Mic", reason: str, *notes: str, text: str = "", pause_ms: float = 0, stt_ms: float = 0,
+                 recording: str | None = None) -> None:
         """For the Logs page: the board woke up and no sentence came of it."""
         self._board(mic, reason)
         area = self.house.areas.get(mic.area_id) if mic.area_id else None
         self.house.voicelog.add(voicelog.dropped(
             source="Mikrofon", area=area.name if area else mic.label, reason=reason, notes=list(notes),
-            text=text, pause_ms=pause_ms, stt_ms=stt_ms))
+            text=text, pause_ms=pause_ms, stt_ms=stt_ms, recording=recording))
+
+    async def misheard(self, *, source: str, area: Area, pcm: bytes, heard: str, reason: str, who=None) -> str | None:
+        """Keep the sound of a sentence that was meant for Jarvis and not understood, if the household wants that."""
+        recordings = self.house.recordings
+        if not recordings.on:
+            return None
+        if self.house.settings.get("voice.known_speakers_only") and await (who or self.who(pcm)) is None:
+            return None  # A voice that is not known here is not recorded either.
+        key = recordings.hold(source=source, area_id=area.id, area=area.name, pcm=pcm, heard=heard)
+        recordings.keep(key, reason)
+        return key
 
     def _tell(self, area_id: str | None, line: str) -> None:
         """Explain a sentence that got lost before it could be answered. The Bereich is free again meanwhile."""
@@ -803,13 +818,13 @@ class Coordinator:
             return
         self.house.background(self._process(run, audio), "voice")
 
-    def _unheard(self, run: Run, audio: bytes, text: str = "") -> None:
+    def _unheard(self, run: Run, audio: bytes, text: str = "", recording: str | None = None) -> None:
         """The board listened and no sentence came."""
         self._nothing(
             run.mic, "Nach dem Weckwort wurde keine Sprache erkannt" if run.kind == "command" or not audio
             else "Auf die Nachfrage kam keine Antwort",
             f"{len(audio) / 32000:.1f} s Ton vom Board empfangen, mittlerer Pegel {int(rms(audio))}" if audio
-            else "Vom Board kam kein Ton an. Verbindung und Firmware des Mikrofons prüfen.", text=text,
+            else "Vom Board kam kein Ton an. Verbindung und Firmware des Mikrofons prüfen.", text=text, recording=recording,
         )
         if self.runs.get(run.mic.id) is run:
             self.runs.pop(run.mic.id, None)
@@ -947,7 +962,13 @@ class Coordinator:
             # Never as the answer to an open question: a gate needs a yes that was really spoken.
             if run.faint and (session.pending is not None or not transcript.usable
                               or quick.parse(split_wake(transcript.text)[1] or transcript.text) is None):
-                self._unheard(run, audio, transcript.text)
+                kept = None
+                if run.kind == "command" and has_words(split_wake(transcript.text)[1] or transcript.text):
+                    kept = await self.misheard(source="Mikrofon", area=area, pcm=audio, heard=transcript.text,
+                                               reason="Zu leise für einen sicheren Befehl", who=who)
+                    if not self._fresh(run.area_id, run.gen):
+                        return
+                self._unheard(run, audio, transcript.text, kept)
                 return
             if not transcript.usable:
                 if not self._owed(run, session):
@@ -955,6 +976,8 @@ class Coordinator:
                     await self._drop(area, run, "Kein verwertbarer Satz erkannt")
                     return
                 # Someone said "Jarvis" and then spoke: an answer is owed, even if it is only that he did not understand.
+                run.recording = await self.misheard(source="Mikrofon", area=area, pcm=audio, heard=transcript.text,
+                                                    reason="Nicht verstanden", who=who)
                 await self._say_line(area, run, _missed(transcript.lang or "de"), transcript.lang or "de",
                                      transcript.text, stt_ms, started)
                 return
@@ -1047,7 +1070,14 @@ class Coordinator:
                     self._phase(area.id)
                     return
                 reply = _missed(transcript.lang)
+                unanswered = True
+            else:
+                unanswered = False
             session.awaiting_command = False
+            house.recordings.taken_back(area.id, spoken, (session.route or {}).get("reason") == CORRECTION)
+            run.recording = house.recordings.hold(source="Mikrofon", area_id=area.id, area=area.name, pcm=audio, heard=spoken, done=bool(done))
+            if unanswered:
+                house.recordings.keep(run.recording, "Nicht verstanden")
             latency = int((resolved - started) * 1000)
             self.latencies.append(latency)
             self.last = utterance = {
@@ -1071,7 +1101,7 @@ class Coordinator:
                     pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms,
                     to_audio_ms=(began - transcribed) * 1000 if began else None,
                     answer_ms=(resolved - transcribed) * 1000, voice=metrics.get("voice"), stats=stats, switching=switching,
-                    route=session.route,
+                    route=session.route, recording=run.recording,
                 ))
 
             if not reply:
@@ -1163,7 +1193,7 @@ class Coordinator:
         house.events.log("voice", f"„{spoken or '—'}“", reply)
         house.voicelog.add(voicelog.dropped(
             source="Mikrofon", area=area.name, reason="Nicht verstanden, Jarvis hat nachgefragt", text=spoken,
-            pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms))
+            pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms, recording=run.recording))
         session.start_speaking()
         self._note_said(area.id, reply)
         await house.speech.say(reply, lang, [area])
@@ -1866,7 +1896,7 @@ class Coordinator:
                 reply = "Das lässt sich dort gerade nicht ausführen."
         else:
             reply = await self._run_plan(turn, planned)
-        self._routed(session, "lokal", "Korrektur der letzten Schaltung" if take_back else "Fortsetzung der letzten Schaltung", first)
+        self._routed(session, "lokal", CORRECTION if take_back else "Fortsetzung der letzten Schaltung", first)
         self._note_order(session, turn, first)
         session.room_speaker, session.last_room = turn.person_id, first.room
         reply = (reply + back[1]).strip()

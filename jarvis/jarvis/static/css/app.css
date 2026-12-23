@@ -566,3 +566,15 @@ body.mind-mode footer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 
   .agenda-new { flex-wrap: wrap; }
   .agenda-new .input { flex-basis: 100%; }
 }
+
+/* Misheard sentences on the Logs page */
+.rec-result:empty { display: none; }
+.rec-row { border-top: 1px solid var(--line); padding: 12px 0; display: grid; gap: 8px; }
+.rec-list { margin-top: 12px; }
+.rec-heard { font-weight: 550; overflow-wrap: anywhere; }
+.rec-heard small { display: block; color: var(--muted); font-weight: 400; margin-top: 2px; }
+.rec-line { display: flex; flex-wrap: wrap; gap: 8px; }
+.rec-line input { flex: 1 1 240px; min-width: 0; }
+.rec-ok { color: var(--green); font-size: 0.9em; }
+.rec-bad { color: var(--gold); font-size: 0.9em; overflow-wrap: anywhere; }
+.rec-row audio { width: 100%; height: 36px; }
