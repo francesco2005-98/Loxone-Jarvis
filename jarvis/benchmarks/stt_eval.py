@@ -3,7 +3,7 @@
 The sentences of tests/routing_cases.tsv and tests/routing_holdout.tsv are spoken by Piper voices, degraded
 like a room microphone two to four metres away (reverb, fan noise, television, low level, clipping, a cut
 start) and then take the path of the house: Endpointer with the speculative decode, high_pass,
-Recognizer.transcribe with the real name list, correct(), Coordinator.handle_text on the simulated house of
+Recognizer.transcribe with the real name list, the second look of voice/ear.py, correct(), Coordinator.handle_text on the simulated house of
 benchmarks/eval_house.py. Nothing reaches a real Miniserver or Google.
 
     cd jarvis
@@ -23,12 +23,13 @@ Metrics
     Befehl    share of smart-home sentences with exactly the expected result
     falsch    sentences that switched something other than expected. Must stay at the level of the plain text.
     Fragen    open questions that reached Gemini
-    ms        Recognizer.transcribe alone, median and 95th percentile
+    ms        recognition with the second look where it was needed, median and 95th percentile
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import asyncio
 import hashlib
 import json
@@ -63,15 +64,11 @@ class Item:
 
 
 def items(split: str) -> list[Item]:
-    """Every third sentence of the tuning set and the whole routing hold-out belong to the test split."""
+    """The tuning set is for "dev", the routing hold-out for "test"; the voices differ as well."""
     from benchmarks.routing_eval import load
 
-    cases = [c for c in load(TESTS / "routing_cases.tsv") if not c.continues and c.category != "stt"]
-    if split == "dev":
-        picked = [c for i, c in enumerate(cases) if i % 3]
-    else:
-        picked = [c for i, c in enumerate(cases) if i % 3 == 0]
-        picked += [c for c in load(TESTS / "routing_holdout.tsv") if not c.continues]
+    source = "routing_cases.tsv" if split == "dev" else "routing_holdout.tsv"
+    picked = [c for c in load(TESTS / source) if not c.continues and c.category != "stt"]
     voices = VOICES[split]
     out, seen = [], set()
     for case in picked:
@@ -369,11 +366,13 @@ def route(results: list[Result]) -> None:
 
 
 def recognise(recognizer, sounds, *, model: str = "kroko", house=None, area=None) -> list[Result]:
+    from jarvis.voice import ear
     from jarvis.voice.correct import correct
     from jarvis.voice.vad import high_pass
 
     if house is None:
         house, area = the_house()
+    house.stt = recognizer
     level = int(house.settings.get("mic.noise_filter"))
     prompt = house.coordinator._stt_prompt(area.id)
     out = []
@@ -383,7 +382,9 @@ def recognise(recognizer, sounds, *, model: str = "kroko", house=None, area=None
         if data is None:
             text, usable, confidence = "", False, -9.0
         else:
-            t = recognizer.transcribe(high_pass(data, level), model=model, language="de", prompt=prompt)
+            data = high_pass(data, level)
+            t = recognizer.transcribe(data, model=model, language="de", prompt=prompt)
+            t = asyncio.run(ear.settle(house, area.id, data, t))
             text, usable, confidence = t.text, t.usable, t.confidence
         ms = (time.perf_counter() - started) * 1000
         wanted, got = words(item.text), words(correct(text, house))

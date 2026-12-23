@@ -32,6 +32,7 @@ from ..brain.tools import Pending, Turn
 from ..people import ENROLL_SENTENCES
 from ..settings import ANREDE_LABELS
 from ..location import sun_times
+from . import ear
 from .arbitration import ARBITRATION_WINDOW, AreaSession, Offer, Phase, rms
 from .speaker import identify, profile_from
 from .correct import correct
@@ -657,7 +658,7 @@ class Coordinator:
             language=house.settings.get("stt.language"),
             prompt=self._stt_prompt(area_id),
         )
-        return pcm, transcript
+        return pcm, await ear.settle(house, area_id, pcm, transcript)
 
     async def on_stop(self, mic: "Mic", abort: bool) -> None:
         run = self.runs.get(mic.id)

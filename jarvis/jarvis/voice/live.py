@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 
 from ..areas import Area
 from ..audio import wav
+from . import ear
 from .arbitration import AreaSession
 from .sentence_output import SentenceOutput
 from .timing import mark, voice_trace, measure_switch, turn_stats
@@ -272,16 +273,18 @@ class LiveSession:
 
     async def _transcribe(self, pcm: bytes):
         house = self.house
+        pcm = high_pass(pcm, int(house.settings.get("mic.noise_filter")))
         work = asyncio.to_thread(
             house.stt.transcribe,
-            high_pass(pcm, int(house.settings.get("mic.noise_filter"))),
+            pcm,
             model=house.settings.get("stt.model"),
             language=house.settings.get("stt.language"),
             prompt=house.coordinator._stt_prompt(self.area.id),
         )
         try:
             # The next sentence waits for this one. Without a limit a stuck recognition would silence the tablet for good.
-            return await asyncio.wait_for(work, STT_TIMEOUT)
+            transcript = await asyncio.wait_for(work, STT_TIMEOUT)
+            return await asyncio.wait_for(ear.settle(house, self.area.id, pcm, transcript, addressed=self.phase == "listening"), STT_TIMEOUT)
         except asyncio.TimeoutError:
             raise NoRecognition from None
 

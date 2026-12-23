@@ -1,9 +1,13 @@
 """Hearing a sentence in a room: its start and end, the names the recogniser leans on, and near misses."""
 
+import asyncio
+
 import numpy as np
 import pytest
 
-from jarvis.voice import vad
+from jarvis.voice import ear, grammar, vad
+from jarvis.voice.correct import correct
+from jarvis.voice.stt import Transcript, polish
 from jarvis.voice.vad import FRAME_BYTES, Endpointer, VadConfig
 
 
@@ -90,3 +94,124 @@ def test_a_house_name_is_split_into_the_pieces_the_model_writes(tmp_path):
     tokens.write_text("<blk> 0\n" + "".join(f"{piece} {place}\n" for piece, place in places.items()), encoding="utf-8")
     score = {p: float(v) for p, v in (line.split("\t") for line in _bpe_vocab(tokens).read_text(encoding="utf-8").splitlines())}
     assert sum(score[p] for p in ("▁R", "oll", "o", "s")) > sum(score[p] for p in ("▁R", "ol", "lo", "s"))
+
+
+# ------------------------------------------------------------------ sentences that were heard nearly right
+@pytest.fixture
+def eval_house(monkeypatch):
+    """The simulated house of the routing check, without a second look at the recording."""
+    from benchmarks.stt_eval import the_house
+
+    house, area = the_house()
+    looks = []
+    monkeypatch.setattr(house.stt, "again", lambda pcm, words, score: looks.append(words) or "", raising=False)
+    house.looks = looks
+    return house, area
+
+
+def settled(house, area, text, *, confidence=-0.4, addressed=True) -> str:
+    said = Transcript(text, "de", confidence, 0.0)
+    return asyncio.run(ear.settle(house, area.id, b"", said, addressed)).text
+
+
+@pytest.mark.parametrize("heard, meant", [
+    ("Kirche liegt aus.", "küche licht aus"),
+    ("Mach die Jalousien im Büro ruter", "mach die jalousien im büro runter"),
+    ("Heizung im Bad auf einundzwanzig Gramm", "heizung im bad auf einundzwanzig grad"),
+    ("Wie wann ist es hier?", "wie warm ist es hier"),
+    ("Rollo süt runter", "jalousie süd runter"),  # with the name the house knows
+    ("Jarvis, Köchenlicht an", "Jarvis, Küchenlicht an"),
+])
+def test_an_order_heard_nearly_right_becomes_the_order_of_this_house(eval_house, heard, meant):
+    house, area = eval_house
+    assert not ear.understood(house, area, heard.removeprefix("Jarvis, "))
+    assert settled(house, area, heard) == meant
+
+
+@pytest.mark.parametrize("heard", [
+    "Schalte mal einen Gang runter", "Warum ist der Himmel blau", "Was ist ein Raffstore", "Ich gehe jetzt nach Hause",
+    "Mach nicht im Wohnzimmer an", "Mach das Nicht wieder an", "Ich will nicht im Wohnzimmer an",  # refusals
+    "Mach alle Lichter aus außer der Stehlampe", "Nur die Stehlampe an", "Mach morgen das Licht im Bad ahn",
+    "Licht im Keller an",  # a room this house does not have
+    "Leselicht im Schlafzimmer an", "Das Zimmerlicht auf fünfzig", "Fardi Jalousienhundert",
+    "Rollo Ost runter",  # one blind that does not exist, not all of them
+])
+def test_what_is_no_clear_order_stays_as_it_was_heard(eval_house, heard):
+    house, area = eval_house
+    assert settled(house, area, heard) == heard
+
+
+def test_a_question_never_becomes_an_order(eval_house):
+    house, area = eval_house
+    net = ear.network(house)
+    for heard in ("Ist das Licht im Bad aus", "Wie Licht im Bad aus", "Wer macht das Licht an", "Was, Küche Licht aus"):
+        found = grammar.guess(net, [heard])
+        assert found is None or found.kind == "ask", (heard, found)
+
+
+def test_the_second_look_only_happens_when_it_can_help(eval_house):
+    house, area = eval_house
+    settled(house, area, "Mach das Licht im Bad an")
+    settled(house, area, "Schreibt Schemper aus", addressed=False)
+    settled(house, area, "Schreibt Schemper aus", confidence=-1.6)
+    house.coordinator.session(area.id).pending = object()
+    settled(house, area, "Schreibt Schemper aus")
+    house.coordinator.session(area.id).pending = None
+    assert not house.looks, "understood, not meant for Jarvis, unusable, or the answer to a question"
+    settled(house, area, "Schreibt Schemper aus")
+    assert len(house.looks) == 1 and {"Küche", "Licht", "runter"} <= set(house.looks[0])
+
+
+def test_the_second_look_is_only_believed_when_it_is_the_same_sentence(eval_house, monkeypatch):
+    house, area = eval_house
+    monkeypatch.setattr(house.stt, "again", lambda *a: "Schreibtischlampe aus")
+    assert settled(house, area, "Schreibt Schemper aus") == "Schreibtischlampe aus"
+    monkeypatch.setattr(house.stt, "again", lambda *a: "Mach das Licht im Wohnzimmer aus")
+    assert settled(house, area, "Schreibt Schemper aus") == "Schreibt Schemper aus"
+
+    # Half a sentence: "an" or "aus" was not heard, so the second version must not make it up.
+    monkeypatch.setattr(house.stt, "again", lambda *a: "macht die Beleuchtung im Schlafzimmer aus.")
+    assert settled(house, area, "macht die Beleuchtung im Schlafzimmer.") == "macht die Beleuchtung im Schlafzimmer."
+
+    def broken(*a):
+        raise RuntimeError("decoder")
+
+    monkeypatch.setattr(house.stt, "again", broken)
+    assert settled(house, area, "Schreibt Schemper aus") == "Schreibt Schemper aus"
+
+
+def test_the_first_word_of_a_reminder_is_mended():
+    assert polish("Weg mich um sieben Uhr.") == "Weck mich um sieben Uhr."
+    assert polish("Jarvis, deck mich morgen um acht") == "Jarvis, Weck mich morgen um acht"
+    assert polish("Sagt Bescheid, wenn es regnet") == "Sag Bescheid, wenn es regnet"
+    assert polish("Merkt ihr, dass der Müll morgen geholt wird") == "Merk dir, dass der Müll morgen geholt wird"
+    for meant in ("Bitte mich morgen um sieben wecken", "Deck mich zu", "Sie sagt Bescheid, wenn es regnet", "Sag mir Bescheid, wenn es regnet"):
+        assert polish(meant) == meant
+
+
+def test_a_name_is_not_replaced_by_one_that_only_ends_alike(eval_house):
+    house, _ = eval_house
+    assert correct("Kuchenlicht an", house) == "Küchenlicht an"
+    assert correct("Mach alle Lichter aus außer der Stehlampe", house) == "Mach alle Lichter aus außer der Stehlampe"
+    assert correct("Welche Fenster sind offener", house) == "Welche Fenster sind offener"
+    assert correct("Licht im Schafzimmer an", house) == "Licht im Schlafzimmer an"
+
+
+@pytest.mark.parametrize("source", ["board", "browser"])
+def test_boards_and_tablets_use_the_second_look(eval_house, monkeypatch, source):
+    house, area = eval_house
+    monkeypatch.setattr(house.stt, "transcribe", lambda pcm, **kw: Transcript("Jarvis, Kirche liegt aus.", "de", -0.4, 0.0))
+
+    async def go():
+        if source == "board":
+            return (await house.coordinator._transcribe(bytes(32000), area.id))[1]
+        from jarvis.voice.live import LiveSession
+
+        async def send(*_):
+            pass
+
+        session = LiveSession(house, send)
+        session.area = area
+        return await session._transcribe(bytes(32000))
+
+    assert asyncio.run(go()).text == "Jarvis, küche licht aus"

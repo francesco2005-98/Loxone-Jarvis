@@ -159,9 +159,24 @@ class Recognizer:
 
     # ------------------------------------------------------------ kroko
     def _kroko(self, audio: np.ndarray, language: str, prompt: str = "") -> Transcript:
+        text, confidence = self._listen(audio, hotwords_from_prompt(prompt) if self._bias else "")
+        lang = language if language in LANGS else guess_language(text)
+        if not text:
+            return Transcript("", lang, -9.0, 1.0)
+        return Transcript(text, lang, confidence, 0.0)
+
+    def again(self, pcm: bytes, words: list[str], score: float) -> str:
+        """The same recording once more, leaning on these words. Empty when Kroko is not the engine in use."""
+        if KROKO not in self._models or not self._bias:
+            return ""
+        audio = prepare_audio(pcm16_to_float(pcm))
+        if audio.size < 16000 * 0.3:
+            return ""
+        return self._listen(audio, "/".join(f"{word} :{score}" for word in words))[0]
+
+    def _listen(self, audio: np.ndarray, hotwords: str) -> tuple[str, float]:
         recognizer = self._model(KROKO)
         audio = trim_silence(audio)
-        hotwords = hotwords_from_prompt(prompt) if self._bias else ""
         tail = np.zeros(int(KROKO_TAIL_S * 16000), dtype=np.float32)
         with self._decode:
             try:
@@ -182,11 +197,7 @@ class Recognizer:
             result = recognizer.get_result_all(stream)
         text = polish(re.sub(r"\s+", " ", result.text or "").strip())
         probs = list(getattr(result, "ys_probs", None) or [])
-        confidence = float(np.mean(probs)) if probs else 0.0
-        lang = language if language in LANGS else guess_language(text)
-        if not text:
-            return Transcript("", lang, -9.0, 1.0)
-        return Transcript(text, lang, confidence, 0.0)
+        return text, float(np.mean(probs)) if probs else 0.0
 
     # ---------------------------------------------------------- whisper
     def _whisper(self, audio: np.ndarray, model: str, language: str, prompt: str) -> Transcript:
@@ -285,6 +296,8 @@ def polish(text: str) -> str:
         return text
     text = re.sub(r"\bpro zent\b", "Prozent", text, flags=re.IGNORECASE)
     text = _mend_licht(text)
+    for heard, meant in _MISHEARD_START:
+        text = heard.sub(meant, text)
 
     def one(match: re.Match[str]) -> str:
         return _MISHEARD.get(match.group(0).casefold(), match.group(0))
@@ -312,6 +325,16 @@ def _mend_licht(text: str) -> str:
     if re.search(r"\bdie\s*$", lead, re.I):
         word = "Lichter" if word[0].isupper() else "lichter"
     return f"{lead}{word}{match['rest']}"
+
+
+# The first word is the weakest spot. These starts mean only one thing: nobody says "Weg mich um sieben Uhr".
+_LEAD = r"^(?P<lead>(?:(?:hey |ok |okay )?jarvis[,.!]? )?)"
+_MISHEARD_START = tuple((re.compile(_LEAD + heard, re.IGNORECASE), r"\g<lead>" + meant) for heard, meant in (
+    (r"(?:weg|deck|leck|reck|wecker|bitte),? mich (?=(?:um|morgen|heute|in|gegen|jeden|nächsten|täglich|werktags)\b)(?!.*\bwe[ck]+en\b)", "Weck mich "),
+    (r"(?:sagt|sah|sage|sagte|seid|sach|sagst) bescheid(?=,? wenn\b|,? sobald\b)", "Sag Bescheid"),
+    (r"merkt? (?:ihr|dir),? (?=dass\b)", "Merk dir, "),
+    (r"erinnert mich (?=(?:um|morgen|heute|in|an|gegen|jeden)\b)", "Erinnere mich "),
+))
 
 
 # Only forms that are not German words. A real word is left for the name corrector.
