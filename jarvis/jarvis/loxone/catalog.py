@@ -357,8 +357,10 @@ class Catalog:
         # releases outlive that; a single block that is gone loses its release.
         gone = "UPDATE controls SET present=0 WHERE uuid=?" if not seen else "UPDATE controls SET present=0, allowed=0 WHERE uuid=?"
         self._db.executemany(gone, [(uuid,) for uuid in set(existing) - seen if existing[uuid]["present"] or (seen and existing[uuid]["allowed"])])
-        # A secured block needs the visualisation password, which Jarvis never holds.
-        self._db.executemany("UPDATE controls SET allowed=0 WHERE uuid=?", [(uuid,) for uuid in self._secured])
+        # A secured block needs the visualisation password, which Jarvis never holds. Written only where something
+        # changes: signing in again to an unchanged house must also work with a full disk.
+        self._db.executemany("UPDATE controls SET allowed=0 WHERE uuid=?", [
+            (uuid,) for uuid in self._secured if uuid not in existing or existing[uuid]["allowed"]])
 
         self._reindex()
 

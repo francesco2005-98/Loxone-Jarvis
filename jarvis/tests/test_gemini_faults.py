@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sqlite3
 import time
 from types import SimpleNamespace
 
@@ -384,3 +385,22 @@ def test_a_silent_config_is_said(setup):  # noqa: F811
     assert "antwortet nicht" in run(house.config_agent.run("Baue etwas", turn))["error"]
     pending = Pending("config", "x", state={"task": "t", "contents": [], "confirmed": False})
     assert "nichts geändert" in run(house.config_agent.resume(pending, turn))
+
+
+# ------------------------------------------------------------------ bookkeeping
+def test_a_full_disk_does_not_cost_the_answer(setup, caplog):  # noqa: F811
+    house, area, dimmer, gate, sent = setup
+
+    def full(**counts):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    house.usage.record = full
+    reply, _, _ = ask(house, area, FakeClient([text("Etwa 384.000 Kilometer.")]), "Wie weit ist der Mond von der Erde weg")
+    assert "384" in reply
+    _, heard = streamed(house, area, Stream([text("Der Anfang ist da. "), text("Und hier kommt der Rest."), END]),
+                        "Erklär mir das ausführlich", detailed=True)
+    assert "Rest" in " ".join(heard)
+    client = FakeClient([call("control", actions=[{"device": dimmer.short_id, "action": "dim", "value": "30"}])])
+    _, done, _ = ask(house, area, client, FREE)
+    assert done and sent == [(dimmer.uuid, "30")]
+    assert "disk is full" in caplog.text, "the reason stays visible in the container log"

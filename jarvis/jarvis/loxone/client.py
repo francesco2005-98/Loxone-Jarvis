@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import re
+import sqlite3
 import time
 
 from ..voice.timing import active_switch, mark
@@ -551,7 +552,10 @@ class MiniserverClient:
         return data
 
     def _save_token(self, data: dict) -> None:
-        self.secrets.set(TOKEN_KEY, json.dumps(data))
+        try:
+            self.secrets.set(TOKEN_KEY, json.dumps(data))
+        except sqlite3.Error as exc:  # A full disk: the login itself is good, and the house must stay reachable.
+            log.error("Miniserver token not stored: %s", exc)
 
     def _client_uuid(self) -> str:
         existing = self.secrets.get("loxone.client_uuid")
