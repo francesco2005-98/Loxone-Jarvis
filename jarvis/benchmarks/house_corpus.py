@@ -278,6 +278,49 @@ def talks() -> list[Case]:
     return cases
 
 
+def groups() -> list[Case]:
+    """Everything but ..., with and without a time, relative levels, comfort, and what only sounds like it."""
+    out = []
+    every = [f"Lichtsteuerung {room}: off" for room in ROOMS] + ["Außenlicht Terrasse: off", "Gartenstrahler: off"]
+    for room, (at, _) in ROOMS.items():
+        rest = "do:" + ";".join(d for d in every if d != f"Lichtsteuerung {room}: off")
+        for text in (f"Alle Lichter außer {at} aus", f"Mach alle Lichter aus außer {at}", f"Schalte bitte im ganzen Haus das Licht aus, nur nicht {at}",
+                     f"Bis auf {at} alle Lichter aus", f"Schalte alle Lampen aus, nur {at} nicht"):
+            out.append(Case("gruppe", rest, text))
+        # With a time nothing may move now. These are what an exception first got wrong.
+        for text in (f"In zehn Minuten alle Lichter außer {at} aus", f"Um 22 Uhr alle Lichter außer {at} aus", f"Alle Lichter außer {at} in einer halben Stunde aus",
+                     f"Jeden Abend um 23 Uhr alle Lichter im Haus außer {at} aus"):
+            out.append(Case("gruppe", "say:Sehr wohl", text))
+    for room in BLINDS:
+        at = ROOMS[room][0]
+        for order, word in (("down", "runter"), ("up", "hoch")):
+            rest = "do:" + ";".join(f"{name}: {order}" for other, names in BLINDS.items() if other != room for name in names)
+            out += [Case("gruppe", rest, f"Alle Rollos außer {at} {word}"), Case("gruppe", rest, f"Fahr alle Rollos {word}, aber nicht {at}")]
+        out.append(Case("gruppe", "say:Sehr wohl", f"Morgen um acht alle Rollos außer {at} hoch"))
+    for room, target in HEATED.items():
+        at = ROOMS[room][0]
+        rest = "do:" + ";".join(f"Raumregler {other}: temperature 19" for other in HEATED if other != room)
+        out += [Case("gruppe", rest, f"Alle Heizungen außer {at} auf 19 Grad")]
+        for text, step in ((f"Mir ist {at} zu kalt", 1), (f"Es ist viel zu warm {at}", -2), (f"Uns ist kalt {at}", 1), (f"{at} ist es zu warm".capitalize(), -1)):
+            out.append(Case("wohlgefühl", f"do:Raumregler {room}: temperature {target + step:g}", text))
+        out.append(Case("wohlgefühl", f"do:Raumregler {room}: temperature 22.5", f"Heizung {at} für eine Stunde auf 22,5 Grad"))
+    for room, level in LEVELS.items():
+        at = ROOMS[room][0]
+        for text, factor in ((f"Licht {at} halb so hell", 0.5), (f"Mach das Licht {at} doppelt so hell", 2)):
+            out.append(Case("gruppe", light(room, f"dim {min(100, round(level * factor))}"), text))
+        out.append(Case("gruppe", "say:bis es aus ist", f"Dimm das Licht {at} in zehn Minuten langsam aus"))
+    for text in ("Alle Tore außer dem Garagentor auf", "Mach alle Türen außer der Haustür auf", "Alles außer dem Hoftor zu"):
+        out.append(Case("gruppe", "say:.", text))
+    for text in ("Ich gehe schlafen", "Ich gehe zur Arbeit", "Wir fahren weg", "Wir fahren in den Urlaub", "Ich muss los"):
+        out += [Case("abschied", "say:Soll ich alle Lichter ausschalten", text), Case("abschied", "say:Gut, ich lasse alles", "Nein", continues=True)]
+    for text in ("Ich fahre morgen in den Urlaub, was soll ich einpacken", "Wo ist es am wärmsten in Europa", "Ist es in Spanien wärmer als in Italien",
+                 "Mir ist kalt geworden beim Skifahren", "Wir essen heute Abend Pizza", "Halb so wild", "Was kannst du mir empfehlen", "Ich möchte etwas kochen",
+                 "Wie lange müssen Kartoffeln kochen", "Welche Geräte gibt es für die Küche zu kaufen", "Welchen Film soll ich schauen", "Ich gehe zum Arzt",
+                 "Welche Fenster sind am besten isoliert", "Unten ist es kalt", "Wie viele Fenster hat ein Hochhaus", "Außer Spesen nichts gewesen"):
+        out.append(Case("offen", "gemini", text))
+    return out
+
+
 def build_cases() -> list[Case]:
     seen, out = set(), []
     block: list[Case] = []
@@ -288,7 +331,7 @@ def build_cases() -> list[Case]:
             seen.add(key)
             out.extend(block)
 
-    for case in [*lights(), *shades(), *heating(), *questions(), *several(), *talks()]:
+    for case in [*lights(), *shades(), *heating(), *questions(), *several(), *talks(), *groups()]:
         if not case.continues:
             flush()
             block = []

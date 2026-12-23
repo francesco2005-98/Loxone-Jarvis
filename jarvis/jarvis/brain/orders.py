@@ -81,7 +81,7 @@ _GET_UP = "Guten Morgen. Es ist Zeit aufzustehen."
 _ALARM_CLOCK = re.compile(r"^(?:(?:stelle?|mache?|setze?|richte?)(?: mir| uns)? )?(?:(?:den|einen|meinen) )?wecker(?: (?:für|auf|an|am|um|ein|stellen))*$")
 _FOR_A_WHILE = re.compile(rf"\b(?:für (?P<span>(?:die nächsten? )?(?:[\wäöüß]+ ){{1,3}}?(?:sekunden?|minuten?|stunden?|viertelstunde))|(?P<long>(?:\d+|\w+)(?: halbe)? (?:sekunden?|minuten?|stunden?|viertelstunde)) lang|bis (?:um )?(?P<until>{_CLOCK_WORDS}))\b")
 _ORDER = re.compile(r"^(?:bitte )?(?:mach|schalt|stell|fahr|dreh|dimm|spiel|start|öffn|schließ|lass|setz|aktivier|deaktivier|heiz|lüft)\w*\b"
-                    r"|\b(?:an|aus|ein|hoch|runter|herunter|heller|dunkler)$")
+                    r"|\b(?:an|aus|ein|hoch|runter|herunter|heller|dunkler|heizen)$")
 _QUESTION = re.compile(r"^(?:wie|was|wann|warum|wieso|weshalb|wer|wo|welche\w*|ist|sind|hat|haben|gibt|war|wird|werden)\b")
 
 _FOR = r"(?:(?:seit |schon |für )?(?:länger als |mehr als |mindestens |seit )(?P<for>(?:[\wäöüß.]+ ){1,3}?(?:sekunden?|minuten?|stunden?|viertelstunde)) )?"

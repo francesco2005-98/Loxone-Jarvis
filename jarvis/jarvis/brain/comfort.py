@@ -30,8 +30,9 @@ if TYPE_CHECKING:
     from ..loxone.catalog import Entry
 
 _ASKS = re.compile(r"^(?:wie|was|wer|wann|warum|wieso|weshalb|wo|welche\w*|ist|sind|hat|haben|hast|gibt|war|waren|wird|werden|brennt|brennen|läuft|kann|könnte)\b")
-_EXCEPT = re.compile(r"\b(?:außer|ausser|bis auf|ausgenommen|(?:nur|aber|bloß) nicht|mit ausnahme von|mit ausnahme der|mit ausnahme des)\b")
-_STATE = re.compile(r"(?:^| )(?P<state>(?:an|aus|ein)(?:schalten|machen)?|(?:hoch|runter|herunter|rauf)(?:fahren|lassen|machen)?|zu|auf|"
+_EXCEPT = re.compile(r"\b(?:außer|ausser|bis auf|ausgenommen|(?:nur|aber|bloß) nicht|mit ausnahme (?:von|vom|der|des))\b")
+_EXCEPT_FIRST = re.compile(r"(?:außer|ausser|bis auf|mit ausnahme (?:von|vom|der)) (?P<what>.+?) (?P<order>(?:alle|alles|sämtliche|das ganze|überall)\b.+)")
+_STATE = re.compile(r"(?:^| )(?P<state>(?:an|aus|ein)(?:schalten|machen)?|(?:hoch|runter|herunter|rauf)(?:fahren|lassen|machen)?|zu|auf|öffnen|schließen|"
                     r"auf (?:\d+(?:\.\d+)?)(?: ?(?:prozent|grad|%))?|(?:um )?(?:(?:\w+|\d+(?:\.\d+)?) (?:grad|prozent) )?(?:heller|dunkler|wärmer|kälter|kühler))$")
 _WHOLE = re.compile(r"\b(?:ganzen? (?:haus|gebäude|wohnung)|überall|im haus|gesamten haus)\b")
 _ALL = re.compile(r"\b(?:alles|alle|sämtliche|überall|ganzen? (?:haus|wohnung)|lichter|lampen|rollos|rollläden|rolläden|jalousien|raffstores|heizungen)\b")
@@ -58,7 +59,7 @@ _PURPOSE = (
     (re.compile(rf"{_VERB}(?:das )?(?:licht )?(?:zum|fürs|für das) lesen(?: an)?|(?:das )?leselicht(?: an)?|(?:ich|wir)? ?(?:lese|lesen)(?: jetzt)?"),
      ("lesen", "leselicht", "hell"), 80),
     (re.compile(rf"{_VERB}(?:licht )?(?:zum|fürs|für den|für) (?:fernsehen|film|filmabend|fernsehabend|kino)(?: an)?|"
-                r"(?:wir |ich )?(?:schau\w*|guck\w*|seh\w*)? ?(?:jetzt )?(?:einen|den|nen) film(?: (?:schauen|ansehen|gucken|anschauen|sehen))?"),
+                r"(?:wir |ich )?(?:wollen |möchten )?(?:schau\w*|guck\w*|seh\w*)? ?(?:jetzt )?(?:einen|den|nen) film(?: (?:schauen|ansehen|gucken|anschauen|sehen))?"),
      ("fernsehen", "kino", "film", "tv"), 15),
     (re.compile(rf"{_VERB}(?:das )?(?:licht )?(?:zum|fürs) (?:essen|abendessen)(?: an)?|wir essen jetzt"), ("essen", "abendessen", "dinner"), 60),
     (re.compile(rf"{_VERB}(?:das )?(?:licht )?(?:zum|fürs) (?:kochen|arbeiten|putzen|aufräumen|basteln|schreiben)(?: an)?|"
@@ -68,7 +69,7 @@ _PURPOSE = (
 
 _CHILLY = re.compile(r"(?:mir|uns) ist (?:es )?(?:hier )?(?P<much>viel zu |zu |so |etwas |bisschen |ein bisschen |ziemlich )?(?P<how>kalt|kühl|warm|heiß)(?: hier)?|"
                      r"(?:hier )?(?:ist es|es ist)(?: (?:mir|uns|hier|aber|etwas|ein bisschen|bisschen|ein wenig))* (?P<much2>viel zu |zu )(?P<how2>kalt|kühl|warm|heiß)(?: hier)?|"
-                     r"(?P<much3>viel zu |zu )(?P<how3>kalt|kühl|warm|heiß)|(?:ich|wir) (?P<freeze>frier\w*|schwitz\w*)(?: hier)?")
+                     r"(?:ist (?:es )?(?:mir|uns) )?(?P<much3>viel zu |zu )(?P<how3>kalt|kühl|warm|heiß)|(?:ich|wir) (?P<freeze>frier\w*|schwitz\w*)(?: hier)?|(?P<freeze2>frier\w*|schwitz\w*) (?:ich|wir)")
 _HEAT_OFF = re.compile(r"(?:(?:mach|schalte?|dreh|stell)e? )?(?:(?:die|alle) )?heizung(?:en)?(?: komplett| ganz)? (?P<state>aus|ab|ausschalten|abschalten|abdrehen|ausmachen|an|ein|einschalten|anmachen|wieder an|wieder ein)")
 LOW_C, HOLIDAY_C = 16.0, 17.0
 
@@ -76,7 +77,7 @@ _SHADE_WORD = r"(?:(?:die|das|den|der|alle) )?(?:rollos?|rollladen|rollläden|ro
 _SLATS = re.compile(r"\blamellen\b.*?\b(?P<how>waage?recht|horizontal|offen|auf|senkrecht|geschlossen|zu|schräg|halb)(?: (?:stellen|drehen|machen))?$")
 _SLAT = {"waagerecht": 0, "waagrecht": 0, "horizontal": 0, "offen": 0, "auf": 0, "senkrecht": 100, "geschlossen": 100, "zu": 100, "schräg": 50, "halb": 50}
 _SHADOW = re.compile(r"(?:mach|gib|stell)e? (?:(?:es|mir|uns|hier|etwas) )*schatten|(?:(?:mach|stell)e? )?(?:(?:es|mir|uns|hier|den raum|das zimmer) )*(?:beschatten?|sonnenschutz(?: (?:an|runter|ein))?)|"
-                     r"(?:die )?sonne blendet(?: mich| uns)?|es blendet(?: mich)?")
+                     r"(?:die )?sonne blendet(?: mich| uns)?|blendet (?:mich |uns )?die sonne|es blendet(?: mich)?")
 _GLARE = re.compile(r"(?:(?:(?:es|hier) ist|(?:mir|uns) ist) (?:es |hier |mir )*)?(?:viel )?zu hell(?: hier)?")
 _PRIVACY = re.compile(r"(?:(?:mach|stell|schalte)e? )?(?:(?:den|mir|uns) )?sichtschutz(?: (?:an|runter|ein|zu))?|(?:damit )?(?:keiner|niemand) (?:mehr )?reinschaue?n? (?:kann|soll)")
 _PART = re.compile(rf"(?:(?:mach|fahr|stell|lass|zieh)e? )?{_SHADE_WORD} (?:(?:nur|zu|um|einen|ein|bis auf einen|auf) )*"
@@ -90,7 +91,7 @@ _LEAVE = re.compile(rf"(?:so |also |ok |tschüss )*(?:(?:ich|wir) (?:gehe?n?|fah
 _LEAVE_WORD = re.compile(r"\b(?:weg|los|raus|urlaub|verreis\w*|arbeit|einkaufen|aus dem haus|außer haus|unterwegs|auf den weg|verlasse?n?)\b")
 _LONG = re.compile(r"\b(?:urlaub|tage?|wochen?|wochenende|verreis\w*)\b")
 _RETURN = re.compile(rf"(?:hallo |hey |so )*(?:(?:ich|wir) )?(?:bin|sind){_NOW}(?: endlich)? (?:wieder (?:da|zu ?hause|daheim|zurück|hier|im haus)|zurück|nach hause gekommen|heimgekommen)(?: aus dem urlaub)?")
-_SLEEP = re.compile(rf"(?:so |also |ok )*(?:ich|wir) (?:(?:gehe?n?|muss|müssen|leg(?:e|en)? (?:mich|uns)){_NOW} (?:schlafen|ins bett|zu bett|hin)(?: gehen)?)|gute nacht(?: zusammen| allerseits)?")
+_SLEEP = re.compile(rf"(?:so |also |ok )*(?:ich|wir) (?:(?:gehe?n?|muss|müssen|leg(?:e|en)? (?:mich|uns)){_NOW} (?:schlafen|ins bett|zu bett|hin)(?: gehen)?)(?: gute nacht)?|gute nacht(?: zusammen| allerseits)?")
 _AWAY_FILE = "abwesend.json"
 
 
@@ -199,6 +200,9 @@ class Comfort:
 
     async def _groups(self, norm: str, turn: Turn) -> str | None:
         """ "Alle Lichter außer im Flur aus", "alle Rollos oben runter", "alle Heizungen auf 18 Grad"."""
+        if turned := _EXCEPT_FIRST.fullmatch(norm):
+            norm = f"{turned['order']} außer {turned['what']}"  # "Bis auf das Büro alle Rollos runter".
+        norm = re.sub(r"\b(?:nur|bloß|aber) ((?:im|in der|in dem|auf der|auf dem) .+?) nicht$", r"außer \1", norm)
         match = _EXCEPT.search(norm)
         if match and re.search(r"\b(?:tore?|türen|tür|alarm\w*|schlösser|schloss)\b", norm[:match.start()]):
             return "Tore, Türen und den Alarm bediene ich nur einzeln und nach Ihrem Ja. Ich habe nichts geschaltet."
@@ -212,6 +216,7 @@ class Comfort:
         words = [("heizung" if w == "heizungen" else w) for w in base.split()]
         kinds = slots._types(words, self.house) or ({"light"} if "alles" in words else set())
         value, unit = slots._value(base)
+        kinds = kinds or ({"climate"} if unit == "grad" else set())
         action, detail = slots._action(words, kinds, value, unit)
         if action is None or len(kinds) != 1 or not kinds <= {"light", "shading", "climate"}:
             return None
@@ -233,7 +238,7 @@ class Comfort:
             rooms = [r for r in floor[1] if r]
         skipped, spared = [], []
         for part in re.split(r"(?:,| und| sowie) ?", left_out):
-            part = re.sub(r"^(?:auch )?(?:(?:das|die|den|dem|der) )?(?=\S)", "", part.strip()) if part.strip() else ""
+            part = re.sub(r"^(?:auch |nicht )*(?:(?:das|die|den|dem|der) )?(?=\S)", "", part.strip()) if part.strip() else ""
             if not part or re.fullmatch(r"(?:musik|radio|heizung|rollos?|licht(?:er)?|alarmanlage|steckdosen?)", part):
                 continue  # Another kind of device is not touched by this order anyway.
             part = re.sub(r"^(?:licht|lichter|rollos?|heizung) (?=im |in |auf |am )", "", part)
@@ -251,7 +256,8 @@ class Comfort:
         if left_out and dialog.OUTSIDE in skipped:
             skipped += [r for r in set(self._co.room_names().values()) if quick._OUTSIDE.search(r) or r.casefold() in {"garten", "terrasse", "balkon"}]
         if not rooms and not whole:
-            away = [r for r in skipped if r not in turn.area.rooms] or [e for e in spared if e.room not in turn.area.rooms]
+            # "Alle Lichter außer hier": who names a room as the exception means the whole house, even for this very room.
+            away = skipped or [e for e in spared if e.room not in turn.area.rooms]
             whole = bool(away) or group == "climate"
         scope = rooms or (None if whole else list(turn.area.rooms))
         relative = action in {"brighter", "warmer"}
@@ -322,7 +328,7 @@ class Comfort:
         match = _FACTOR.search(norm)
         if match is None:
             return None
-        lamps = self._lamps(norm[:match.start()] + " " + norm[match.end():], turn)
+        lamps = self._lamps(re.sub(r"\b(?:soll|sollte|sein|werden|machen)\b", " ", norm[:match.start()] + " " + norm[match.end():]), turn)
         if not lamps:
             return None
         if match["less"]:
@@ -368,6 +374,8 @@ class Comfort:
         rest, room, unclear = self._place(norm, turn)
         if unclear:
             return None
+        rest = re.sub(r"\b(?:(?:noch|gern|gerne|ein bisschen|ein wenig|etwas) )+(?=(?:lesen|kochen|arbeiten)$)", "", rest)
+        rest = re.sub(r"^hätten? (?:ich|wir) (?:es )?(?:gerne?|lieber) ", "", rest)
         for pattern, names, level in _PURPOSE:
             if not pattern.fullmatch(rest):
                 continue
@@ -516,7 +524,7 @@ class Comfort:
             return None
         rooms = [room] if room else list(turn.area.rooms)
         if match := _CHILLY.fullmatch(rest):
-            freeze = match["freeze"] or ""
+            freeze = match["freeze"] or match["freeze2"] or ""
             cold = (match["how"] or match["how2"] or match["how3"] or "") in {"kalt", "kühl"} or freeze.startswith("frier")
             much = "viel" in (match["much"] or match["much2"] or match["much3"] or "")
             heaters = self._pool("climate", "temperature", rooms)

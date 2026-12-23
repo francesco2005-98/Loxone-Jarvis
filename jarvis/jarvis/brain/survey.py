@@ -41,9 +41,10 @@ _STAT = {"mean": re.compile(r"\b(?:im (?:schnitt|durchschnitt|mittel)|durchschni
          "max": re.compile(r"\b(?:höchste\w*|höchst\w*|maximal\w*|höchstens)\b"), "min": re.compile(r"\b(?:niedrigste\w*|tiefste\w*|tiefst\w*|minimal\w*)\b")}
 _SPANS = ((r"(?:in |während )?(?:den|der) (?:letzten|vergangenen) (?P<n>\d+) (?P<unit>stunden|tagen?)|(?P<n2>\d+) (?P<unit2>stunden|tage)", None),
           (r"(?:in )?(?:der |die )?(?:letzten?|vergangenen?|diese[rn]?) woche", 7 * 24), (r"gestern", "yesterday"), (r"heute nacht|letzte nacht|in der nacht", "night"), (r"heute", "today"))
-_COUNT = re.compile(rf"wie viele (?P<what>fenster und türen|türen und fenster|fenster|türen|tore|rollos|rollläden|rolläden|rolladen|jalousien|raffstores)"
+_COUNT = re.compile(rf"(?:wie viele|welche(?= tore)) (?P<what>fenster und türen|türen und fenster|fenster|türen|tore|rollos|rollläden|rolläden|rolladen|jalousien|raffstores)"
                     rf"(?: (?:sind|stehen|habe ich|haben wir)){_FILL} (?P<how>offen|auf|geöffnet|gekippt|zu|geschlossen|unten|runter|oben|hoch){_FILL}")
 _NUMBERS = ("kein", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf")
+_LIT_WHERE = re.compile(r"\b(?:überall|irgendwo) (?=(?:das |die )?(?:licht|lichter|lampen?)\b)")
 _LIT = re.compile(rf"(?:welche[s]? (?:licht(?:er)?|lampen?) (?:sind|ist|brennt|brennen|leuchtet|leuchten){_FILL}(?: an| eingeschaltet)?{_FILL}|"
                   rf"wo (?:brennt|brennen|ist|sind|leuchtet){_FILL}(?: das| die)?{_FILL} (?:licht(?:er)?|lampen?){_FILL}(?: an)?|"
                   rf"in welche[mn] {_ROOMS_WORD} (?:brennt|ist){_FILL}(?: das)? licht{_FILL}(?: an)?|wie viele (?:lichter|lampen) (?:sind|brennen){_FILL}(?: an)?)")
@@ -266,7 +267,7 @@ class Survey:
     # --------------------------------------------------------------- states
     def _lights(self, text: str, turn: Turn) -> str | None:
         rooms, unknown, _ = slots._rooms(text, self.house.coordinator.room_names(), turn.area)
-        if rooms or not _LIT.fullmatch(text):
+        if rooms or not _LIT.fullmatch(_LIT_WHERE.sub("", text)):
             return None
         entries = quick.targets(self.house, turn.area, quick.QuickCommand("off", None, None, "light", scope="house"))[0]
         lit = [e for e in entries if quick.lit(self.house, e)]

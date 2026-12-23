@@ -32,6 +32,7 @@ _ART = r"(?:(?:einen|den|nen|ein|noch einen|einen zweiten|zweiten|meinen) )?"
 # The name comes first ("Nudel-Timer 8 Minuten") or with "für" before the time ("Timer für die Pizza auf 12 Minuten").
 _NAMED = re.compile(rf"{_SET_VERB}{_ART}(?!(?:einen|den|ein|nen|noch) ?)(?P<name>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:auf|für|über|von|mit) )?(?P<span>{_SPAN})(?: (?:stellen|starten|an))?|"
                     rf"{_SET_VERB}{_ART}timer (?:für|namens) (?:(?:die|den|das|der) )?(?P<name2>[a-zäöüß]{{3,20}}) (?:(?:auf|für|über|von) )?(?P<span2>{_SPAN})(?: (?:stellen|starten))?|"
+                    rf"{_SET_VERB}für (?:(?:die|den|das|der) )?(?P<name4>[a-zäöüß]{{2,20}}) {_ART}timer (?:auf|für|über|von) (?P<span4>{_SPAN})|"
                     rf"{_SET_VERB}{_ART}timer (?P<name3>[a-zäöüß]{{3,20}}) (?:auf )?(?P<span3>{_SPAN})")
 _ANOTHER = re.compile(rf"{_SET_VERB}(?:noch einen|(?:einen |den )?(?:neuen|weiteren|zweiten|kurzen)) timer (?:auf|für|über|von) (?P<span>{_SPAN})(?: (?:stellen|starten))?")
 _NO_NAME = {"neuen", "neuer", "weiteren", "weiterer", "zweiten", "zweiter", "kurzen", "kurzzeit", "count", "einen", "den", "ein", "auf", "für", "über", "von", "mit",
@@ -48,7 +49,7 @@ _STOP_ANY = re.compile(r"(?:stopp?e?|lösche?|beende?|streiche?|brich|cancel)(?:
 _EXTEND_ANY = re.compile(rf"(?:mach|stell|verlängere?)e? (?:den |meinen )?timer (?:(?:um|noch) )*(?P<span>{_SPAN})(?: (?:länger|mehr))?|gib (?:dem )?timer noch (?P<span2>{_SPAN})")
 _LEFT_ANY = re.compile(r"(?:und )?wie (?:lange|viel zeit)(?: (?:ist|bleibt|dauert es))? noch(?: übrig)?")
 _RUNNING = re.compile(r"(?:welche|was für|wie viele) (?:timer|countdowns?) (?:laufen|sind|gibt es|habe ich|haben wir)(?: \w+){0,3}|(?:läuft|laufen)(?: \w+){0,2} timer(?: noch| gerade)?|was läuft (?:für ein|an) timer")
-_REMINDERS = re.compile(r"(?:welche|was für|wie viele) erinnerungen (?:habe ich|haben wir|gibt es|sind|stehen|hast du|laufen)(?: (?!an\b|von\b)\w+){0,4}|"
+_REMINDERS = re.compile(r"(?:welche|was für|wie viele) erinnerungen (?:habe ich|haben wir|gibt es|sind|stehen|hast du|laufen)(?: (?!an \w|von\b)\w+){0,4}|"
                         r"(?:zeig|lies|nenn|sag)e?(?: mir)? (?:meine|die|alle) erinnerungen(?: vor| an)?|(?:woran|an was) (?:wirst|willst|sollst|musst) du (?:mich|uns)(?: \w+){0,2} erinnern|"
                         r"(?:habe ich|gibt es|stehen)(?: \w+){0,2} erinnerungen(?: \w+){0,2}|meine erinnerungen")
 _FORGET = re.compile(r"(?:lösche?|streiche?|vergiss|entferne?|storniere?|nimm) (?P<all>alle |meine |die ganzen )?(?:(?:die|meine) )?erinnerung(?P<many>en)?(?: (?:an|für|mit|wegen|zu|zum|zur|ans) (?P<what>.+?))?(?: (?:raus|weg))?")
@@ -130,7 +131,7 @@ class Timekeeping:
         match = _NAMED.fullmatch(text)
         if match is None:
             return None
-        name, span = match["name"] or match["name2"] or match["name3"], match["span"] or match["span2"] or match["span3"]
+        name, span = match["name"] or match["name2"] or match["name3"] or match["name4"], match["span"] or match["span2"] or match["span3"] or match["span4"]
         seconds = when.parse_duration(span)
         if name in _NO_NAME or when.word_number(name) is not None or not seconds:
             return None
