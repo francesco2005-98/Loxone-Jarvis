@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..brain import misheard
+
 if TYPE_CHECKING:
     from ..areas import Area
     from ..house import House
@@ -92,6 +94,7 @@ class Network:
 
     def __init__(self, classes: dict[str, list[str]], meanings: dict[tuple[str, str], str] | None = None):
         self.classes = classes
+        self.people: set[str] = set()  # names in this household, in lower case
         self.meanings = meanings or {}  # (class, said) -> what it stands for, where two words mean the same
         self.words: list[tuple[str, str, str, int, int]] = []  # said, sounds, class, from, to
         self._links: list[tuple[int, int]] = []
@@ -381,6 +384,7 @@ _TALK = re.compile(r"\b(?:und|ich (?!hätte|möchte|will|brauche)|sie|er|wir|ihr
 _PLACE = re.compile(r"\b(?:nord|ost|süd|west|links|rechts|vorne|hinten|mitte|erste|zweite|dritte)\b")
 _COMPOUND = re.compile(r"\w{2}(?:licht|lampe|leuchte)\b", re.I)
 _NUMBER = re.compile(r"\d|zwanzig|dreißig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig|hundert|zehn", re.I)
+_REQUEST = re.compile(r"^\W*(?:bitte |es )?(?:kannst|könntest|würdest|machst)\b", re.I)
 _ASKS = re.compile(r"^\W*(?:jarvis\W+)?(?:wie|was|wer|wen|wem|wann|wo|woher|wohin|warum|wieso|weshalb|welche\w*|ist|sind|hat|hast|habe?|haben|"
                    r"brennt|läuft|gibt?|war|wird|darf|soll|muss)\b", re.I)
 
@@ -442,6 +446,7 @@ def build(house: "House") -> Network:
     meanings |= {("room", said): room for said, room in names.items()}
     meanings |= {("roomlight", (said + "n" if said.endswith("e") else said) + "licht"): room for said, room in names.items()}
     network = Network(classes, meanings)
+    network.people = {part.casefold() for person in house.people.list() for part in str(person.get("name", "")).split()}
     for kind, templates in _TEMPLATES.items():
         network.add(kind, *templates)
     return network
@@ -458,8 +463,11 @@ _MEANS = {
 }
 
 
+_DECIDES = {"in", "room", "roomlight", "device", "opening", "spot", "cover", "mood", "percent", "degrees"}
+
+
 def _meaning(network: Network, name: str, said: str) -> str | None:
-    if name in ("in", "room", "roomlight", "device", "opening", "spot", "cover", "mood", "percent", "degrees"):
+    if name in _DECIDES:
         return network.meanings.get((name, said), said)
     return _MEANS.get(said)
 
@@ -517,6 +525,52 @@ def may_be_order(text: str) -> bool:
     return not (_KEEPS.search(text) or _TALK.search(text)) and 4 <= len(as_sounds(text)) <= 70
 
 
+_TO_ALL = {"macht", "schaltet", "stellt", "dreht", "dimmt", "fahrt"}  # "Macht das Licht an" is an order as well.
+
+
+def _within(sound: str, heard: str) -> float:
+    """How far this word is from the most similar stretch of what was heard."""
+    prev = [0.0] * (len(heard) + 1)
+    for sign in sound:
+        row, missing = _SWAP[:, _INDEX[sign]], float(_LOOSE[_INDEX[sign]])
+        cur = [prev[0] + missing]
+        for j, other in enumerate(heard, 1):
+            cur.append(min(prev[j] + missing, cur[-1] + float(_LOOSE[_INDEX[other]]), prev[j - 1] + float(row[_INDEX[other]])))
+        prev = cur
+    return min(prev)
+
+
+_NOUNS = {"light", "lights", "shade", "device", "opening", "spot", "cover", "room", "mood"}
+_THINGS = ("heizung", "temperatur", "fenster", "alarmanlage", "musik", "lamellen", "stimmung", "szene")
+_SAFETY = re.compile(r"\b(?:fenster|dachfenster|\w*tor|garage|alarmanlage)\b")
+
+
+def _keeps_the_sense(network: Network, best: Path, said: str, text: str, heard: str) -> bool:
+    """The words that make the order were all heard, and no word that was heard plainly has gone missing."""
+    first, *others = re.findall(r"\w+", text.casefold())
+    known = {w for words in network.classes.values() for name in words for w in name.split()} | set(_THINGS) | {"alles", "alle", "überall"}
+    lead = first if first not in known | _TO_ALL and first not in said.split() else ""
+    if lead and best.kind == "order":
+        # The first word is misheard most often, but "nicht", "Papa" and "bevor" are no misheard "mach".
+        if lead in network.people or lead in misheard._MEANING:
+            return False
+        verb = network.words[best.words[0]]
+        if _MEANS.get(verb[0]) == "all":
+            return False  # "Anna" is not "alle".
+        if verb[2] not in _DECIDES | _NOUNS and verb[0] not in _THINGS and _MEANS.get(verb[0]) is None:
+            knips = verb[0] == "knips" and re.match(r"[kg]ni", lead)  # No other German order starts like that.
+            if not (knips or misheard._sounds_like_an_order(lead)) or _SAFETY.search(said):
+                return False
+            if not any(network.words[i][2] in ("percent", "degrees") or _MEANS.get(network.words[i][0]) for i in best.words):
+                return False
+    for index in best.words:
+        word, sound, name, *_ = network.words[index]
+        if (name in _NOUNS or word in _THINGS or _MEANS.get(word) in ("on", "off", "up", "down")) and _within(sound, heard) > 0.45 * len(sound):
+            return False
+    things = {w for name in _NOUNS for words in network.classes.get(name, ()) for w in words.split() if len(w) > 3} | set(_THINGS)
+    return all(w in said for w in (first, *others) if w in things)
+
+
 def guess(network: Network, texts: list[str]) -> Guess | None:
     """The sentence of the house all these versions of one utterance point to, or None."""
     texts = [t for t in dict.fromkeys(texts) if t and t.strip()]
@@ -524,7 +578,9 @@ def guess(network: Network, texts: list[str]) -> Guess | None:
         return None
     if any(re.search(r"\bnichts?\b", t, re.I) and re.search(r"\b(?:licht|lichter|lampe\w*|ich|mache?|schalte?|stelle?|dreh|fahre?)\b", t, re.I) for t in texts):
         return None  # "Mach das Licht nicht an"
-    kinds = {"ask"} if any(_ASKS.match(t) for t in texts) else {"order", "ask"}
+    if any(re.search(r"\w nichts? (?:an|aus|ein|hoch|runter|auf|zu)\b", t, re.I) for t in texts):
+        return None  # "... im Bad nicht aus" may be the end of a refusal.
+    kinds = {"ask"} if any(_ASKS.match(t) or t.rstrip().endswith("?") and not _REQUEST.match(t) for t in texts) else {"order", "ask"}
     heard = [as_sounds(t) for t in texts]
     if any(not 4 <= len(h) <= 70 for h in heard):
         return None
@@ -555,5 +611,7 @@ def guess(network: Network, texts: list[str]) -> Guess | None:
     if any(_NUMBER.search(t) for t in texts) and not any(w in best.text for w in ("prozent", " auf ", "grad", "lautstärke")):
         return None  # A number was heard, the sentence has none: "Fardi Jalousienhundert".
     length = max(min(len(h) for h in heard), 1)
+    if not all(_keeps_the_sense(network, best, best.text, t, h) for t, h in zip(texts, heard)):
+        return None
     said = " ".join(network.meanings.get((w[2], w[0]), w[0]) if w[2] == "cover" else w[0] for w in (network.words[i] for i in best.words))
     return Guess(re.sub(r"^(?:es|nun) ", "", said), cost / length, float(margin), min(p.unexplained for p in paths if p.text == best.text), best.kind)

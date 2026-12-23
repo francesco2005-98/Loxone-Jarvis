@@ -155,8 +155,8 @@ def _fix_token(word: str, spellings: dict, by_length: dict) -> str:
 
 def _join(first: str, second: str, spellings: dict, by_length: dict) -> str | None:
     """'Wohn Zimmer' -> 'Wohnzimmer' when that room exists and neither half is a name of its own."""
-    if _fold(first) in spellings or _fold(second) in spellings:
-        return None
+    if _fold(first) in spellings or _fold(second) in spellings or _fold(second) in _KEEP - {"zimmer"}:
+        return None  # "im Bad nicht aus" is no "Badlicht".
     joined = first + second
     if len(_fold(joined)) < MIN_LENGTH:
         return None

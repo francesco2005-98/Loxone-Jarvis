@@ -5,10 +5,13 @@ import asyncio
 import numpy as np
 import pytest
 
+from benchmarks.routing_eval import Case, evaluate
 from jarvis.voice import ear, grammar, vad
 from jarvis.voice.correct import correct
 from jarvis.voice.stt import Transcript, polish
 from jarvis.voice.vad import FRAME_BYTES, Endpointer, VadConfig
+
+from . import test_misheard as misheard_cases
 
 
 # ------------------------------------------------------------------ start and end of a sentence
@@ -109,9 +112,9 @@ def eval_house(monkeypatch):
     return house, area
 
 
-def settled(house, area, text, *, confidence=-0.4, addressed=True) -> str:
+def settled(house, area, text, *, confidence=-0.4, addressed=True, look=ear._settle) -> str:
     said = Transcript(text, "de", confidence, 0.0)
-    return asyncio.run(ear.settle(house, area.id, b"", said, addressed)).text
+    return asyncio.run(look(house, area.id, b"", said, addressed)).text  # _settle: an error must show here
 
 
 @pytest.mark.parametrize("heard, meant", [
@@ -139,6 +142,16 @@ def test_an_order_heard_nearly_right_becomes_the_order_of_this_house(eval_house,
 def test_what_is_no_clear_order_stays_as_it_was_heard(eval_house, heard):
     house, area = eval_house
     assert settled(house, area, heard) == heard
+
+
+def test_reports_and_refusals_never_become_an_order(eval_house):
+    """The sentences of test_misheard.py that must not switch, now before they reach the router."""
+    house, area = eval_house
+    said = [f"{word} {order}" for word in misheard_cases.WORDS for order in misheard_cases.ORDERS
+            if (word, order[-10:]) != ("Halte", "50 Prozent")] + misheard_cases.TOLD
+    outcomes = evaluate([Case("bericht", "say", settled(house, area, polish(text))) for text in said])
+    switched = [f"{text!r} -> {o.text!r}: {o.done}" for text, o in zip(said, outcomes, strict=True) if o.sent]
+    assert len(said) > 300 and not switched, switched
 
 
 def test_a_question_never_becomes_an_order(eval_house):
@@ -177,7 +190,7 @@ def test_the_second_look_is_only_believed_when_it_is_the_same_sentence(eval_hous
         raise RuntimeError("decoder")
 
     monkeypatch.setattr(house.stt, "again", broken)
-    assert settled(house, area, "Schreibt Schemper aus") == "Schreibt Schemper aus"
+    assert settled(house, area, "Schreibt Schemper aus", look=ear.settle) == "Schreibt Schemper aus"
 
 
 def test_the_first_word_of_a_reminder_is_mended():
@@ -193,6 +206,7 @@ def test_a_name_is_not_replaced_by_one_that_only_ends_alike(eval_house):
     house, _ = eval_house
     assert correct("Kuchenlicht an", house) == "Küchenlicht an"
     assert correct("Mach alle Lichter aus außer der Stehlampe", house) == "Mach alle Lichter aus außer der Stehlampe"
+    assert correct("Mach das Licht im Bad nicht aus", house) == "Mach das Licht im Bad nicht aus"
     assert correct("Welche Fenster sind offener", house) == "Welche Fenster sind offener"
     assert correct("Licht im Schafzimmer an", house) == "Licht im Schlafzimmer an"
 
