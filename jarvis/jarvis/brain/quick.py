@@ -709,6 +709,31 @@ def expand_rooms(text: str) -> list[str] | None:
     return sentences
 
 
+_PART = re.compile(r"\s*,\s*(?:und )?(?:dann )?|\s+und(?: dann)?\s+", re.I)
+_PART_STATE = (r"(?:an|aus|ein|auf|zu|hoch|rauf|runter|herunter|heller|dunkler|wärmer|kälter|auf [\wäöüß.,]+(?: ?(?:prozent|%|grad))?|"
+               r"(?:an|aus|ein)(?:schalten|machen)|(?:hoch|runter)(?:fahren|lassen|machen))")
+_PLACE_ONLY = re.compile(rf"(?:auch )?(?P<place>{_PLACE}) (?P<state>{_PART_STATE})", re.I)
+_PART_NOUN = re.compile(rf"\b(?:{_LIGHT}|{_SHADE}|(?:die )?heizung)\b", re.I)
+
+
+def carry_noun(text: str) -> str:
+    """ "Licht im Bad an, in der Küche aus": the second part is about the light too. Otherwise the text as it was."""
+    parts = [p for p in _PART.split(text.strip(" .!?")) if p]
+    if len(parts) < 2 or not re.search(rf"\b{_PART_STATE}$", parts[0], re.I) or not (noun := _PART_NOUN.search(parts[0])):
+        return text
+    said, changed = [parts[0]], False
+    for part in parts[1:]:
+        if match := _PLACE_ONLY.fullmatch(part):
+            said.append(f"{noun[0]} {match['place']} {match['state']}")
+            changed = True
+        elif re.search(rf"\b{_PART_STATE}$", part, re.I):
+            noun = _PART_NOUN.search(part) or noun
+            said.append(part)
+        else:
+            return text
+    return " und ".join(said) if changed else text
+
+
 def split_delay(text: str) -> tuple[str, int | None, str | None] | None:
     """ "Mach das Licht in fünf Minuten aus" -> ("mach das licht aus", 300, None). Timers and reminders are not meant."""
     spoken = _WAKE.sub("", _norm(text)).strip()
@@ -1019,6 +1044,15 @@ def brightness(house: "House", entry: "Entry") -> int | None:
     if 0.0 <= number <= 1.0:
         number *= 100.0
     return max(0, min(100, int(round(number))))
+
+
+def lit(house: "House", entry: "Entry") -> bool | None:
+    """Whether a light is on, None when it does not say. A level set by hand counts: no mood is active then."""
+    level = brightness(house, entry)
+    if level is not None:
+        return level > 0
+    told = house.catalog.describe_state(entry, house.miniserver.state)
+    return None if not told or told == "unbekannt" else told.casefold() not in {"aus", "0 %"}
 
 
 def shade_position(house: "House", entry: "Entry") -> int | None:

@@ -19,7 +19,7 @@ from ..brain import confirm, fallback, quick, when
 from .. import undo
 from ..brain.household import REPEAT
 from ..brain.orders import words_of
-from ..brain import affair, block_voice, normalize, saying, slots
+from ..brain import affair, block_voice, dialog, normalize, saying, slots
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.scenes import SceneNames
 from ..brain.routines import SPLIT, Routines
@@ -76,6 +76,8 @@ _POLITE_IF = re.compile(r"[, ]*\b(?:wenn|falls|sobald) (?:du (?:gerade )?(?:kann
 _VERBS = r"(?=(?:bitte )?(?:mach|schalt|stell|fahr|dreh|dimm|spiel|start|öffn|schließ|lass|setz)\w*\b)"
 # "Guten Morgen, mach das Licht an" greets and orders. "Mach heute mal die Rollos runter" means now.
 _GREETED = re.compile(rf"^(?:guten (?:morgen|tag|abend)|morgen|hallo|hi)[,.!]? (?:jarvis[,.!]? )?{_VERBS}|(?<=\w) heute (?:mal|einfach|ausnahmsweise)(?= )", re.I)
+# "Nein, mach das Licht aus" after nothing that could be corrected is simply the order.
+_NO_LEAD = re.compile(r"^(?:(?:nein|nee|nö|falsch|quatsch|ach)[,.!]? )+", re.I)
 _UNSPECIFIED_DEVICE = re.compile(
     r"(?:jarvis[, ]+)?(?:mach|mache|schalte|schalt|stell|stelle) (?:bitte )?(?:das|es|das da|die|den)"
     r" (?:bitte )?(?:an|aus|ein|auf|zu|höher|niedriger)[.!?]?", re.I,
@@ -752,7 +754,7 @@ class Coordinator:
             if self._blip(run, session) and session.pending is None and quick.parse(spoken) is None:
                 await self._drop(area, run, "Zu kurz für einen Befehl")
                 return
-            if session.pending is None and _hush(spoken):
+            if session.pending is None and _hush(spoken) and not dialog.stops(spoken, session.last_order):
                 house.events.log("voice", f"„{transcript.text}“", "Jarvis schweigt")
                 self._nothing(run.mic, "Jarvis sollte schweigen", text=transcript.text,
                               pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms)
@@ -1022,6 +1024,7 @@ class Coordinator:
         """The spoken reply and the actions taken. An empty reply means: not meant for Jarvis, stay quiet."""
         if text.casefold().strip(" .!?") in {"vergiss den kontext", "vergiss das gespräch", "forget this conversation"}:
             session.reset()
+            session.last_order = None
             return ("Gespräch vergessen." if lang == "de" else "Conversation forgotten."), []
         trace = active_switch.get()
         station = trace.station if trace else origin
@@ -1044,6 +1047,8 @@ class Coordinator:
         result = await self._route_text(session, area, text, lang, person_id, origin, followup, hold)
         if result[1] and session.undo is not None and session.undo.at < began:
             session.undo = None  # Something else was changed since: "rückgängig" must not reach past it.
+        if result[1] and session.last_order is None:
+            session.last_order = dialog.LastOrder(None, person_id, area.id)
         if "stage" not in session.route:
             self._routed(session, "lokal", "Gesprächsablauf: Rückfrage, Bestätigung oder Hinweis")
         if session.pending is not None:
@@ -1081,7 +1086,14 @@ class Coordinator:
             # A question that is still open stays open.
             self._routed(session, "lokal", "letzten Satz wiederholt")
             return said, []
+        last, session.last_order = session.last_order, None
         if session.pending is None and session.affair is None and self.house.settings.get("brain.quick"):
+            if lang == "de":
+                continued = await self._continue(session, area, text, lang, person_id, origin, followup, hold, last)
+                if continued is not None:
+                    return continued
+                if (bare := _NO_LEAD.sub("", text)) != text and quick.parse(self.normalized(bare)) is not None:
+                    text = bare
             lesson = self.routines.lesson(text, area, person_id, self._plan)
             if lesson:
                 reply, session.pending = lesson
@@ -1180,8 +1192,19 @@ class Coordinator:
                 if answer == confirm.Answer.NO:
                     return "Abgebrochen.", []
                 # A new command also ends a lesson about a scene name.
+            elif pending.kind == "gap":
+                filled = dialog.fill(pending.state, text, self.room_names(), saying.room_phrase, area.rooms[0] if area.rooms else None)
+                if filled is not None:
+                    return await self._route_text(session, area, filled, lang, person_id, origin, followup, hold)
+                if answer == confirm.Answer.NO or _hush(text):
+                    return "Abgebrochen.", []
+                if answer == confirm.Answer.YES:
+                    session.pending = pending
+                    return pending.question, []
             elif pending.kind == "choose":
-                if answer == confirm.Answer.NO:
+                offered = [e for key in pending.state["ids"] if (e := self.house.catalog.get(key)) and e.allowed and not e.critical]
+                picked = dialog.choose(text, offered, self.house, self.room_names()) if lang == "de" and offered else None
+                if picked == [] or (picked is None and answer == confirm.Answer.NO):
                     return ("Abgebrochen." if lang == "de" else "Cancelled."), []
                 label = re.sub(r"^(?:die|der|das|the) ", "", text.casefold().strip(" .!?"))
                 matches = [entry for key in pending.state["ids"] if (entry := self.house.catalog.get(key))
@@ -1190,7 +1213,9 @@ class Coordinator:
                 if not any((item := self.house.catalog.get(key)) and item.allowed and not item.critical
                            for key in pending.state["ids"]):
                     return "Die Auswahl ist nicht mehr verfügbar.", []
-                if len(matches) == 1:
+                if picked:
+                    selected, command = picked if len(picked) > 1 else picked[0], replace(pending.state["command"])
+                elif len(matches) == 1:
                     selected = matches[0]
                     command = pending.state["command"]
                 elif answer == confirm.Answer.YES:
@@ -1212,7 +1237,7 @@ class Coordinator:
                 return ("Abgebrochen." if lang == "de" else "Cancelled."), []
             # An intervening utterance consumes the pending decision.
         session.suggestion = None
-        if _UNSPECIFIED_DEVICE.fullmatch(text.strip()):
+        if _UNSPECIFIED_DEVICE.fullmatch(text.strip()) and not (previous_targets and self._followup(previous_targets, text)):
             return "Welches Gerät ist gemeint, und in welchem Raum?", []
         lesson = self.scene_names.lesson(text, area, person_id)
         if lesson:
@@ -1226,9 +1251,9 @@ class Coordinator:
                 return "Diese Szene ist nicht mehr verfügbar.", []
             command = quick.QuickCommand("scene", selected.room, "im", "mood", scene=learned["scene"])
             command_text = "Szene " + learned["scene"] + (" im " + selected.room if selected.room else "")
-        resolved_text = text
+        resolved_text = quick.carry_noun(text) if lang == "de" else text
         if previous_room:
-            resolved_text = re.sub(r"\b(?:dort|da drüben)\b", lambda _: "im " + previous_room, text, flags=re.I)
+            resolved_text = re.sub(r"\b(?:dort|da drüben)\b", lambda _: "im " + previous_room, resolved_text, flags=re.I)
             if not learned:
                 command_text = resolved_text
         addressed, rest = split_wake(text)
@@ -1293,6 +1318,7 @@ class Coordinator:
                 session.last_room, session.room_speaker = entry.room, person_id
                 if op != "bound":
                     session.last_block = block_voice.RoomAction(entry.name, entry.type, op, value, value2)
+                session.last_order = dialog.LastOrder(None, person_id, area.id, targets=[entry.short_id], block=session.last_block)
             session.pending = turn.pending
             _remember(session, text, reply)
             return reply, turn.done
@@ -1303,6 +1329,7 @@ class Coordinator:
                 command = replace(command, room=canonical)
         # A "room" the house does not have ("am Fernseher", "im Keller") is left to the slot stage.
         unknown_room = bool(command and command.room and selected is None and not repeat and not self._known_room(command.room))
+        asked = replace(command) if command else None  # Running it may turn "heller" into a level.
         instant = await self._quick(turn, command=command, selected=selected) if command and not unknown_room else None
         source = "Folgebefehl zum letzten Gerät" if continued else "lokales Muster"
         if instant is None and selected is None and not repeat and request is None and self.house.settings.get("brain.quick"):
@@ -1311,11 +1338,14 @@ class Coordinator:
                 if understood.choices and understood.command is not None:
                     session.pending = Pending("choose", understood.question, person_id=person_id, lang=lang,
                                               state={"ids": [e.short_id for e in understood.choices], "command": understood.command})
+                elif understood.gap and lang == "de":
+                    session.pending = Pending("gap", understood.question, person_id=person_id, lang=lang, state=understood.gap)
                 self._routed(session, "lokal", f"Rückfrage, {understood.reason}", understood.command)
                 _remember(session, text, understood.question)
                 return understood.question, []
             if understood is not None and understood.command is not None:
                 turn.miss = ""
+                asked = replace(understood.command)
                 instant = await self._quick(turn, command=understood.command, selected=understood.entries)
                 if instant is not None:
                     command, source = understood.command, f"Slot-Erkennung: {understood.reason}"
@@ -1326,6 +1356,7 @@ class Coordinator:
                 session.room_speaker = person_id
                 session.last_room = command.room or (area.rooms[0] if len(area.rooms) == 1 else None)
                 session.last_command = previous_command if repeat else "" if continued else command_text
+                self._note_order(session, turn, asked)
             if turn.pending is not None:
                 session.pending = turn.pending
             _remember(session, text, instant)
@@ -1357,6 +1388,181 @@ class Coordinator:
         elif turn.offer is not None:
             session.pending = turn.offer
         return reply, turn.done
+
+    # ---------------------------------------------------------- continuing the last order
+    def _note_order(self, session: AreaSession, turn: Turn, command: quick.QuickCommand) -> None:
+        """Remember an order or a question with its parts, so the next sentence may correct it or repeat it elsewhere."""
+        catalog = self.house.catalog
+        targets = [entry.short_id for entry, _, _ in turn.actions]
+        if not turn.done:
+            # "Ist das Licht in der Küche an?" - "Mach es aus": the devices the question was about.
+            asked: list = []
+            if command.kind == "status" and command.device in {"light", "shade"}:
+                probe = quick.QuickCommand("on" if command.device == "light" else "up", command.room, command.prep, command.device, scope=command.scope)
+                asked = quick.targets(self.house, turn.area, probe)[0]
+                if command.device == "light" and command.scope == "house":
+                    asked = [e for e in asked if quick.lit(self.house, e)]
+            targets = [e.short_id for e in asked if not e.critical]
+            session.last_targets, session.targets_speaker = list(targets), turn.person_id
+        session.last_order = dialog.LastOrder(command, turn.person_id, turn.area.id, switched=bool(turn.done),
+                                              targets=[t for t in dict.fromkeys(targets) if catalog.get(t)])
+
+    async def _continue(self, session, area, text, lang, person_id, origin, followup, hold, last) -> tuple[str, list[str]] | None:
+        """ "Nein, in der Küche", "doch nicht", "und im Flur auch": None when the sentence stands on its own."""
+        if last is None or not last.valid(person_id, area.id):
+            return None
+        turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin, session=session)
+        catalog = self.house.catalog
+        entries = [e for key in last.targets if (e := catalog.get(key)) is not None and e.allowed and not e.critical]
+        if dialog.stops(text, last) and entries:
+            return await self._continued(session, turn, [(quick.QuickCommand("stop", None, None, "shade"), entries)])
+        step = dialog.step(text)
+        if step is None:
+            return None
+        if step.kind in {"back", "no"}:
+            if not last.switched:
+                return None
+            if step.kind == "no":
+                session.last_order = last
+                self._routed(session, "lokal", "Widerspruch ohne Angabe")
+                return "Was war falsch? Nennen Sie mir den Raum oder das Gerät, oder sagen Sie „rückgängig“.", []
+            reply = await self.house.household.undo(turn)
+            self._routed(session, "lokal", "letzte Schaltung zurückgenommen")
+            _remember(session, text, reply)
+            return reply, turn.done
+        instead = step.kind == "instead"
+        rest = step.rest
+        command = last.command
+        rooms = dialog.places(rest, self.room_names(), area.rooms[0] if area.rooms else None)
+        if rooms and not (command is not None and command.kind == "shade" and re.match(r"\W*(?:stopp?|halt)\b", text, re.I)):
+            if command is None:
+                if last.block is None or len(rooms) != 1 or rooms[0] in (dialog.HOUSE, dialog.OUTSIDE):
+                    return None
+                request = last.block.in_room(catalog, rooms[0])
+                if request is None or len(request.actions) != 1 or request.actions[0][0].critical:
+                    return None
+                back = await self._take_back(session, turn) if instead and last.switched else ([], "")
+                reply = await self._block_request(request, turn)
+                session.last_order = dialog.LastOrder(None, person_id, area.id, targets=[request.actions[0][0].short_id], block=last.block)
+                return (reply + back[1]).strip(), back[0] + turn.done
+            return await self._elsewhere(session, turn, last, rooms, instead)
+        if instead and last.switched and entries:
+            if (change := self._changed(entries, rest)) is not None:
+                return await self._continued(session, turn, [change])
+            if command is not None and len(entries) > 1 and step.sure:
+                picked = dialog.choose(re.sub(r"^nur ", "", rest), entries, self.house, self.room_names())
+                if picked and len(picked) < len(entries):
+                    return await self._continued(session, turn, [(replace(command, scope=None), picked)], take_back=True)
+        words = rest.split()
+        if instead and step.sure and (parsed := quick.parse(self.normalized(rest))) is not None and any(w in slots.VERBS for w in words):
+            # A whole new order. The old one goes back only when this one says the same for another place.
+            back = [], ""
+            if (last.switched and command is not None and (parsed.kind, parsed.action) == (command.kind, command.action)
+                    and self._known_room(parsed.room or "") and parsed.room != command.room):
+                back = await self._take_back(session, turn)
+            reply, done = await self._route_text(session, area, rest, lang, person_id, origin, followup, hold)
+            return (reply + back[1]).strip(), back[0] + done
+        if command is None or not last.switched or not step.sure or len(words) > 5 or set(words) & (slots.VERBS | slots.OPEN):
+            return None
+        return await self._other_device(session, turn, command, rest, instead)
+
+    async def _elsewhere(self, session, turn: Turn, last, rooms: list[str], instead: bool) -> tuple[str, list[str]] | None:
+        """The last order or question again for other rooms. Nothing is taken back before the new place is clear."""
+        command = last.command
+        reading = command.kind in {"temp", "status"}
+        if not reading and command.kind not in quick.SCHEDULABLE:
+            return None
+        planned = []
+        for room in rooms:
+            if room == dialog.OUTSIDE:
+                if command.kind != "temp":
+                    return None
+                there = replace(command, room=None, prep=None, device="outside")
+            elif room == dialog.HOUSE:
+                if command.kind not in {"light", "shade", "status"}:
+                    return None
+                there = replace(command, room=None, prep=None, scope="house")
+            else:
+                there = replace(command, room=room, prep="im", scope=None if command.scope == "house" else command.scope,
+                                device=None if command.kind == "temp" else command.device)
+            if reading:
+                planned.append((there, None))
+                continue
+            probe = replace(there, action="temperature", value=20.0) if there.action == "warmer" else replace(there)
+            entries, _ = quick.targets(self.house, turn.area, probe)
+            if not entries or any(e.critical for e in entries):
+                session.last_order = last
+                where = saying.room_phrase(room) if room not in (dialog.HOUSE, dialog.OUTSIDE) else ""
+                self._routed(session, "lokal", "Fortsetzung: kein passendes Gerät am genannten Ort", there)
+                return f"{where[:1].upper()}{where[1:]} finde ich dafür kein freigegebenes Gerät. Ich habe nichts geändert.".strip(), []
+            planned.append((there, entries))
+        return await self._continued(session, turn, planned, take_back=instead and last.switched)
+
+    def _changed(self, entries: list, rest: str):
+        """ "Aus", "runter", "60 Prozent", "21 Grad": another action or value for the same devices."""
+        keys = [e.short_id for e in entries]
+        for said in (rest, f"es {rest}"):
+            if (found := self._followup(keys, said)) is not None:
+                return found
+        match = re.fullmatch(r"(?:auf )?(?P<value>\d{1,3}(?:\.\d)?|[a-zäöüß]+)(?: ?(?P<unit>grad|prozent|%))?", rest)
+        number = when.word_number(match["value"]) if match else None
+        if number is None:
+            return None
+        rooms = [e for e in entries if e.type == "IRoomControllerV2"]
+        if rooms and match["unit"] in (None, "grad") and 5 <= number <= 30:
+            return quick.QuickCommand("temperature", None, None, "climate", value=float(number)), rooms
+        if rooms or match["unit"] == "grad" or number != int(number):
+            return None
+        return self._followup(keys, f"auf {int(number)} prozent")
+
+    async def _other_device(self, session, turn: Turn, command: quick.QuickCommand, rest: str, instead: bool):
+        """ "Nein, die Stehlampe", "die Pendelleuchte auch": the same for a device called by its name."""
+        if command.kind not in {"light", "named", "kind", "dim", "shade", "color", "white"} or command.action in {"rel", "set"}:
+            return None
+        norm = self.normalized(rest)
+        rooms, _, room_words = slots._rooms(norm, self.room_names(), turn.area)
+        content = [w for w in slots._content(norm.split(), rooms) if w not in room_words and w != "nur"]
+        found, ambiguous = slots._devices(self.house, turn.area, content, rooms, None)
+        action = "dim" if command.kind == "dim" else command.action
+        fits = [e for e in found or ambiguous if not e.critical and action in ACTIONS.get(e.type, ())]
+        if not fits:
+            return None
+        kind = "shade" if command.kind == "shade" else command.kind if command.kind in {"dim", "color", "white"} else "named"
+        there = replace(command, room=None, prep=None, scope=None, kind=kind, device=fits[0].name, light_kind=None)
+        if len(fits) > 1:
+            question = f"Welches Gerät ist gemeint: {', '.join(e.name for e in fits[:4])}?"
+            back = await self._take_back(session, turn) if instead else ([], "")
+            session.pending = Pending("choose", question, person_id=turn.person_id, lang=turn.lang,
+                                      state={"ids": [e.short_id for e in fits], "command": there})
+            return question, back[0]
+        return await self._continued(session, turn, [(there, fits)], take_back=instead)
+
+    async def _take_back(self, session, turn: Turn) -> tuple[list[str], str]:
+        """(what was sent, what to say) for the order that was a misunderstanding."""
+        if session.undo is None or not session.undo.valid or not session.undo.devices:
+            return [], " Den vorherigen Zustand kenne ich nicht, das andere bleibt, wie es ist."
+        back = Turn(area=turn.area, lang=turn.lang, text=turn.text, person_id=turn.person_id, origin=turn.origin, session=session)
+        said = await self.house.household.undo(back)
+        session.undo = None
+        plain = "Ich stelle den vorherigen Zustand wieder her."
+        return back.done, " Das andere nehme ich zurück." if said.startswith(plain) else f" {said}"
+
+    async def _continued(self, session, turn: Turn, planned: list, take_back: bool = False) -> tuple[str, list[str]]:
+        back = await self._take_back(session, turn) if take_back else ([], "")
+        first = replace(planned[0][0])
+        if len(planned) == 1 or planned[0][1] is None:
+            replies = [await self._quick(turn, command=command, selected=entries) for command, entries in planned]
+            reply = " ".join(r for r in replies if r)
+            if not reply and not turn.done:
+                reply = "Das lässt sich dort gerade nicht ausführen."
+        else:
+            reply = await self._run_plan(turn, planned)
+        self._routed(session, "lokal", "Korrektur der letzten Schaltung" if take_back else "Fortsetzung der letzten Schaltung", first)
+        self._note_order(session, turn, first)
+        session.room_speaker, session.last_room = turn.person_id, first.room
+        reply = (reply + back[1]).strip()
+        _remember(session, turn.text, reply)
+        return reply, back[0] + turn.done
 
     # -------------------------------------------------------------- affairs
     async def _plan_with_gemini(self, session, area, text, lang, person_id, origin, restriction) -> tuple[str, list[str]]:
@@ -1903,7 +2109,7 @@ class Coordinator:
                     seen[entry.uuid] = cmd.action
                     actions.append((entry, cmd.action, None, None))
         if any(e.parent in seen for e, *_ in actions):
-            raise ActionError("Meinst du die gesamte Lichtgruppe oder einen einzelnen Lichtkreis?")
+            raise ActionError("Meinen Sie die gesamte Lichtgruppe oder einen einzelnen Lichtkreis?")
         return block_voice.Request(actions, group=True)
 
     async def _block_request(self, request: block_voice.Request, turn: Turn) -> str:

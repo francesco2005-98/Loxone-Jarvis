@@ -76,7 +76,7 @@ def lights() -> list[Case]:
                 for heard in _heard(text):
                     add(want, heard, "verhört")
             for text in (f"Könntest du bitte das Licht {at} {verb}", f"Kannst du mal {at} das Licht {verb}?",
-                         f"Würdest du bitte das {stem}licht {verb}?", f"Ich möchte, dass du das Licht {at} {verb[:-2] + 'st' if False else word + 'machst'}",
+                         f"Würdest du bitte das {stem}licht {verb}?", f"Ich möchte, dass du das Licht {at} {word}machst",
                          f"Sei so gut und mach das Licht {at} {word}", f"Das Licht {at} bitte {verb}", f"{at[:1].upper() + at[1:]} Licht {word}",
                          f"Bitte {at} das Licht {verb}", f"Jarvis, mach bitte das Licht {at} {word}, danke",
                          f"Mach bitte mal schnell das Licht {at} {word}", f"Die Beleuchtung {at} {word}",
@@ -231,15 +231,16 @@ def talks() -> list[Case]:
         on, off = light(room, "on"), light(room, "off")
         other = "Flur" if room != "Flur" else "Bad"
         there = ROOMS[other][0]
+        # What the light was before "an": taken back means exactly that again.
+        before = (light(room, f"dim {LEVELS[room]}") if room == "Büro" else light(room, "scene 2") if room in ("Küche", "Esszimmer") else off)
         for back in ("Mach es wieder aus", "Und wieder aus", "Wieder ausmachen", "Mach das wieder aus", "Doch wieder aus", "Schalte es wieder aus"):
             talk((f"Licht {at} an", on), (back, off))
         for also in (f"Und {there} auch", f"{there[:1].upper() + there[1:]} auch", f"Auch {there}", f"Und {there}", f"Das Gleiche {there}"):
             talk((f"Mach das Licht {at} an", on), (also, light(other, "on")))
         for fix in (f"Nein, {there}", f"Nein, ich meinte {there}", f"Ich meinte {there}", f"Nicht {at}, sondern {there}", f"Falsch, {there}"):
-            talk((f"Mach das Licht {at} an", on), (fix, f"{off};{light(other, 'on')[3:]}"))
+            talk((f"Mach das Licht {at} an", on), (fix, f"{before};{light(other, 'on')[3:]}"))
         for back in ("Doch nicht", "Nein, doch nicht", "Ach nein, doch nicht", "Mach das rückgängig"):
-            talk((f"Mach das Licht {at} an", on), (back, f"{light(room, f'dim {LEVELS[room]}')}" if room == "Büro" else
-                                                   light(room, "scene 2") if room in ("Küche", "Esszimmer") else off))
+            talk((f"Mach das Licht {at} an", on), (back, before))
     talk(("Mach das Garagentor auf", "ask"), ("Nein", "say:Abgebrochen"))
     talk(("Mach das Garagentor auf", "ask"), ("Licht im Flur an", light("Flur", "on")))
     talk(("Mach das Garagentor auf", "ask"), ("Wie spät ist es?", "say:Uhr"), ("Ja", "say:nichts offen"))
