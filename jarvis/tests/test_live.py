@@ -456,3 +456,11 @@ def test_segmenter_keeps_audio_after_first_sentence_in_batch():
     seg = Segmenter(2)
     sentence = _tone(1, 8000) + _tone(1, 0)
     assert len(seg.feed(sentence + sentence)) == 2
+
+
+def test_the_offline_page_offers_a_way_to_the_warning_of_the_browser():
+    """Without it a certificate that is no longer trusted looks like a server that is down, for good."""
+    from jarvis.main import STATIC_DIR
+
+    page = (STATIC_DIR / "sw.js").read_text("utf-8")
+    assert "Direkt öffnen" in page and "unregister()" in page
