@@ -1081,6 +1081,9 @@ class Coordinator:
             # A question that is still open stays open.
             self._routed(session, "lokal", "letzten Satz wiederholt")
             return said, []
+        if (session.pending is not None and session.pending.kind == "skill_timer"
+                and self.house.skills.yes_or_no(text) == confirm.Answer.UNCLEAR):
+            session.pending = None  # Only a suggestion: the next question takes its usual way.
         if session.pending is None and session.affair is None and self.house.settings.get("brain.quick"):
             lesson = self.routines.lesson(text, area, person_id, self._plan)
             if lesson:
@@ -1108,6 +1111,12 @@ class Coordinator:
             reply = await self.house.household.handle(turn)
             if reply is not None:
                 self._routed(session, "lokal", "Haushalt: Liste, Notiz, Verlauf oder Rücknahme")
+                session.pending = turn.pending
+                _remember(session, text, reply)
+                return reply, turn.done
+            reply = await self.house.skills.handle(turn)
+            if reply is not None:
+                self._routed(session, "lokal", "Allgemeines: Rechnen, Kalender, Uhrzeit, Küche oder Plauderei")
                 session.pending = turn.pending
                 _remember(session, text, reply)
                 return reply, turn.done
@@ -1170,11 +1179,14 @@ class Coordinator:
                 answer = _offer_answer(text)
             if pending.kind == "learn_routine" and answer == confirm.Answer.UNCLEAR:
                 answer = _offer_answer(text)
-            if pending.kind in ("learn_scene", "learn_routine", "clear_rules", "clear_list"):
+            if pending.kind == "skill_timer":
+                answer = self.house.skills.yes_or_no(text)
+            if pending.kind in ("learn_scene", "learn_routine", "clear_rules", "clear_list", "skill_timer"):
                 if answer == confirm.Answer.YES:
-                    if pending.kind == "clear_list":
+                    if pending.kind in ("clear_list", "skill_timer"):
                         turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin, session=session)
-                        return self.house.household.confirm(pending.state, turn), turn.done
+                        owner = self.house.household if pending.kind == "clear_list" else self.house.skills
+                        return owner.confirm(pending.state, turn), turn.done
                     teacher = {"learn_scene": self.scene_names, "learn_routine": self.routines}.get(pending.kind, self.house.orders)
                     return teacher.confirm(pending.state), []
                 if answer == confirm.Answer.NO:

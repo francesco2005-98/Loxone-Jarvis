@@ -1,0 +1,123 @@
+# Allgemeine Fähigkeiten: was sie beantworten, was sie weiterreichen und was sie dem Haus lassen.
+# Kategorie <TAB> Erwartung <TAB> Satz, wie in routing_cases.tsv. Nur Antworten, die an jedem Tag gelten.
+rechnen	say:391	Was ist 17 mal 23?
+rechnen	say:56	Jarvis, wie viel ist sieben mal acht
+rechnen	say:6,86	Rechne mal 48 durch 7
+rechnen	say:20,57	+ und mal drei
+rechnen	say:10,29	+ davon die Hälfte
+rechnen	say:12	Wie viel ist 15 Prozent von 80
+rechnen	say:119 Euro	100 Euro plus 19 Prozent
+rechnen	say:12	Was ist die Wurzel aus 144
+rechnen	say:Durch null	Zwölf durch null
+umrechnen	say:8,05	Wie viel sind 5 Meilen in Kilometern
+umrechnen	say:37,8	Was sind 100 Grad Fahrenheit in Celsius
+umrechnen	say:1440	Wie viele Minuten hat ein Tag
+umrechnen	say:500 Gramm	Wie viel Gramm hat ein Pfund
+umrechnen	say:Euro	Was kosten 3 Kilowattstunden bei 35 Cent
+kalender	say:Freitag	Welcher Wochentag ist der 24. Dezember 2027
+kalender	say:achtundzwanzigsten März	Wann ist Ostern 2027
+kalender	say:Tagen ist	Welcher Tag ist in 45 Tagen
+kalender	say	Wie viele Tage sind es noch bis Weihnachten?
+kalender	say:Kalenderwoche	Welche Kalenderwoche haben wir
+kalender	say:Ja	Ist 2028 ein Schaltjahr
+kalender	say	Ist morgen Feiertag?
+kalender	say:Feiertag	Wann ist der nächste Feiertag
+kalender	say:Nacht zu	Wann wird die Uhr umgestellt
+kalender	say:Stiers	Welches Sternzeichen ist der 3. Mai
+weltzeit	say:Sydney	Wie viel Uhr ist es gerade in Sydney
+weltzeit	say:New York	Wie spät ist es in den USA
+weltzeit	say:Tokio	+ und in Tokio
+weltzeit	say:als hier	Wie groß ist der Zeitunterschied zu New York
+himmel	say:Vollmond	Wann ist der nächste Vollmond
+himmel	say:Juni	Wann ist der längste Tag des Jahres
+himmel	say:Jahreszeit	+ Buchstabiere Jahreszeit
+himmel	say:Es ist	Welche Jahreszeit haben wir
+zufall	say	Wirf eine Münze
+zufall	say:zusammen	Würfle mit zwei Würfeln
+zufall	say:P	Pizza oder Pasta, entscheide du
+sprache	say:R, H, Y	Buchstabiere Rhythmus
+sprache	say:Mike, Alfa	Buchstabiere Maier mit dem NATO-Alphabet
+sprache	say:M, M, X, X	2027 in römischen Zahlen
+küche	ask	Wie lange muss ein weiches Ei kochen?
+küche	say:5 Minuten	+ Ja bitte
+küche	ask	Wie lange muss grüner Tee ziehen
+küche	say:3 Minuten	+ Ja, auf 3 Minuten
+küche	ask	Wie lange kochen Nudeln
+küche	say:Abgebrochen	+ Nein danke
+küche	ask	Wie lange muss Reis kochen
+küche	do:Lichtsteuerung Küche: off	+ Licht in der Küche aus
+küche	say:450 Gramm	Rechne 300 Gramm Mehl von 4 auf 6 Personen um
+zählen	say:Zeit	Starte die Stoppuhr
+zählen	say:Gestoppt	+ Stopp die Stoppuhr
+zählen	say:Anna und Ben	Neues Spiel mit Anna und Ben
+zählen	say:einem Punkt	+ Punkt für Anna
+zählen	say:Anna führt	+ Wie steht es
+zählen	say:eins, zwei, drei	Zähl bis drei
+plaudern	say:Guten Morgen	Guten Morgen
+plaudern	say	Hallo Jarvis
+plaudern	say	Wie geht's dir
+plaudern	say:Jarvis	Wer bist du
+plaudern	say:Licht	Was kannst du alles
+plaudern	say	Erzähl mir einen Witz
+plaudern	say	+ Noch einen
+plaudern	say	Du bist toll
+plaudern	say:Version	Welche Version hast du
+plaudern	say	Hörst du mich
+notizen	say:notiert	Merk dir, der Ersatzschlüssel liegt in der Kommode
+notizen	say:Kommode	+ Wo liegt der Ersatzschlüssel?
+notizen	say:notiert	Merk dir, Anna hat am 3. Mai Geburtstag
+notizen	say:dritten Mai	+ Wann hat Anna Geburtstag?
+# ---------------------------------------------------------------- bleibt beim Haus
+haus	do:Lichtsteuerung Wohnzimmer: dim 50	Mach das Licht im Wohnzimmer auf 50 Prozent
+haus	do:Raumregler Bad: temperature 22	Stell die Heizung im Bad auf 22 Grad
+haus	do:Lichtsteuerung Wohnzimmer: on	Guten Morgen, mach das Licht an
+haus	do:Lichtsteuerung Wohnzimmer: off	Hallo Jarvis, Licht aus
+haus	say	Stell einen Timer auf 10 Minuten
+haus	say	Wie warm ist es im Bad
+haus	say	Ist noch ein Fenster offen
+haus	say	Ist das Garagentor zu
+haus	say	Wie spät ist es
+haus	say	Welcher Tag ist heute
+haus	say:Einkaufsliste	Setz 3 Eier auf die Einkaufsliste
+haus	ask	Mach das Garagentor auf
+# ---------------------------------------------------------------- offen, klingt nur ähnlich
+offen	gemini	Wie spät war es, als die Titanic sank
+offen	gemini	Wie spät ist es auf dem Mars
+offen	gemini	Erzähl mir etwas über Witze im Mittelalter
+offen	gemini	Erzähl mir einen Witz über Katzen
+offen	gemini	Welcher Tag war der schönste deines Lebens
+offen	gemini	Wie geht es der deutschen Wirtschaft
+offen	gemini	Wie geht es dir, wenn du an Silvester denkst
+offen	gemini	Wie viel Uhr war es bei der Mondlandung in Amerika
+offen	gemini	Was ist eine Primzahl
+offen	gemini	Wie rechnet man Prozent aus
+offen	gemini	Warum gibt es Schaltjahre
+offen	gemini	Warum feiern wir Ostern
+offen	gemini	Warum wird die Uhr umgestellt
+offen	gemini	Wie entsteht Vollmond
+offen	gemini	Wie alt ist Angela Merkel
+offen	gemini	Wann hat Goethe Geburtstag
+offen	gemini	Wann wurde Einstein geboren
+offen	gemini	Wie viel wiegt ein Elefant
+offen	gemini	Wie viel sind 20 Dollar in Euro
+offen	gemini	Wie viel Kalorien hat eine Banane
+offen	gemini	Wie viele Einwohner hat Tokio
+offen	gemini	Wie ist das Wetter in Tokio
+offen	gemini	Wie lange dauert ein Flug nach New York
+offen	gemini	Was ist die Hauptstadt von Australien
+offen	gemini	Was heißt Schmetterling auf Französisch
+offen	gemini	Wie koche ich ein perfektes Ei
+offen	gemini	Wie lange muss ein Braten in den Ofen
+offen	gemini	Welche Feiertage gibt es in Japan
+offen	gemini	Wie feiert man Silvester in Spanien
+offen	gemini	Welches Sternzeichen passt zu Stier
+offen	gemini	Tee oder Kaffee, was ist gesünder
+offen	gemini	Wie steht es im Spiel Bayern gegen Dortmund
+offen	gemini	Wer war Julius Cäsar
+offen	gemini	Kannst du Klavier spielen
+offen	gemini	Wer hat dir das beigebracht
+offen	gemini	Was hat Jarvis in den Filmen alles gekonnt
+offen	gemini	Wie lange zieht sich eine Erkältung hin
+offen	gemini	Ist es sinnvoll, Eier vor dem Kochen anzustechen
+offen	gemini	Wie viele Tage sollte man Urlaub am Stück nehmen
+offen	gemini	Wie viel Trinkgeld gibt man in Italien

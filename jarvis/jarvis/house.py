@@ -12,6 +12,7 @@ from typing import Any, Coroutine
 
 from .agenda import Agenda
 from .brain.household import Household
+from .brain.skills import Skills
 from .brain.orders import Orders
 from .history import History
 from .lists import Lists
@@ -106,6 +107,7 @@ class House:
         self.lists = Lists(self.db)
         self.history = History(self)
         self.household = Household(self)
+        self.skills = Skills(self)
         self.started_at = time.time()
         self.settings.on_change(self._settings_changed)
 
