@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 import time
 import uuid
 from datetime import datetime
@@ -35,6 +36,7 @@ class TimerService:
         self._fire: FireCallback | None = None
         self._missed: MissedCallback | None = None
         self._ringing: set[asyncio.Task] = set()
+        self._rung: set[str] = set()
 
     def start(self, fire: FireCallback, missed: MissedCallback | None = None) -> None:
         self._fire = fire
@@ -48,8 +50,11 @@ class TimerService:
                 await self._task
             except asyncio.CancelledError:
                 pass
-        for task in list(self._ringing):
+        ringing = list(self._ringing)
+        for task in ringing:
             task.cancel()
+        if ringing:
+            await asyncio.wait(ringing, timeout=1.0)
 
     def parse_at(self, text: str) -> float:
         """ISO local time like 2026-11-12T18:30 in the house time zone."""
@@ -81,6 +86,12 @@ class TimerService:
         )
         self._wake.set()
         return self.get(timer_id) or {}
+
+    def put_back(self, timer: dict) -> None:
+        """A timer that was taken out to ring, but Jarvis ended first."""
+        columns = ("id", "kind", "label", "text", "due_at", "bereich_id", "lang", "origin", "created_at")
+        self._db.execute(f"INSERT OR IGNORE INTO timers({', '.join(columns)}) VALUES({', '.join('?' * len(columns))})",
+                         [timer.get(column) for column in columns])
 
     def get(self, timer_id: str) -> dict | None:
         return self._db.one("SELECT * FROM timers WHERE id = ?", (timer_id,))
@@ -137,7 +148,14 @@ class TimerService:
         self._wake.clear()
         now = time.time()
         for timer in self._db.all("SELECT * FROM timers WHERE due_at <= ? ORDER BY due_at", (now,)):
-            self._db.execute("DELETE FROM timers WHERE id = ?", (timer["id"],))
+            if timer["id"] in self._rung:
+                continue
+            try:
+                self._db.execute("DELETE FROM timers WHERE id = ?", (timer["id"],))
+            except sqlite3.Error as exc:
+                # A full disk cannot delete either. It still has to ring, and only once.
+                log.error("Timer %s nicht gelöscht: %s", timer["id"], exc)
+                self._rung.add(timer["id"])
             timer["late_s"] = now - timer["due_at"]
             if timer["late_s"] > GRACE_S.get(timer["kind"], float("inf")):
                 if self._missed:
@@ -148,9 +166,20 @@ class TimerService:
             self._ringing.add(task)
             task.add_done_callback(self._ringing.discard)
         nxt = self._db.one("SELECT MIN(due_at) AS due FROM timers")
+        if self._rung:
+            self._clear_rung()
+            return self.RETRY_S
         if nxt and nxt["due"] is not None:
             return max(0.05, min(30.0, nxt["due"] - time.time()))
         return 30.0
+
+    def _clear_rung(self) -> None:
+        """Delete what rang while nothing could be stored."""
+        try:
+            self._db.executemany("DELETE FROM timers WHERE id = ?", [(timer_id,) for timer_id in self._rung])
+        except sqlite3.Error:
+            return
+        self._rung.clear()
 
     async def _ring(self, timer: dict) -> None:
         if self._fire is None:

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+import math
 import re
 from dataclasses import dataclass
 from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .db import Database, dumps, loads
+
+log = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "gemini-3.8-flash"
 
@@ -58,6 +62,8 @@ def _str(max_len: int = 200, pattern: str | None = None, required: bool = False)
         if not isinstance(value, str):
             raise ValueError("Text erwartet")
         value = value.strip()
+        if any(ord(c) < 32 and c not in "\n\r\t" or 0xD800 <= ord(c) <= 0xDFFF for c in value):
+            raise ValueError("enthält ungültige Zeichen")
         if len(value) > max_len:
             raise ValueError(f"höchstens {max_len} Zeichen")
         if pattern and value and not re.fullmatch(pattern, value):
@@ -69,11 +75,24 @@ def _str(max_len: int = 200, pattern: str | None = None, required: bool = False)
     return check
 
 
+def _number(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError("Zahl erwartet")
+    try:
+        number = float(value)
+    except (ValueError, OverflowError):
+        raise ValueError("Zahl erwartet") from None
+    if not math.isfinite(number):
+        raise ValueError("Zahl erwartet")
+    return number
+
+
 def _int(lo: int, hi: int) -> Callable[[Any], int]:
     def check(value: Any) -> int:
-        if isinstance(value, bool):
-            raise ValueError("Zahl erwartet")
-        number = int(value)
+        number = _number(value)
+        if number != int(number):
+            raise ValueError("ganze Zahl erwartet")
+        number = int(number)
         if not lo <= number <= hi:
             raise ValueError(f"zwischen {lo} und {hi}")
         return number
@@ -83,9 +102,9 @@ def _int(lo: int, hi: int) -> Callable[[Any], int]:
 
 def _float(lo: float, hi: float) -> Callable[[Any], float]:
     def check(value: Any) -> float:
-        number = float(value)
+        number = _number(value)
         if not lo <= number <= hi:
-            raise ValueError(f"zwischen {lo} und {hi}")
+            raise ValueError(f"zwischen {lo} und {hi}".replace(".", ","))
         return round(number, 2)
 
     return check
@@ -95,7 +114,7 @@ def _coordinate(limit: float) -> Callable[[Any], float | None]:
     def check(value: Any) -> float | None:
         if value in (None, ""):
             return None
-        number = float(value)
+        number = _number(value)
         if not -limit <= number <= limit:
             raise ValueError(f"zwischen -{limit} und {limit}")
         return round(number, 5)
@@ -250,16 +269,18 @@ class Settings:
                 errors[key] = str(exc)
         if errors:
             raise SettingsError(errors)
-        for key, value in clean.items():
-            self._db.execute(
-                "INSERT INTO settings(key, value) VALUES(?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (key, dumps(value)),
-            )
-            self._cache[key] = value
+        # All or none: a form is never half saved, and the values in use are the ones that were stored.
+        self._db.executemany(
+            "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [(key, dumps(value)) for key, value in clean.items()],
+        )
+        self._cache.update(clean)
         changed = set(clean)
         for listener in list(self._listeners):
-            listener(changed)
+            try:
+                listener(changed)
+            except Exception:  # noqa: BLE001
+                log.exception("a part of the house did not take over the new settings")
         return clean
 
     def on_change(self, listener: Callable[[set[str]], None]) -> None:

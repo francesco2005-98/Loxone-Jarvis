@@ -10,11 +10,13 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from pydantic_core import PydanticCustomError
 
 from . import __version__, location
 from .brain.gemini import BrainUnavailable
 from .brain.tools import Turn
+from .events import OVERFLOW
 from .house import House
 from .lists import list_name
 from .loxone.catalog import ActionError
@@ -41,34 +43,52 @@ RECOMMENDATION = {
 }
 
 
-class PasswordBody(BaseModel):
+def _readable(value: Any) -> bool:
+    """False for text that cannot be stored: half an emoji or a zero byte, as only a broken client sends it."""
+    if isinstance(value, str):
+        return "\x00" not in value and not any("\ud800" <= c <= "\udfff" for c in value)
+    if isinstance(value, dict):
+        return all(_readable(k) and _readable(v) for k, v in value.items())
+    return all(_readable(v) for v in value) if isinstance(value, list) else True
+
+
+class Body(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def _check(cls, data: Any) -> Any:
+        if not _readable(data):
+            raise PydanticCustomError("string_unicode", "unreadable")
+        return data
+
+
+class PasswordBody(Body):
     password: str = Field(max_length=200)
 
 
-class ChangePasswordBody(BaseModel):
+class ChangePasswordBody(Body):
     current: str = Field(max_length=200)
     password: str = Field(max_length=200)
 
 
-class SentenceBody(BaseModel):
+class SentenceBody(Body):
     text: str = Field(max_length=300)
     area: str | None = None
 
 
-class ListBody(BaseModel):
+class ListBody(Body):
     list: str = Field(max_length=60)
     text: str = Field(max_length=100)
 
 
-class EnabledBody(BaseModel):
+class EnabledBody(Body):
     enabled: bool
 
 
-class SettingsBody(BaseModel):
+class SettingsBody(Body):
     values: dict[str, Any]
 
 
-class SecretBody(BaseModel):
+class SecretBody(Body):
     key: str
     value: str = Field(default="", max_length=500)
 
@@ -85,60 +105,60 @@ def sanitize_structure(data: Any) -> Any:
     return data
 
 
-class LocationQuery(BaseModel):
+class LocationQuery(Body):
     query: str = Field(min_length=2, max_length=200)
 
 
-class Coordinates(BaseModel):
+class Coordinates(Body):
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
 
 
-class PreviewBody(BaseModel):
+class PreviewBody(Body):
     lang: str = "de"
     voice: str | None = None
     text: str | None = Field(default=None, max_length=300)
 
 
-class PersonBody(BaseModel):
+class PersonBody(Body):
     name: str = Field(max_length=60)
     anrede: str = "name"
     notes: str = Field(default="", max_length=4000)
 
 
-class EnrollBody(BaseModel):
+class EnrollBody(Body):
     mic_id: str
 
 
-class AreaBody(BaseModel):
+class AreaBody(Body):
     name: str | None = Field(default=None, max_length=40)
     zone_uuid: str | None = None
     main_light: str | None = None
     rooms: list[str] | None = None
 
 
-class AnnounceBody(BaseModel):
+class AnnounceBody(Body):
     area_id: str
     text: str | None = Field(default=None, max_length=300)
     lang: str = "de"
 
 
-class MicBody(BaseModel):
+class MicBody(Body):
     name: str | None = Field(default=None, max_length=40)
     area_id: str | None = None
 
 
-class PairBody(BaseModel):
+class PairBody(Body):
     ip: str = Field(max_length=64)
     name: str = Field(max_length=64)
 
 
-class SampleBody(BaseModel):
+class SampleBody(Body):
     area: str
     source: str
 
 
-class ControlBody(BaseModel):
+class ControlBody(Body):
     voice_feedback: dict[str, dict] | None = None
     voice_commands: dict[str, str] | None = None
     allowed: bool | None = None
@@ -147,7 +167,7 @@ class ControlBody(BaseModel):
     light_kind: str | None = None
 
 
-class BulkBody(BaseModel):
+class BulkBody(Body):
     group: str
     allowed: bool
 
@@ -283,13 +303,15 @@ def build_router(house: House) -> APIRouter:
         peer = request.client.host if request.client else ""
         if limiter.blocked(ip) or peers.blocked(peer):
             raise HTTPException(429, "Zu viele Versuche. Bitte fünf Minuten warten.")
-        if not house.auth.check_password(body.password):
-            limiter.fail(ip)
-            peers.fail(peer)
+        # Counted before the slow check, or a burst of requests would all pass while the first one is still being checked.
+        limiter.fail(ip)
+        peers.fail(peer)
+        if not await asyncio.to_thread(house.auth.check_password, body.password):
             await asyncio.sleep(0.8)
             house.events.log("security", "Fehlgeschlagene Anmeldung", ip)
             raise HTTPException(401, "Passwort falsch")
         limiter.reset(ip)
+        peers.undo(peer)
         house.certs.observe(request.headers.get("host"))
         response = JSONResponse({"ok": True})
         set_cookie(response, house.auth.create_session(ip))
@@ -311,8 +333,13 @@ def build_router(house: House) -> APIRouter:
 
     @router.post("/password", dependencies=auth)
     async def change_password(body: ChangePasswordBody, request: Request) -> Response:
-        if not house.auth.check_password(body.current):
+        ip = ip_of(request)
+        if limiter.blocked(ip):
+            raise HTTPException(429, "Zu viele Versuche. Bitte fünf Minuten warten.")
+        limiter.fail(ip)
+        if not await asyncio.to_thread(house.auth.check_password, body.current):
             raise HTTPException(401, "Aktuelles Passwort falsch")
+        limiter.reset(ip)
         try:
             house.auth.set_password(body.password)
         except ValueError as exc:
@@ -883,13 +910,22 @@ def build_router(house: House) -> APIRouter:
         await ws.accept()
         sockets[ws] = ws.cookies.get(SESSION_COOKIE)
         queue = house.events.subscribe()
-        await ws.send_json({"type": "hello", "status": status(), "ts": time.time()})
+        checked = time.monotonic()
         try:
+            await ws.send_json({"type": "hello", "status": status(), "ts": time.time()})
             while True:
                 try:
                     message = await asyncio.wait_for(queue.get(), timeout=20)
                 except asyncio.TimeoutError:
                     message = {"type": "status", "status": status()}
+                if message is OVERFLOW:
+                    await ws.close(code=1013)
+                    break
+                if time.monotonic() - checked > 60:
+                    checked = time.monotonic()
+                    await close_ended_sessions()  # Also those that simply ran out.
+                    if ws not in sockets:
+                        break
                 await ws.send_json(message)
         except (WebSocketDisconnect, RuntimeError):
             pass

@@ -4,19 +4,27 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import logging
 import os
+import signal
+import socket
+import ssl
+import time
+from pathlib import Path
+from typing import IO
 
 import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from . import errors
 from .api import build_router
 from .config import Config
 from .device_api import create_device_app
 from .house import STATIC_DIR, House
-from .security import HardeningMiddleware, LanOnlyMiddleware
+from .security import BodyLimitMiddleware, HardeningMiddleware, LanOnlyMiddleware
 
 
 log = logging.getLogger("jarvis")
@@ -24,6 +32,8 @@ log = logging.getLogger("jarvis")
 
 def create_app(house: House) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    errors.install(app)
+    app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(HardeningMiddleware)
     app.add_middleware(LanOnlyMiddleware, networks=house.config.trusted_networks)
     app.include_router(build_router(house))
@@ -60,81 +70,127 @@ def create_app(house: House) -> FastAPI:
     return app
 
 
-class _SecondaryServer(uvicorn.Server):
-    """The device listener stops with the main server and leaves signals to it."""
+# A request that hangs on Gemini or Piper must not use up the ten seconds Docker waits before it kills the container.
+SHUTDOWN_S = 3
+
+
+class _Server(uvicorn.Server):
+    """Leaves the signals to serve(). uvicorn raises a caught SIGTERM again when it is done, and the process would end
+    before the house had written its history and closed the boards."""
 
     @contextlib.contextmanager
     def capture_signals(self):
         yield
 
-    def install_signal_handlers(self) -> None:  # older uvicorn
-        return
+
+def _listen(port: int, what: str) -> socket.socket:
+    """The port is taken before anything in the house starts, so a second Jarvis never rings the timers of the first."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(("0.0.0.0", port))
+    except OSError as exc:
+        sock.close()
+        raise SystemExit(f"Port {port} ({what}) ist nicht frei: {exc.strerror}. Läuft Jarvis schon?") from exc
+    sock.setblocking(False)
+    return sock
+
+
+def _claim(data_dir: Path, patience: float = 15.0) -> IO | None:
+    """One Jarvis per data volume. During a redeploy the old one may still be finishing, so the new one waits a moment."""
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        handle = open(data_dir / "jarvis.lock", "w")  # noqa: SIM115  held until the process ends
+    except OSError:
+        return None  # Opening the database explains what is wrong with the volume.
+    deadline = time.monotonic() + patience
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return handle
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise SystemExit(f"Ein anderer Jarvis arbeitet schon mit {data_dir}. Erst diesen beenden.") from None
+            time.sleep(0.5)
+        except OSError:
+            return handle  # Some network volumes cannot lock.
 
 
 async def serve() -> None:
     logging.basicConfig(
-        level=os.environ.get("JARVIS_LOG_LEVEL", "INFO"),
+        level=log_level(os.environ.get("JARVIS_LOG_LEVEL")),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     for noisy in ("uvicorn.access", "httpx", "google_genai", "aioesphomeapi"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
-    config = Config.from_env()
+    try:
+        config = Config.from_env()
+    except ValueError as exc:
+        raise SystemExit(f"Eine Umgebungsvariable ist ungültig (Ports sind Zahlen, JARVIS_TRUSTED_NETWORKS Netze wie 192.168.0.0/16): {exc}") from exc
+    http, boards = _listen(config.http_port, "Weboberfläche"), _listen(config.device_port, "Mikrofone")
+    https = _listen(config.https_port, "HTTPS") if config.https_port else None
+    claim = _claim(config.data_dir)
     house = House(config)
-    await house.start()
     app = create_app(house)
-    main = uvicorn.Server(
-        uvicorn.Config(
-            app,
-            host="0.0.0.0",
-            port=config.http_port,
-            proxy_headers=False,
-            access_log=False,
-            ws_max_size=1 << 20,
-        )
-    )
-    devices = _SecondaryServer(
-        uvicorn.Config(create_device_app(house), host="0.0.0.0", port=config.device_port, access_log=False)
-    )
-    device_task = asyncio.create_task(devices.serve())
-    secondary = [(devices, device_task)]
+    servers = [
+        (_Server(uvicorn.Config(app, proxy_headers=False, access_log=False, ws_max_size=1 << 20, timeout_graceful_shutdown=SHUTDOWN_S)), http),
+        (_Server(uvicorn.Config(create_device_app(house), proxy_headers=False, access_log=False, timeout_graceful_shutdown=SHUTDOWN_S)), boards),
+    ]
     log.info("Weboberfläche erreichbar auf Port %s", config.http_port)
-    secure = _secure_server(app, config, house)
+    secure = _secure_server(app, house) if https is not None else None
+    if https is not None and secure is None:
+        https.close()
     if secure is not None:
-        secondary.append((secure, asyncio.create_task(secure.serve())))
+        servers.append((secure, https))
         log.info(
             "Live-Modus und App über HTTPS auf Port %s. Zertifikat einmal pro Gerät installieren: http://<Server>:%s/jarvis-ca.crt",
             config.https_port,
             config.http_port,
         )
-    try:
-        await main.serve()
-    finally:
-        for server, _ in secondary:
+
+    def end(*_) -> None:
+        for server, _sock in servers:
             server.should_exit = True
-        for _, task in secondary:
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(task, timeout=5)
+
+    loop = asyncio.get_running_loop()
+    for number in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(number, end)
+    try:
+        await house.start()
+        tasks = [asyncio.create_task(server.serve(sockets=[sock])) for server, sock in servers]
+        # Whichever ends first takes the others with it: half a Jarvis is worse than a restart.
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        end()
+        await asyncio.gather(*tasks)
+    finally:
         await house.stop()
+        if claim is not None:
+            claim.close()
+        log.info("Jarvis ist beendet")
 
 
-def _secure_server(app: FastAPI, config: Config, house: House) -> uvicorn.Server | None:
-    if not config.https_port:
-        return None
+def log_level(name: str | None) -> str:
+    """A typing error in the environment must not keep the house from starting."""
+    name = (name or "INFO").strip().upper()
+    return name if name in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL") else "INFO"
+
+
+def _secure_server(app: FastAPI, house: House) -> uvicorn.Server | None:
     try:
         cert, key = house.certs.ensure()
+        ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(cert, key)
     except Exception as exc:  # noqa: BLE001
         log.warning("HTTPS nicht verfügbar, Live-Modus ohne Mikrofon: %s", exc)
         return None
-    server = _SecondaryServer(
+    server = _Server(
         uvicorn.Config(
             app,
-            host="0.0.0.0",
-            port=config.https_port,
             ssl_certfile=str(cert),
             ssl_keyfile=str(key),
             proxy_headers=False,
             access_log=False,
             ws_max_size=1 << 20,
+            timeout_graceful_shutdown=SHUTDOWN_S,
         )
     )
 

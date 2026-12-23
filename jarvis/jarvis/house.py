@@ -23,7 +23,7 @@ from .brain.config_agent import ConfigAgent
 from .brain.gemini import Brain
 from .config import Config
 from .crypto import SecretStore
-from .db import Database
+from .db import back_up, backup_path, open_database
 from .events import EventBus
 from .loxone.catalog import Catalog
 from .loxone.client import MiniserverClient
@@ -56,13 +56,16 @@ DUE_TIMEOUT = 4.0
 # The cache warm-up waits this long after the last voice activity and rests between rendered sentences.
 WARMUP_QUIET_S = 20.0
 WARMUP_GAP_S = 0.6
+# Longest wait for one part of the house when Jarvis ends. Docker kills the container after its grace period.
+STOP_S = 3.0
+BACKUP_EVERY_S = 86400.0
 FIRMWARE_DIR = STATIC_DIR / "firmware"
 
 
 class House:
     def __init__(self, config: Config):
         self.config = config
-        self.db = Database(config.db_path)
+        self.db = open_database(config.db_path)
         self.secrets = SecretStore(self.db, config.secret_key, config.data_dir)
         self.settings = Settings(self.db)
         self.events = EventBus(self.db)
@@ -137,7 +140,14 @@ class House:
     def _preload_recognition(self) -> None:
         model = self.settings.get("stt.model")
         for name in dict.fromkeys([model, early_model(model)]):
-            self.background(asyncio.to_thread(self.stt.preload, name), f"stt-preload-{name}")
+            self.background(self._preload(name), f"stt-preload-{name}")
+
+    async def _preload(self, name: str) -> None:
+        try:
+            await asyncio.to_thread(self.stt.preload, name)
+        except Exception as exc:  # noqa: BLE001
+            log.error("Erkennungsmodell %s lässt sich nicht laden: %s", name, exc)
+            self.events.log("voice", "Spracherkennung nicht bereit", f"Modell {name} lässt sich nicht laden")
 
     async def _warm_voices(self, attempts: int = 10) -> None:
         """Piper loads a voice on first use; doing that now keeps it out of the first answer."""
@@ -183,34 +193,49 @@ class House:
         await asyncio.sleep(WARMUP_GAP_S if rendered else 0.05)
 
     async def stop(self) -> None:
-        for task in list(self._tasks):
+        """Every part ends for itself: a board that does not answer must not cost the history or the open database."""
+        tasks = list(self._tasks)
+        for task in tasks:
             task.cancel()
-        await self.mics.stop()
-        await self.timers.stop()
-        await self.agenda.stop()
-        await self.audioserver.stop()
-        self.feedback.close()
-        self.sample.clear()
-        await self.miniserver.stop()
-        await self.brain.close()
+        if tasks:
+            await asyncio.wait(tasks, timeout=1.0)
+        parts = {"timers": self.timers.stop, "agenda": self.agenda.stop, "mics": self.mics.stop, "audioserver": self.audioserver.stop,
+                 "miniserver": self.miniserver.stop, "brain": self.brain.close, "traces": self._stop_traces}
+
+        async def end(name: str, stop: Any) -> None:
+            try:
+                await asyncio.wait_for(stop(), STOP_S)
+            except Exception:  # noqa: BLE001
+                log.warning("%s ließ sich nicht sauber beenden", name, exc_info=True)
+
+        await end("timers", parts.pop("timers"))  # First: an unfinished timer goes back into the database.
+        await asyncio.gather(*(end(name, stop) for name, stop in parts.items()))
+        for finish in (self.feedback.close, self.sample.clear, self.history.flush, self.db.close):
+            try:
+                finish()
+            except Exception:  # noqa: BLE001
+                log.exception("shutdown step failed")
+
+    async def _stop_traces(self) -> None:
         if getattr(self, "_trace_worker", None):
             self._trace_stop.set()
             await self._trace_worker
-        self.history.flush()
-        self.db.close()
 
     async def _save_traces(self):
+        wait = 1.0
         while True:
             pending = [(t, t.revision, t.public()) for t in self.coordinator.traces if t.saved < t.revision]
             if pending:
                 rows = [(t.id, t.timestamp, json.dumps(data)) for t, _, data in pending]
                 try:
                     await asyncio.to_thread(self.db.executemany, "INSERT OR REPLACE INTO voice_traces VALUES(?,?,?)", rows)
-                except Exception:
-                    log.exception("Sprachdiagnose konnte nicht gespeichert werden")
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("Sprachdiagnose konnte nicht gespeichert werden: %s", exc)
                     if self._trace_stop.is_set():
                         return
+                    wait = min(300.0, wait * 2)  # A full disk would otherwise fill the container log as well.
                 else:
+                    wait = 1.0
                     for trace, revision, _ in pending:
                         trace.saved = revision
             if self._trace_stop.is_set():
@@ -218,7 +243,7 @@ class House:
                     continue
                 return
             try:
-                await asyncio.wait_for(self._trace_stop.wait(), 1)
+                await asyncio.wait_for(self._trace_stop.wait(), wait)
             except asyncio.TimeoutError:
                 pass
 
@@ -249,12 +274,23 @@ class House:
 
     async def _housekeeping(self) -> None:
         while True:
-            for step in (lambda: self.events.prune(int(self.settings.get("log.retention_days"))), self.auth.prune):
+            for step in (lambda: self.events.prune(int(self.settings.get("log.retention_days"))), self.auth.prune, self.certs.renew):
                 try:
                     step()
                 except Exception:  # noqa: BLE001
                     log.exception("housekeeping step failed")
+            await self._back_up()
             await asyncio.sleep(3600)
+
+    async def _back_up(self) -> None:
+        """Once a day, and right after the first start: a copy to go on with should the database ever be damaged."""
+        copy = backup_path(self.config.db_path)
+        try:
+            if copy.exists() and 0 <= time.time() - copy.stat().st_mtime < BACKUP_EVERY_S:
+                return
+            await asyncio.to_thread(back_up, self.config.db_path)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Tägliche Sicherung der Datenbank nicht möglich: %s", exc)
 
     def _settings_changed(self, keys: set[str]) -> None:
         if keys & {"loxone.host", "loxone.user", "loxone.tls"}:
@@ -417,15 +453,24 @@ class House:
         return self.miniserver.connected
 
     async def _timer_due(self, timer: dict) -> None:
-        # Right after a restart neither devices nor audio zones are known yet.
-        await self.miniserver_ready(GRACE_S["action"] if timer.get("kind") == "action" else 45.0)
+        try:
+            # Right after a restart neither devices nor audio zones are known yet.
+            await self.miniserver_ready(GRACE_S["action"] if timer.get("kind") == "action" else 45.0)
+        except asyncio.CancelledError:
+            # Jarvis ends while it waits. The next start makes up for it, or says that it was missed.
+            self.timers.put_back(timer)
+            raise
         if timer.get("kind") == "action":
             await self.coordinator.run_scheduled(timer)
             return
         lang = timer.get("lang") or "de"
-        message = await self.due_message(timer)
-        self.events.log("timer", message)
-        await self.tell(timer.get("bereich_id"), message, lang, timer.get("origin") or "")
+        try:
+            message = await self.due_message(timer)
+            self.events.log("timer", message)
+            await self.tell(timer.get("bereich_id"), message, lang, timer.get("origin") or "")
+        except asyncio.CancelledError:
+            self.timers.put_back(timer)  # Better said twice than cut off by a restart.
+            raise
 
     async def tell(self, area_id: str | None, message: str, lang: str = "de", origin: str = "") -> None:
         """Say something nobody asked for right now: in its Bereich, on the tablet it was set from, or everywhere."""

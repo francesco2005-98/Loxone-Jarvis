@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
+import shutil
 import sqlite3
 import threading
+import time
 from pathlib import Path
 from typing import Any, Iterable
+
+log = logging.getLogger(__name__)
 
 SCHEMA = [
     # version 1
@@ -132,6 +138,83 @@ SCHEMA = [
 ]
 
 
+BROKEN = ("SQLITE_CORRUPT", "SQLITE_NOTADB")
+
+
+def open_database(path: Path) -> "Database":
+    """The database of the house. A damaged file is set aside and replaced by the last daily copy; without one, and
+    when the volume cannot be written, Jarvis says what to do instead of ending in a stack trace."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and not (healthy(path) and (path.stat().st_size or not backup_path(path).exists())):
+            _restore(path)
+        return Database(path)
+    except (OSError, sqlite3.OperationalError) as exc:
+        raise SystemExit(
+            f"Die Datenbank {path} lässt sich nicht öffnen oder beschreiben ({exc}). "
+            "Das Datenverzeichnis muss dem Benutzer 10001 gehören, beschreibbar sein und freien Platz haben."
+        ) from exc
+
+
+def healthy(path: Path) -> bool:
+    try:
+        conn = sqlite3.connect(path)
+        try:
+            return conn.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok"
+        finally:
+            conn.close()
+    except sqlite3.DatabaseError as exc:
+        if (getattr(exc, "sqlite_errorname", "") or "").startswith(BROKEN):
+            return False
+        raise
+
+
+def backup_path(path: Path) -> Path:
+    return path.with_name(path.name + ".sicherung")
+
+
+def _restore(path: Path) -> None:
+    copy = backup_path(path)
+    if not copy.exists() or not healthy(copy):
+        raise SystemExit(
+            f"Die Datenbank {path} ist beschädigt und es gibt keine brauchbare Sicherung. "
+            "Eine eigene Sicherung des Datenvolumes zurückspielen, oder die Datei umbenennen und Jarvis neu einrichten."
+        )
+    aside = path.with_name(f"{path.name}.defekt-{time.strftime('%Y%m%d-%H%M%S')}")
+    fresh = path.with_name(path.name + ".neu")
+    shutil.copyfile(copy, fresh)
+    conn = sqlite3.connect(fresh)
+    conn.execute("DELETE FROM sessions")  # Someone who was logged out since then stays logged out.
+    conn.commit()
+    conn.close()
+    os.replace(path, aside)
+    for tail in ("-wal", "-shm"):  # They belong to the damaged file and would spoil the copy.
+        path.with_name(path.name + tail).unlink(missing_ok=True)
+    os.replace(fresh, path)
+    log.error("Die Datenbank war beschädigt (jetzt %s). Jarvis läuft mit der Sicherung vom %s weiter.",
+              aside.name, time.strftime("%d.%m.%Y %H:%M", time.localtime(copy.stat().st_mtime)))
+
+
+def back_up(path: Path) -> None:
+    """The daily copy, over a connection of its own so that nobody waits for it. A damaged state never replaces a good copy."""
+    copy = backup_path(path)
+    fresh = copy.with_name(copy.name + ".neu")
+    fresh.unlink(missing_ok=True)
+    source, target = sqlite3.connect(path), sqlite3.connect(fresh)
+    try:
+        try:
+            source.backup(target)
+        finally:
+            source.close()
+            target.close()
+        if not healthy(fresh):
+            raise sqlite3.DatabaseError("die Sicherung wäre beschädigt")
+        os.chmod(fresh, 0o600)
+        os.replace(fresh, copy)
+    finally:
+        fresh.unlink(missing_ok=True)
+
+
 class Database:
     def __init__(self, path: Path | str):
         self.path = str(path)
@@ -165,7 +248,8 @@ class Database:
                 self._conn.executemany(sql, [tuple(r) for r in rows])
                 self._conn.execute("COMMIT")
             except Exception:
-                self._conn.execute("ROLLBACK")
+                if self._conn.in_transaction:  # On a full disk SQLite has rolled back itself, and a second try hid the reason.
+                    self._conn.execute("ROLLBACK")
                 raise
 
     def one(self, sql: str, params: Iterable[Any] = ()) -> dict | None:
