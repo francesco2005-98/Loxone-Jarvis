@@ -61,6 +61,7 @@ def structure() -> dict:
                             ("kue", "Raffstore Küche", "r-kue"), ("schlaf", "Rollladen Schlafzimmer", "r-schlaf"),
                             ("kind", "Rollladen Kinderzimmer", "r-kind"), ("buero", "Raffstore Büro", "r-buero")]:
         controls[f"jal-{key}"] = {"name": name, "type": "Jalousie", "uuidAction": f"jal-{key}", "room": room,
+                                  "details": {"animation": 1 if name.startswith("Rollladen") else 0},
                                   "states": {"position": f"s-jal-{key}", "shadePosition": f"s-jals-{key}"}}
     for key, room in [("wz", "r-wz"), ("bad", "r-bad"), ("schlaf", "r-schlaf"), ("buero", "r-buero"), ("kind", "r-kind")]:
         controls[f"irc-{key}"] = {"name": f"Raumregler {ROOMS[room]}", "type": "IRoomControllerV2", "uuidAction": f"irc-{key}",

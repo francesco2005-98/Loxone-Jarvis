@@ -734,7 +734,10 @@ def carry_noun(text: str) -> str:
     return " und ".join(said) if changed else text
 
 
-def split_delay(text: str) -> tuple[str, int | None, str | None] | None:
+_SPARING = re.compile(r"\b(?:außer|ausser|bis auf|ausgenommen)\b")
+
+
+def split_delay(text: str, exceptions: bool = False) -> tuple[str, int | None, str | None] | None:
     """ "Mach das Licht in fünf Minuten aus" -> ("mach das licht aus", 300, None). Timers and reminders are not meant."""
     spoken = _WAKE.sub("", _norm(text)).strip()
     if re.search(r"\b(?:timer|wecker|erinner\w*|countdown|eieruhr)\b", spoken):
@@ -751,7 +754,7 @@ def split_delay(text: str) -> tuple[str, int | None, str | None] | None:
             return None
         clock = match.group(1)
     rest = re.sub(r"\s+", " ", spoken[:match.start()] + " " + spoken[match.end():]).strip()
-    if not rest or _RESTRICTION.search(rest):
+    if not rest or _RESTRICTION.search(_SPARING.sub(" ", rest) if exceptions else rest):
         return None
     return rest, seconds, clock
 
@@ -1067,13 +1070,20 @@ def original_words(original: str, reason: str | None) -> str:
     """The reason as the speaker said it, with capitals, e.g. 'da ist das Essen fertig'."""
     if not reason:
         return ""
-    words = re.findall(r"\d+[.,]\d+|[\wäöüßÄÖÜ'-]+", original)
-    lower = [w.lower() for w in words]
-    wanted = reason.split()
+    # "24. Dezember" and "18:30" keep their marks: without them the date is lost, and nothing would match below.
+    words = re.findall(r"\d+(?:[.,:]\d+)*\.(?=\s+\w)|\d+(?:[.,:]\d+)+|[\wäöüßÄÖÜ'-]+", original)
+    bare = lambda w: w.lower().rstrip(".")  # noqa: E731
+    lower, wanted = [bare(w) for w in words], [bare(w) for w in reason.split()]
     for i in range(len(lower) - len(wanted) + 1):
         if lower[i : i + len(wanted)] == wanted:
             return " ".join(words[i : i + len(wanted)])
-    return reason
+    # A word in between was dropped or written differently: the capitals of all the others still count.
+    said, start = [], 0
+    for word in reason.split():
+        at = next((i for i in range(start, len(lower)) if lower[i] == bare(word)), None)
+        said.append(word if at is None else words[at])
+        start = start if at is None else at + 1
+    return " ".join(said)
 
 
 _LABEL_SKIP = {"jarvis", "timer", "wecker", "stunde", "stunden", "minute", "minuten", "sekunden", "sir", "uhr", "erinnerung"}

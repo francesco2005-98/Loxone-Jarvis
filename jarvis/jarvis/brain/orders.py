@@ -461,7 +461,7 @@ class Orders:
     async def later(self, turn: Turn) -> str | None:
         """ "Um 22 Uhr alle Lichter aus und die Rollos runter": more than one plain order for a single moment."""
         now = datetime.now(self.house.settings.tz)
-        text, found = words_of(turn.text), quick.split_delay(turn.text)
+        text, found = words_of(turn.text), quick.split_delay(turn.text, exceptions=True)
         if turn.lang != "de":
             return None
         if found is not None:
@@ -480,7 +480,7 @@ class Orders:
                 at += timedelta(hours=12)
             elif at <= now:
                 at += timedelta(days=1)
-        if at is None or re.search(r"\b(?:wenn|falls|sobald|nicht|außer|oder|kein\w*)\b", rest):
+        if at is None or re.search(r"\b(?:wenn|falls|sobald|nicht|oder|kein\w*)\b", rest):
             return None
         actions = await self._actions(_plain(words_of(rest)), turn)
         if isinstance(actions, str):
@@ -574,10 +574,10 @@ class Orders:
         once = _ONCE.search(text)
         if once and once["rel"] != "heute" and not music:
             return True
-        return quick.split_delay(turn.text) is not None or (_CLOCK.search(text) is not None and not re.search(r"\b(?:timer|minuten?|stunden?)\b", text))
+        return quick.split_delay(turn.text, exceptions=True) is not None or (_CLOCK.search(text) is not None and not re.search(r"\b(?:timer|minuten?|stunden?)\b", text))
 
     async def _timed(self, moment: Moment, turn: Turn) -> str | None:
-        if not moment.rest or _LEFT_OVER.search(moment.rest) or re.search(r"\b(?:wenn|falls|sobald|nicht|außer|oder|kein\w*)\b", moment.rest):
+        if not moment.rest or _LEFT_OVER.search(moment.rest) or re.search(r"\b(?:wenn|falls|sobald|nicht|oder|kein\w*)\b", moment.rest):
             return None
         rest = _plain(re.sub(r"\s+", " ", re.sub(r"\b(?:dann|einmal|immer)\b", "", moment.rest)).strip())
         actions = await self._actions(rest, turn)

@@ -289,3 +289,16 @@ def test_returning_alarm_clock(home):
     say("Stell einen Wecker für werktags 6 Uhr 30")
     assert say("Welche Wecker sind gestellt?") == "Gestellt ist ein Wecker: Werktags um 6 Uhr 30."
     assert say("Lösch den Wecker") == "Der Wecker ist gelöscht." and not house.agenda.list()
+
+
+@pytest.mark.parametrize("sentence, note", [
+    ("Merk dir, dass Ben am 24. Dezember Geburtstag hat", "Dass Ben am 24. Dezember Geburtstag hat"),
+    ("Merk dir, dass die 2. Mülltonne bei Frau Maier steht", "Dass die 2. Mülltonne bei Frau Maier steht"),
+    ("Merk dir, dass Oma am 3.5. Geburtstag hat", "Dass Oma am 3.5. Geburtstag hat"),
+    ("Merk dir, dass Lena 1,5 Liter Milch trinkt", "Dass Lena 1,5 Liter Milch trinkt"),
+    ("Merk dir: Der Handwerker kommt um 18:30 Uhr, Tel. 0170 & klingelt bei Frau Maier", "Der Handwerker kommt um 18:30 Uhr Tel 0170 & klingelt bei Frau Maier"),
+])
+def test_a_note_keeps_capitals_dates_and_decimals(home, sentence, note):
+    house, _, _, say = home
+    say(sentence)
+    assert house.settings.get("house.notes").splitlines()[-1] == note

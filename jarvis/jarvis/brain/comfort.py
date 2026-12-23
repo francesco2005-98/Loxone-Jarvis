@@ -14,6 +14,7 @@ import json
 import re
 import time
 import uuid
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +22,7 @@ from .. import overview, undo
 from ..agenda import date_text
 from ..loxone.catalog import ACTIONS
 from . import dialog, quick, saying, slots, when
+from .orders import _CLOCK, _FOR_A_WHILE
 from .tools import Pending, Turn
 
 if TYPE_CHECKING:
@@ -99,6 +101,16 @@ class Comfort:
     def _co(self):
         return self.house.coordinator
 
+    async def rehearse(self, turn: Turn) -> bool:
+        """The same orders for a later moment ("um 22 Uhr alle Lichter außer im Flur aus"): noted in the turn, nothing is sent."""
+        norm = self._co.normalized(turn.text)
+        if not norm or _ASKS.match(norm):
+            return False
+        for order in (self._groups, self._only, self._blinds, self._purpose):
+            if await order(norm, turn) is not None:
+                return bool(turn.rehearsal) and turn.pending is None and not turn.failed_devices
+        return False
+
     async def handle(self, turn: Turn) -> str | None:
         """The reply when this sentence is one of the orders above, None when it is something else."""
         if turn.lang != "de" or len(turn.text) > 160:
@@ -111,14 +123,18 @@ class Comfort:
             return None
         if (reply := await self._fade(norm, turn)) is not None:
             return reply
-        if quick.split_delay(turn.text) is not None or self.house.orders.not_now(turn):
-            return None
+        if self._timed(said) or self.house.orders.not_now(turn):
+            return None  # Another moment, or only for a while: orders.py plans that, and nothing here may run at once.
         for order in (self._groups, self._only, self._relative, self._level_and_white, self._blinds, self._purpose, self._heating):
             if (reply := await order(norm, turn)) is not None:
                 return reply
         return None
 
     # -------------------------------------------------------------- helpers
+    @staticmethod
+    def _timed(text: str) -> bool:
+        return any(p.search(text) for p in (quick._DELAY_IN, quick._DELAY_AT, _CLOCK, _FOR_A_WHILE))
+
     def _place(self, norm: str, turn: Turn) -> tuple[str, str | None, bool]:
         """(the sentence without its room, the room, whether a place was named that the house does not have)."""
         rooms, unknown, _ = slots._rooms(norm, self._co.room_names(), turn.area)
@@ -181,6 +197,8 @@ class Comfort:
     async def _groups(self, norm: str, turn: Turn) -> str | None:
         """ "Alle Lichter außer im Flur aus", "alle Rollos oben runter", "alle Heizungen auf 18 Grad"."""
         match = _EXCEPT.search(norm)
+        if match and re.search(r"\b(?:tore?|türen|tür|alarm\w*|schlösser|schloss)\b", norm[:match.start()]):
+            return "Tore, Türen und den Alarm bediene ich nur einzeln und nach Ihrem Ja. Ich habe nichts geschaltet."
         base, left_out = (norm[:match.start()].strip(" ,"), norm[match.end():].strip()) if match else (norm, "")
         if match and (state := _STATE.search(left_out)) and not _STATE.search(base):
             base, left_out = f"{base} {state['state']}", left_out[:state.start()].strip()
@@ -196,7 +214,8 @@ class Comfort:
         rooms, unknown, _ = slots._rooms(base, self._co.room_names(), turn.area)
         floor = None if rooms else self.floor(base)
         whole = _WHOLE.search(base) is not None
-        if not match and floor is None and not (group == "climate" and ("heizungen" in base.split() or whole)):
+        if not match and floor is None and not (group == "climate" and ("heizungen" in base.split() or whole)) \
+                and not (whole and action == "value"):
             return None  # An order without a group: the ordinary patterns are better at it.
         if [p for p in unknown if p not in slots.FLOOR_WORDS] and not rooms and not whole:
             return None
@@ -234,6 +253,8 @@ class Comfort:
         command = slots._command_for(group, action, detail, unit, None)
         if command is None:
             return None
+        if whole and not match and rooms is None and command.action != "rel":
+            command = replace(command, scope="house")
         pool = self._pool(group, "temperature" if group == "climate" else "dim" if command.action == "rel" else command.action, scope)
         entries = [e for e in pool if e.room not in skipped and e.uuid not in {s.uuid for s in spared}]
         for entry in list(entries):
@@ -308,7 +329,10 @@ class Comfort:
         if any(level is None for level in levels):
             return "Ich kenne den aktuellen Stand nicht. Nennen Sie mir bitte einen Wert in Prozent."
         if not any(levels):
-            return "Das Licht ist aus. Auf wie viel Prozent soll ich es stellen?"
+            question = "Das Licht ist aus. Auf wie viel Prozent soll ich es stellen?"
+            turn.pending = Pending("gap", question, person_id=turn.person_id, lang="de",
+                                   state={"wants": "percent", "text": f"{norm[:match.start()].strip()} auf {{}} Prozent {norm[match.end():].strip()}".strip()})
+            return question
         return await self._run(turn, [(quick.QuickCommand("dim", None, None, "dim", max(5, min(100, round(level * factor)))), [e])
                                       for e, level in zip(lamps, levels) if level])
 
@@ -363,6 +387,8 @@ class Comfort:
             return "Langsam dimmen kann ich in höchstens zwei Stunden. Ich habe nichts geändert." if seconds and seconds > 7200 else None
         rest = _SLOWLY.sub(" ", norm.replace(span[0], " ") if span else norm)
         rest = re.sub(r"\s+", " ", rest).strip()
+        if self._timed(rest):
+            return None
         level = re.search(r"\bauf (\d{1,3})(?: prozent)?\b", rest)
         way = re.search(r"\b(aus|an|ein|heller|dunkler|hoch|runter|herunter|ausschalten|ausmachen|ausdimmen|ausgehen|anschalten|anmachen|einschalten|hell|dunkel)(?: dimmen| machen| werden)?$", rest)
         if level:
@@ -460,7 +486,7 @@ class Comfort:
             return None
         entries, _ = quick.targets(self.house, turn.area, command)
         if command.kind == "slat":
-            entries = [e for e in entries if self.house.catalog.has_slats(e)] or entries
+            entries = [e for e in entries if self.house.catalog.has_slats(e)]
         if not entries:
             return self._missing(room, "keine Beschattung, die das kann")
         return await self._run(turn, [(command, entries)])

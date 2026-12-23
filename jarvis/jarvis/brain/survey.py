@@ -41,6 +41,9 @@ _STAT = {"mean": re.compile(r"\b(?:im (?:schnitt|durchschnitt|mittel)|durchschni
          "max": re.compile(r"\b(?:höchste\w*|höchst\w*|maximal\w*|höchstens)\b"), "min": re.compile(r"\b(?:niedrigste\w*|tiefste\w*|tiefst\w*|minimal\w*)\b")}
 _SPANS = ((r"(?:in |während )?(?:den|der) (?:letzten|vergangenen) (?P<n>\d+) (?P<unit>stunden|tagen?)|(?P<n2>\d+) (?P<unit2>stunden|tage)", None),
           (r"(?:in )?(?:der |die )?(?:letzten?|vergangenen?|diese[rn]?) woche", 7 * 24), (r"gestern", "yesterday"), (r"heute nacht|letzte nacht|in der nacht", "night"), (r"heute", "today"))
+_COUNT = re.compile(rf"wie viele (?P<what>fenster und türen|türen und fenster|fenster|türen|tore|rollos|rollläden|rolläden|rolladen|jalousien|raffstores)"
+                    rf"(?: (?:sind|stehen|habe ich|haben wir)){_FILL} (?P<how>offen|auf|geöffnet|gekippt|zu|geschlossen|unten|runter|oben|hoch){_FILL}")
+_NUMBERS = ("kein", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf")
 _LIT = re.compile(rf"(?:welche[s]? (?:licht(?:er)?|lampen?) (?:sind|ist|brennt|brennen|leuchtet|leuchten){_FILL}(?: an| eingeschaltet)?{_FILL}|"
                   rf"wo (?:brennt|brennen|ist|sind|leuchtet){_FILL}(?: das| die)?{_FILL} (?:licht(?:er)?|lampen?){_FILL}(?: an)?|"
                   rf"in welche[mn] {_ROOMS_WORD} (?:brennt|ist){_FILL}(?: das)? licht{_FILL}(?: an)?|wie viele (?:lichter|lampen) (?:sind|brennen){_FILL}(?: an)?)")
@@ -86,7 +89,7 @@ class Survey:
         said = dialog.plain(re.sub(r"%", " prozent", turn.text))
         said = re.sub(r"^(?:(?:und|ach|also|ok|okay|sag|sage|verrat|kannst du|könntest du)(?: (?:mir|uns|sagen))* )+", "", said)
         norm = self.house.coordinator.normalized(said)
-        for question in (self._temperature, self._extreme, self._out_of_range, self._yesterday, self._versus, self._trend, self._statistics, self._all_temps,
+        for question in (self._temperature, self._extreme, self._out_of_range, self._yesterday, self._versus, self._trend, self._statistics, self._all_temps, self._count,
                          self._lights, self._blinds, self._someone, self._moods, self._devices, self._help):
             for text in dict.fromkeys((said, norm)):
                 if (reply := question(text, turn)) is not None:
@@ -277,6 +280,58 @@ class Survey:
             place = saying.room_phrase(entry.room) if entry.room and entry.type == "LightControllerV2" else overview._spoken(entry)
             names.append(place + (f" auf {level} Prozent" if level and level < 100 else ""))
         return f"Licht brennt {overview.joined(names, 6)}."
+
+    def _count(self, text: str, turn: Turn) -> str | None:
+        """ "Wie viele Fenster sind offen?": the number first, then which."""
+        text, rooms, unknown = self._room_in(text, turn)
+        match = _COUNT.fullmatch(text)
+        if match is None or unknown:
+            return None
+        what, how, house = match["what"], match["how"], self.house
+        where = f" {saying.room_phrase(rooms[0])}" if len(rooms) == 1 else ""
+        opened = how in {"offen", "auf", "geöffnet", "gekippt", "oben", "hoch"}
+        if what not in {"tore", "türen", "fenster"} and "und" not in what:
+            blinds = [(e, p) for e in house.catalog.entries(only_allowed=True) if e.type == "Jalousie" and not house.catalog.is_awning(e)
+                      and (not rooms or e.room in rooms) and (p := quick.shade_position(house, e)) is not None]
+            if not blinds:
+                return f"Die Beschattung meldet mir{where} gerade keinen Stand."
+            found = [overview._spoken(e) for e, p in blinds if (p <= 2 if opened else p >= 98)]
+            return self._counted(found, 0, ("Rollo", "Rollos"), "ganz oben" if opened else "ganz unten", where)
+        if what == "tore":
+            gates = [(e, state) for e in house.catalog.entries(only_allowed=True) if e.type == "Gate" and (not rooms or e.room in rooms)
+                     and (state := holds(house, e, "open")) is not None]
+            if not gates:
+                return f"Von einem Tor{where} liegt mir kein Zustand vor."
+            return self._counted([overview._spoken(e) for e, state in gates if state == opened], 0, ("Tor", "Tore"), "offen" if opened else "zu", where)
+        if not opened:
+            closed = [n for e in house.catalog.entries(only_allowed=True) if e.type == "WindowMonitor" and (not rooms or e.room in rooms)
+                      and isinstance(n := house.miniserver.state(e.uuid, "numClosed"), (int, float))]
+            if not closed or rooms:
+                return f"Wie viele{where} zu sind, meldet mir das Haus nicht. Ich kann Ihnen sagen, was offen ist."
+            return self._counted([], int(sum(closed)), ("Fenster oder Tür", "Fenster oder Türen"), "zu", where)
+        names, unnamed, known = overview.open_things(house, rooms or None, gates=False)
+        if not known:
+            return f"Von Fenstern und Türen{where} liegt mir kein Zustand vor."
+        if how == "gekippt" and not unnamed:
+            names = [n for n in names if n.endswith("(gekippt)")]
+        if unnamed or "und" in what:
+            nouns = ("Fenster oder Tür", "Fenster oder Türen")  # The monitor counts both and does not say which.
+        else:
+            doors = what == "türen"
+            names = [n for n in names if bool(re.search(r"tür", n, re.I)) == doors]
+            nouns = ("Tür", "Türen") if doors else ("Fenster", "Fenster")
+        return self._counted(names, unnamed, nouns, "gekippt" if how == "gekippt" and not unnamed else "offen", where)
+
+    @staticmethod
+    def _counted(names: list[str], unnamed: int, nouns: tuple[str, str], state: str, where: str) -> str:
+        count = len(names) + unnamed
+        names = [n.replace(where, "") for n in names] if where else names
+        feminine = nouns[0].endswith("Tür") and not nouns[0].startswith("Fenster")
+        if not count:
+            return f"{'Keine' if feminine else 'Kein'} {nouns[0]}{where} ist {state}."
+        number = _NUMBERS[count].capitalize() if count < len(_NUMBERS) else str(count)
+        first = f"{number + 'e' if feminine and count == 1 else number} {nouns[0] if count == 1 else nouns[1]}{where} {'ist' if count == 1 else 'sind'} {state}"
+        return f"{first}: {overview.joined(names, 6)}." if names and not unnamed else f"{first}, darunter {overview.joined(names, 6)}." if names else f"{first}."
 
     def _blinds(self, text: str, turn: Turn) -> str | None:
         match = _BLINDS.fullmatch(text)

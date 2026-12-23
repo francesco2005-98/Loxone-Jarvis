@@ -2023,6 +2023,9 @@ class Coordinator:
             if block_voice.resolve(catalog, area, part) is not None:
                 return None
             found = self._resolve_part(area, None if inherited else part, norm)
+            if found is None and inherited:
+                # "Licht im Flur an und die Rollos hoch": the hall has no blinds, so the ones here are meant.
+                found = self._resolve_part(area, part, self.normalized(part))
             if found is None:
                 return None
             planned.append(found)
@@ -2032,6 +2035,9 @@ class Coordinator:
         """What this plain command would send, without sending it. None when a part is unclear, unsafe or not enabled."""
         parts = quick.expand_rooms(text) or [p.strip() for p in SPLIT.split(text) if p and p.strip()]
         turn = Turn(area=area, lang="de", text=text, origin="scheduled", rehearsal=[])
+        # An exception first of all: the block words would read past it and switch too much.
+        if quick._SPARING.search(text.casefold()):
+            return turn.rehearsal if self.house.settings.get("brain.quick") and await self.comfort.rehearse(turn) else None
         request = block_voice.resolve(self.house.catalog, area, text)
         if request is not None and request.actions:
             # "Alle Rollos im Haus runter", "Bewässerung an": already resolved to devices and functions.
@@ -2039,6 +2045,9 @@ class Coordinator:
                 return None
             results = await self.house.brain.runner.execute_all(request.actions, turn)
             return turn.rehearsal if all(r.get("ok") for r in results) else None
+        if self.house.settings.get("brain.quick") and await self.comfort.rehearse(turn):
+            return turn.rehearsal
+        turn = Turn(area=area, lang="de", text=text, origin="scheduled", rehearsal=[])
         planned = self._plan(area, [text]) or (self._plan(area, parts) if len(parts) > 1 else None)
         if planned is None or not self.house.settings.get("brain.quick"):
             return None

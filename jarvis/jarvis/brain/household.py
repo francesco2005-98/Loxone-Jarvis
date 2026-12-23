@@ -93,7 +93,10 @@ def past_text(ts: float, now: datetime) -> str:
 
 def _as_said(sentence: str, words: str) -> str:
     """The words with the capitals and the decimal comma of the sentence."""
-    return re.sub(r"(?<=\d)\.(?=\d)", ",", quick.original_words(re.sub(r"(?<=\d),(?=\d)", ".", sentence), words))
+    said = quick.original_words(re.sub(r"(?<=\d),(?=\d)", ".", sentence), words)
+    for number in re.findall(r"\d+,\d+", sentence):
+        said = said.replace(number.replace(",", "."), number)  # Only what had a comma: "am 3.5." is a date.
+    return said
 
 
 def _items(text: str) -> list[str]:
