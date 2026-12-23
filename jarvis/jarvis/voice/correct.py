@@ -32,8 +32,13 @@ _KEEP = {
     "lass", "lasse", "warte", "moment",
     # Order words close to a room or a name: "heller" and Keller, "alle" and Halle, "ganz" and Gang.
     "heller", "dunkler", "alle", "allen", "aller", "ganz", "ganze", "ganzen", "halb", "gerade", "weiter", "warten",
+    # "außer" is no "Außen", "Räume" are no room of that name.
+    "offen", "offene", "offenen", "offener",  # not "Fenster"
+    "ausser", "raum", "raume", "raumen", "zimmer", "zimmerlicht",
     "warmer", "kalter", "lauter", "leiser", "wetter", "bescheid", "sobald", "taglich",
 }
+# Last parts many names share (as _sound writes them). They must not make two names look alike.
+_TAILS = ("licht", "lampe", "zimer")
 _WORD = re.compile(r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\-]*")
 
 
@@ -71,8 +76,19 @@ def _distance(a: str, b: str, limit: int) -> int:
     return prev[-1]
 
 
+def _room_light(room: str) -> str:
+    """ "Küchenlicht": said, but not in Loxone. Without it "Kuchenlicht" became the next known name, "Außenlicht"."""
+    return "" if " " in room else f"{room}{'n' if room.endswith('e') else ''}licht"
+
+
+def _head(sound: str) -> str:
+    """What tells two compounds with the same last word apart: "kuchen" in "kuchenlicht"."""
+    return next((sound[: -len(tail)] for tail in _TAILS if sound.endswith(tail) and len(sound) > len(tail) + 1), sound)
+
+
 def _names(house) -> list[str]:
     raw = []
+    rooms = {room for area in house.areas.list() for room in area.rooms}
     for area in house.areas.list():
         raw.append(area.name)
         raw.extend(area.rooms)
@@ -81,12 +97,14 @@ def _names(house) -> list[str]:
         raw.extend(entry.aliases)
         if entry.room:
             raw.append(entry.room)
+            rooms.add(entry.room)
     for zone in house.miniserver.structure.zones():
         raw.append(zone.name)
         if zone.room:
             raw.append(zone.room)
     for person in house.people.list():
         raw.append(person["name"])
+    raw.extend(_room_light(room) for room in sorted(rooms))
     raw.extend(_LEXICON)
     return raw
 
@@ -126,6 +144,9 @@ def _fix_token(word: str, spellings: dict, by_length: dict) -> str:
         return word
     if second is not None and second[0] <= best[0]:
         return word
+    head, other = _head(sound), _head(_sound(best[1]))
+    if (head, other) != (sound, _sound(best[1])) and _distance(head, other, limit) > max(len(head), len(other)) / 2:
+        return word  # "Kuchenlicht" is not "Außenlicht".
     target = _fold(best[1])
     if fold.startswith(target) and fold[len(target):] in _PLURAL:
         return word
