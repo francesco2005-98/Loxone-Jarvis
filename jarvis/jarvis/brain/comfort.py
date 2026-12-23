@@ -204,6 +204,8 @@ class Comfort:
             base, left_out = f"{base} {state['state']}", left_out[:state.start()].strip()
         if match and not _ALL.search(base):
             return None
+        if match and re.search(r"\balles\b", base) and re.search(r" (?:auf|zu|hoch|runter)$", base):
+            return "„Alles“ ist mir dafür zu ungenau. Sagen Sie zum Beispiel „Alle Rollos außer im Büro runter“."
         words = [("heizung" if w == "heizungen" else w) for w in base.split()]
         kinds = slots._types(words, self.house) or ({"light"} if "alles" in words else set())
         value, unit = slots._value(base)

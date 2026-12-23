@@ -101,6 +101,8 @@ _SOMEONE = re.compile(rf"^(?:sich )?(?:(?:jemand|wer|etwas|bewegung)(?: sich)? (
 _IF = re.compile(r"(?:^|(?<= ))(?P<always>immer |jedes mal |jedesmal |immer dann )?(?P<word>wenn|sobald|falls)(?= )")
 _SKIP = {"der", "die", "das", "dem", "den", "des", "ein", "eine", "einer", "einem", "im", "in", "am", "an", "auf", "vom", "von", "es", "mal", "etwas",
          "draußen", "mein", "meine", "unser", "unsere", "irgendein", "irgendeine", "steht", "wieder", "noch"}
+_NOBODY = re.compile(rf"^(?:(?:niemand|keiner) (?:mehr )?(?P<place>{_AT}?)|(?P<front>{_AT}?) (?:niemand|keiner)(?: mehr)?) ist(?= |$)")
+_DARK = re.compile(r"es (?:schon |draußen |bereits |noch )*(?:(?:dunkel|finster|nacht)|(?P<light>hell|tag)) (?:ist|wird)(?= |$)")
 # Words for a kind of device and the groups or types they may stand for.
 _KINDS = {
     "fenster": {"window", "Window", "WindowMonitor", "InfoOnlyDigital"}, "tür": {"window", "gate", "InfoOnlyDigital"}, "tor": {"gate"},
@@ -356,15 +358,38 @@ class Orders:
         return " ".join(filter(None, [before, lead, after]))
 
     # ----------------------------------------------------------- conditions
+    def _both(self, text: str, area) -> tuple[dict, str, str] | None:
+        """ "es dunkel ist und jemand im Bad ist": both at once. None when it is a single condition."""
+        for cut in re.finditer(r" und (?:wenn |gleichzeitig |zugleich )?", text):
+            left, right = text[:cut.start()], text[cut.end():]
+            if night := _DARK.fullmatch(left):
+                first, second = self.condition(right, area), {"sun": "light" if night["light"] else "dark"}
+                after = first[2] if first else ""
+            else:
+                first = self.condition(left, area)
+                if first is None or first[2]:
+                    continue
+                if night := _DARK.match(right):
+                    second, after = {"sun": "light" if night["light"] else "dark"}, right[night.end():].strip()
+                elif (other := self.condition(right, area)) is not None and other[0]["uuid"] and not other[0].get("for"):
+                    second, after = {k: v for k, v in other[0].items() if k != "kind"}, other[2]
+                else:
+                    continue
+            if first is None or first[0]["uuid"] is None:
+                continue
+            return {**first[0], "and": second}, first[1], after
+        return None
+
     def condition(self, text: str, area) -> tuple[dict, str, str] | None:
         """(trigger, the subject as spoken, what follows the condition). text starts right after "wenn"."""
         catalog = self.house.catalog
         if match := _RAIN.match(text):
             entry = catalog.get(self.house.settings.get("house.rain_contact"))
             return {"kind": "state", "uuid": entry.uuid if entry else None, "is": "on"}, "es", text[match.end():].strip()
-        if match := _SOMEONE.match(text):
-            entry = self._watchable(match["place"] or match["front"], "on", area, {"PresenceDetector"})
-            return None if entry is None else ({"kind": "state", "uuid": entry.uuid, "is": "on"}, "", text[match.end():].strip())
+        for pattern, what in ((_SOMEONE, "on"), (_NOBODY, "off")):
+            if match := pattern.match(text):
+                entry = self._watchable(match["place"] or match["front"], what, area, {"PresenceDetector"})
+                return None if entry is None else ({"kind": "state", "uuid": entry.uuid, "is": what}, "", text[match.end():].strip())
         found = []
         for what, pattern in _PREDICATE:
             for match in pattern.finditer(text):
@@ -446,6 +471,8 @@ class Orders:
         if (reply := self._manage(text, turn)) is not None:
             return reply
         now = datetime.now(self.house.settings.tz)
+        if (when_ := _IF.search(text)) and _DARK.search(text) and self._both(text[when_.end():].strip(), turn.area):
+            return await self._conditional(text, turn)  # "Wenn es dunkel ist und jemand im Flur ist" is no time of day.
         moment = self.moment(text, now)
         start = moment.rest if moment else text  # "Jeden Dienstag um acht erinnere mich an ..." starts with the moment.
         if match := (_REMIND.match(text) or _WAKE_UP.match(text) or _REMIND.match(start) or _WAKE_UP.match(start)):
@@ -482,7 +509,7 @@ class Orders:
                 at += timedelta(days=1)
         if at is None or re.search(r"\b(?:wenn|falls|sobald|nicht|oder|kein\w*)\b", rest):
             return None
-        actions = await self._actions(_plain(words_of(rest)), turn)
+        actions = await self._actions(_plain(words_of(rest)), turn) or self._warmer(_plain(words_of(rest)), turn)
         if isinstance(actions, str):
             return actions
         return self._store(turn, {"kind": "date", "ts": at.timestamp()}, actions, "", True) if actions else None
@@ -506,6 +533,11 @@ class Orders:
         actions = await self._actions(order, turn) or self._warmer(order, turn)
         if isinstance(actions, str):
             return actions
+        if actions and all(a["action"] == "off" for a in actions):
+            # What is dark already stays out of it: it must not come on by itself afterwards.
+            actions = [a for a in actions if (e := self.house.catalog.find(a["uuid"])) is None or quick.lit(self.house, e) is not False]
+            if not actions:
+                return "Dort ist schon alles aus. Ich habe nichts vorgemerkt."
         if actions and all(a["action"] in ("temperature", "up", "down", "position") for a in actions):
             return await self._and_back(turn, actions, end, when.in_duration(round((end - now).total_seconds())) if span else f"um {when.human_clock(end)}")
         back = {"on": "off", "dim": "off", "scene": "off", "off": "on"}
@@ -580,7 +612,7 @@ class Orders:
         if not moment.rest or _LEFT_OVER.search(moment.rest) or re.search(r"\b(?:wenn|falls|sobald|nicht|oder|kein\w*)\b", moment.rest):
             return None
         rest = _plain(re.sub(r"\s+", " ", re.sub(r"\b(?:dann|einmal|immer)\b", "", moment.rest)).strip())
-        actions = await self._actions(rest, turn)
+        actions = await self._actions(rest, turn) or self._warmer(rest, turn)
         if isinstance(actions, str):
             return actions
         if not actions:
@@ -594,7 +626,8 @@ class Orders:
         if match is None:
             return None
         before = text[:match.start()].strip()
-        found = self.condition(text[match.end():].strip(), turn.area)
+        said_if = text[match.end():].strip()
+        found = self._both(said_if, turn.area) or self.condition(said_if, turn.area)
         if found is None:
             return None
         trigger, subject, after = found
@@ -605,7 +638,7 @@ class Orders:
         always = bool(match["always"]) or bool(re.search(r"\b(?:immer|jedes mal)\b", order))
         order = re.sub(r"\b(?:immer|jedes mal|dann)\b", "", order)
         order = _plain(re.sub(r"\s+", " ", order).strip())
-        if not order:
+        if not order or "and" in trigger and self.moment(order, datetime.now(self.house.settings.tz)) is not None:
             return None
         if trigger["uuid"] is None:
             if _TELL.match(order) or quick.parse(order):
@@ -614,6 +647,8 @@ class Orders:
         if _TELL.match(order):
             said = "es " + subject[3:] if subject.startswith("es ") else quick.original_words(turn.text, subject)
             say = self._report(trigger, said)
+            if "and" in trigger:
+                say = f"{say.rstrip('.')}, während {self.house.agenda.second_text(trigger['and'])}."
             return self._store(turn, trigger, [], say, once=not always)
         actions = await self._actions(order, turn)
         if isinstance(actions, str):

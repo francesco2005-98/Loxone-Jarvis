@@ -2081,7 +2081,7 @@ class Coordinator:
                 turn.failed_devices.extend(e.name for e in entries if e.uuid not in sent and e.name not in turn.failed_devices)
         if turn.failed_devices:
             return turn.completed_reply() if turn.done else self.house.phrases.pick("failed", turn.lang, anrede=self._anrede(turn))
-        return self.confirmation(turn)
+        return self.confirmation(turn, house_wide=len(planned) == 1 and planned[0][0].scope == "house")
 
     async def _combined(self, turn: Turn, text: str) -> str | None:
         """ "Licht an und Rollos runter", "Licht im Flur und in der Küche aus": nothing is sent before every part is clear."""
