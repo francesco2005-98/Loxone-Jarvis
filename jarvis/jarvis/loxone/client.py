@@ -118,7 +118,7 @@ class MiniserverClient:
 
     @property
     def connected(self) -> bool:
-        return self.status == "verbunden" and (self._ws is None or not self._ws.closed)
+        return self.status == "verbunden" and not getattr(self._ws, "closed", False)
 
     def qualify_reading(self, reading: str, lang: str) -> str:
         if self.connected or self.disconnected_at is None:
