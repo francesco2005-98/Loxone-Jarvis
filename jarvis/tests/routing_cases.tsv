@@ -210,7 +210,7 @@ unklar	ask	Fahr den Rollladen im Keller runter
 # ---------------------------------------------------------------- Offene Fragen und Grenzfälle: Gemini
 offen	gemini	Wie funktioniert eine Wärmepumpe?
 offen	gemini	Wer hat die Glühbirne erfunden?
-offen	gemini	Erzähl mir einen Witz
+offen	say	Erzähl mir einen Witz
 offen	gemini	Wie wird das Wetter morgen?
 offen	gemini	Was ist die Hauptstadt von Frankreich
 offen	gemini	Warum ist der Himmel blau
@@ -249,15 +249,15 @@ offen	gemini	Wie heißt die Küche in Italien
 offen	gemini	Was ist eine Lichtsteuerung
 offen	gemini	Warum ist es im Winter dunkel
 offen	gemini	Wie kalt ist es am Nordpol
-offen	gemini	Wie spät ist es in New York
-offen	gemini	Welcher Tag war gestern
+offen	say:New York ist es	Wie spät ist es in New York
+offen	say:Gestern war	Welcher Tag war gestern
 offen	gemini	Hast du gut geschlafen
 offen	gemini	Was hältst du von Smart Homes
 offen	gemini	Kannst du mir helfen, einen Brief zu schreiben
 offen	gemini	Wie oft sollte man lüften
 offen	gemini	Wie viel Energie spart ein Raffstore
 offen	gemini	Mach dir keine Sorgen
-offen	gemini	Wie geht es dir
+offen	say	Wie geht es dir
 #
 # ---------------------------------------------------------------- Abläufe nach Zeit, Sonne und Zustand (schalten nie sofort)
 ablauf	say:Werktags um 6 Uhr 30	Fahr werktags um halb sieben die Rollos im Schlafzimmer hoch
