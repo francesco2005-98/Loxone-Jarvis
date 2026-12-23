@@ -139,7 +139,7 @@ class MiniserverClient:
             return self.texts[state_uuid]
         value = self.values.get(state_uuid)
         # A sensor without a reading reports "not a number". That is no value, and "nan Grad" is no answer.
-        return value if value is None or math.isfinite(value) else None
+        return None if isinstance(value, float) and not math.isfinite(value) else value
 
     async def command(self, uuid: str, cmd: str) -> p.Reply:
         was_connected = self.connected and self._ws is not None
