@@ -62,6 +62,49 @@ Jarvis bestätigt immer das, was gespeichert wurde, und schaltet beim Einrichten
 - **Verlauf:** „Wann wurde das Garagentor zuletzt geöffnet?“, „Seit wann ist das Hoftor offen?“, „Wie oft ging das Garagentor heute auf?“, „Wie kalt war es heute Nacht draußen?“. Jarvis zeichnet dafür Zustandswechsel freigegebener Geräte auf, Messwerte höchstens alle zehn Minuten, und löscht sie nach 14 Tagen. Der Verlauf bleibt auf dem Server; nur bei einer freien Frage dazu erhält Gemini den Ausschnitt des einen Geräts.
 - **Hausbericht:** „Ist alles zu?“, „Ist im Haus alles zu und aus?“, „Statusbericht“. Offene Fenster nennt Jarvis beim Namen, auch die aus einem Fensterwächter-Baustein.
 - **Markisen:** „Markise ausfahren/einfahren“ geht in die richtige Richtung, und „alle Rollos runter“ fährt keine Markise aus. Ist der Windschutz aktiv, sagt Jarvis das, statt zu bestätigen.
+- **Notizen verwalten:** Auf der Seite „Abläufe“ stehen alle Notizen des Haushalts und der Personen einzeln. Dort lassen sie sich ergänzen und löschen.
+
+### Haus steuern ohne Gemini
+
+Diese Sätze versteht Jarvis lokal:
+
+- **Ausnahmen und Etagen:** „Alle Lichter außer im Flur aus“, „Nur die Stehlampe an“, „Alle Rollos oben runter“. Welche Räume zu „oben“ gehören, fragt Jarvis einmal und merkt es sich („Zu oben gehören Schlafzimmer, Bad und Büro“).
+- **Licht:** „Halb so hell“, „Licht zum Lesen“, „Mach es gemütlich“, „Dimm das Licht in zehn Minuten langsam aus“. Wer das Licht währenddessen von Hand verstellt, beendet das langsame Dimmen.
+- **Beschattung:** „Lamellen waagerecht“, „Mach Schatten“, „Rollo einen Spalt auf“, „Sichtschutz“.
+- **Heizung:** „Mir ist kalt“, „Heizung im Bad für eine Stunde auf 24 Grad“ (danach gilt wieder der alte Wert), „Alle Heizungen auf 18 Grad“.
+- **Gehen und Kommen:** Bei „Ich gehe zur Arbeit“, „Wir fahren in den Urlaub“ oder „Ich gehe schlafen“ nennt Jarvis, was offen oder an ist, und schaltet erst nach einem Ja. Vor einem Urlaub bietet er an, die Heizung auf 17 Grad zu senken, und bei „Ich bin wieder da“, die alten Werte wiederherzustellen.
+- **Fragen:** „Welcher Raum ist am wärmsten?“, „Welche Rollos sind unten?“, „Wie viele Fenster sind offen?“, „Ist es im Bad wärmer als gestern?“, „Welche Geräte gibt es im Bad?“
+- **Timer, Wecker, Erinnerungen:** „Nudel-Timer acht Minuten“, „Wie lange noch bei den Nudeln?“, „Verschieb den Wecker auf acht“, „Welche Erinnerungen habe ich?“, nach dem Klingeln „Noch fünf Minuten“.
+- **Abläufe mit zwei Bedingungen:** „Wenn es dunkel ist und jemand im Bad ist, mach das Licht im Bad an“. „Dunkel“ braucht den Standort des Hauses.
+- **Durchsagen:** „Sag im ganzen Haus: Das Essen ist fertig“. Durchsagen und Timer warten bis zu 20 Sekunden, wenn gerade jemand spricht.
+- **Korrekturen:** „Nein, im Flur“, „Und im Bad auch“, „Doch nicht“.
+
+Tore, Schlösser und Alarm sind von Gruppen, Abschied und Abläufen ausgenommen und brauchen immer ein gesprochenes Ja. Erkennt Jarvis die Stimme beim „Ja“ nicht, bleibt die Rückfrage 30 Sekunden offen.
+
+### Allgemeine Fähigkeiten (ohne Internet)
+
+Diese Fragen beantwortet Jarvis selbst, sofort und ohne Gemini. Was er nicht sicher versteht, geht wie bisher an Gemini.
+
+| Bereich | Beispiele |
+| --- | --- |
+| Rechnen | „Was ist 17 mal 23?“, „100 Euro plus 19 Prozent“, danach „und mal drei“ |
+| Umrechnen | „Wie viel sind 5 Meilen in Kilometern?“, „Was kosten 3 Kilowattstunden bei 35 Cent?“ |
+| Kalender | „Wie viele Tage noch bis Weihnachten?“, „Wann ist Ostern 2027?“, „Welche Kalenderwoche haben wir?“ |
+| Feiertage | „Ist morgen Feiertag?“, „Ist am 6. Januar in Bayern Feiertag?“ |
+| Weltzeit | „Wie spät ist es in New York?“, danach „und in Tokio?“ |
+| Sonne und Mond | „Wann ist Vollmond?“, „Wie lang ist der Tag heute?“ |
+| Zufall | „Wirf eine Münze“, „Würfle mit zwei Würfeln“, „Pizza oder Pasta, entscheide du“ |
+| Sprache | „Buchstabiere Rhythmus“, „2027 in römischen Zahlen“ |
+| Küche | „Wie lange muss ein weiches Ei kochen?“ (mit Angebot eines Timers), „Rechne 300 Gramm Mehl von 4 auf 6 Personen um“ |
+| Stoppuhr und Punkte | „Starte die Stoppuhr“, „Neues Spiel mit Anna und Ben“, „Punkt für Anna“ |
+| Notizen abfragen | „Merk dir, Anna hat am 3. Mai Geburtstag“, später „Wann hat Anna Geburtstag?“; „Wo liegt der Ersatzschlüssel?“ |
+| Über Jarvis | „Welche Version hast du?“, „Welche Mikrofone sind online?“, „Was war der letzte Fehler?“ |
+
+Das Bundesland für Feiertage kommt aus dem Standort des Hauses. Ohne Standort nennt Jarvis die Länder, in denen der Tag frei ist. Währungen rechnet er nicht selbst um. Stoppuhr und Punktestand gelten je Bereich und gehen bei einem Neustart verloren. Ein Timer aus der Küchenhilfe startet nur nach einem „Ja“.
+
+### Was kann ich sagen?
+
+Die Seite „Sätze“ zeigt Beispielsätze nach Themen, durchsuchbar und mit den Räumen des eigenen Hauses. Ein Klick auf einen Satz oder ein eigener Satz im Feld „Ausprobieren“ zeigt, wie Jarvis ihn versteht: was er antworten würde, welche Bausteine er schalten würde und ob die Frage an Gemini ginge. Dabei wird nichts geschaltet, gespeichert oder gesendet.
 
 ### Was sonst noch ohne Gemini läuft
 
@@ -174,6 +217,13 @@ Daten liegen im Volume `jarvis-data` (SQLite). Zugangsdaten sind dort mit AES-GC
 5. Die Seite öffnen und das Oberflächen-Passwort festlegen (mindestens 10 Zeichen).
 
 Jarvis antwortet nur Adressen aus privaten Netzen, auch hinter dem Coolify-Proxy. Keine Portweiterleitung im Router einrichten, auch keine IPv6-Freigabe für den Server: Docker kann IPv6-Anfragen über eine interne Adresse weiterreichen, die dann wie das Hausnetz aussieht. Wer das ausschließen möchte, bindet die Ports in `docker-compose.yml` an die IPv4-Adresse des Servers, zum Beispiel `"192.168.1.10:8500:8500"`. Das Passwort lässt sich oben rechts in der Oberfläche ändern; danach sind alle anderen Sitzungen abgemeldet. Wer zusätzlich sperren will: ausgehend nur `generativelanguage.googleapis.com` erlauben.
+
+### Neustart, Sicherung und Störungen
+
+- **Beenden:** Jarvis speichert beim Beenden Verlauf und offene Timer. Ein Timer, der genau dann fällig ist, klingelt nach dem Neustart.
+- **Tägliche Sicherung:** Einmal am Tag legt Jarvis im Datenvolume eine Kopie der Datenbank an (`jarvis.sqlite3.sicherung`). Ist die Datenbank beim Start beschädigt, läuft er mit dieser Kopie weiter und hebt die defekte Datei auf. Gegen den Verlust des ganzen Volumes hilft nur eine eigene Sicherung, zu der auch `secret.salt` und `JARVIS_SECRET_KEY` gehören.
+- **Ein Jarvis pro Datenvolume:** Ein zweiter Start mit demselben Volume wartet kurz und beendet sich dann mit einem Hinweis.
+- **Ohne Stimme:** Fällt Piper aus, schaltet Jarvis weiter und versucht es von selbst erneut. Lief Piper vorher schon einmal, sagt er mit einem aufgezeichneten Satz, dass die Sprachausgabe gestört ist.
 
 ## Einrichten in der Oberfläche
 
