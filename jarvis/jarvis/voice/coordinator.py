@@ -19,7 +19,7 @@ from ..brain import confirm, fallback, quick, when
 from .. import undo
 from ..brain.household import REPEAT
 from ..brain.orders import words_of
-from ..brain import affair, block_voice, dialog, misheard, normalize, saying, slots
+from ..brain import affair, block_voice, colloquial, dialog, misheard, normalize, saying, slots
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.comfort import FADE, Comfort
 from ..brain.scenes import SceneNames
@@ -1329,11 +1329,19 @@ class Coordinator:
                 ("wert", command.value if command.value is not None else command.scene), ("umfang", command.scope),
             ) if value not in (None, "")}
 
+    def _taught(self, area, text: str) -> bool:
+        """A sentence this household gave a meaning of its own: a routine, a scene or a block bound to it."""
+        return bool(self.routines.get(area.id, text)) or (area.id, text.strip(" .!?").casefold()) in self.scene_names.names or any(
+            op == "bound" for _, op, *_ in getattr(block_voice.resolve(self.house.catalog, area, text), "actions", ()))
+
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
         text = _POLITE_IF.sub("", text).strip(" ,") or text
         text = _GREETED.sub("", text)
         if lang == "de":
             text = misheard.as_order(text)
+            if session.pending is None and session.affair is None and self.house.settings.get("brain.quick"):
+                if (meant := colloquial.meant(text, self.room_names())) and not self._taught(area, text):
+                    text = meant
         if lang == "de" and REPEAT.match(words_of(text)) and (said := session.last_spoken or self._recent_said(area.id)):
             # A question that is still open stays open.
             self._routed(session, "lokal", "letzten Satz wiederholt")
@@ -1384,8 +1392,7 @@ class Coordinator:
                 session.pending = turn.pending
                 _remember(session, text, reply)
                 return reply, turn.done
-            taught = (area.id, text.strip(" .!?").casefold()) in self.scene_names.names or any(
-                op == "bound" for _, op, *_ in getattr(block_voice.resolve(self.house.catalog, area, text), "actions", ()))
+            taught = self._taught(area, text)
             # A sentence bound to a block or taught as a scene keeps its meaning.
             for part, why in () if taught else ((self.messages, "Durchsage oder Höflichkeit"), (self.timekeeping, "Timer, Wecker oder Erinnerung"), (self.account, "Auskunft über das eigene Tun"), (self.survey, "Auskunft über das Haus"),
                               (self.comfort, "mehrere Geräte oder Ablauf im Haus")):
@@ -1604,6 +1611,7 @@ class Coordinator:
                     combined = await self._combined(turn, resolved_text)
                     if combined is not None:
                         self._routed(session, "lokal", "mehrere Befehle in einem Satz")
+                        session.pending = turn.pending
                         _remember(session, text, combined)
                         return combined, turn.done
         if request is not None:
@@ -2369,8 +2377,33 @@ class Coordinator:
         parts = quick.expand_rooms(body) or self._per_room(body) or [p.strip() for p in SPLIT.split(body) if p and p.strip()]
         planned = self._plan(turn.area, parts) if len(parts) >= 2 else None
         if planned is None:
-            return None
+            return await self._with_question(turn, parts) if 2 <= len(parts) <= 4 else None
         return await self._run_plan(turn, planned)
+
+    async def _with_question(self, turn: Turn, parts: list[str]) -> str | None:
+        """ "Schließ das Garagentor und mach das Licht aus": the light at once, for the gate the usual question."""
+        def gate(part: str):
+            norm = self.normalized(part)
+            understood = slots.understand(norm, self.house, turn.area, self.room_names())
+            if understood is not None and understood.command is not None and understood.entries and not understood.question:
+                command, entries = understood.command, understood.entries
+            else:
+                command, entries = quick.parse(norm), None
+            return (command, entries) if command is not None and command.kind in ("gate", "alarm") else None
+
+        guarded = [p for p in parts if gate(p)]
+        rest = [p for p in parts if p not in guarded]
+        planned = self._plan(turn.area, rest) if len(guarded) == 1 and rest else None
+        if planned is None:
+            return None
+        asked = Turn(area=turn.area, lang=turn.lang, text=guarded[0], person_id=turn.person_id, origin=turn.origin, session=turn.session)
+        command, entries = gate(guarded[0])
+        question = await self._quick(asked, command=command, selected=entries)
+        if asked.pending is None or asked.done:
+            return None  # Nothing guarded after all, or no such device: the whole sentence takes its usual way.
+        reply = await self._run_plan(turn, planned)
+        turn.pending = asked.pending
+        return f"{reply} {question}"
 
     def _lights_with_exception(self, area, text):
         """Subtract one exactly named circuit only from an independently addressable group."""

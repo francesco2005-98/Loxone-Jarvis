@@ -52,6 +52,9 @@ _USED = re.compile(rf"(?:(?:wie viel|wieviel|wie viele) {_POWER} (?:haben wir|ha
                    rf"was (?:haben wir|habe ich|hat das haus)(?: {_SPAN.replace('<span>', '<span2>').replace('<days>', '<days2>')})?(?: (?:an|für) {_POWER})? verbraucht|"
                    rf"(?:(?:wie (?:hoch )?(?:war|ist)|was (?:war|ist)) )?(?:der |unser |mein )?(?:strom|energie)?verbrauch(?: von| für)? {_SPAN.replace('<span>', '<span3>').replace('<days>', '<days3>')}(?: gewesen)?)")
 _NOT_USE = re.compile(r"solar|photovolt|\bpv\b|einspeis|erzeug|ertrag|batterie|speicher|produktion", re.I)
+_SUN = re.compile(r"solar|photovolt|\bpv\b|erzeug|ertrag|produktion", re.I)
+_MADE = re.compile(r"(?:wie ?viel(?: strom| energie)?|was) (?:produziert|produzieren|erzeugt|erzeugen|liefert|bringt|macht|kommt|gewinnen|gewinnt)(?: gerade| aktuell| denn)*(?: wir| (?:die|unsere|der|vom|von der) (?P<what>solar\w*|photovoltaik\w*|pv(?: ?anlage)?|dach))"
+                   r"(?: gerade| aktuell| im moment| momentan| jetzt| an strom| strom)*")
 _WHOLE = re.compile(r"haus|gesamt|strom|verbrauch|bezug|netz|zähler", re.I)
 
 
@@ -77,7 +80,7 @@ class Account:
         if turn.lang != "de" or len(turn.text) > 140:
             return None
         text = re.sub(r"\b(?:bitte|mal|doch|sag mir|sag|jarvis)\b ?", "", words_of(turn.text)).strip()
-        for part in (self._what, self._why, self._used):
+        for part in (self._what, self._why, self._used, self._made):
             if (reply := part(text, turn)) is not None:
                 return reply
         return None
@@ -234,6 +237,14 @@ class Account:
         amounts = lines[0][1] if len(lines) == 1 else overview.joined([f"{e.name} {amount}" for e, amount in lines])
         note = f" Meine Aufzeichnung beginnt allerdings erst {past_text(first, now)}." if first else ""
         return self.house.miniserver.qualify_reading(f"{said} {'waren' if end < now else 'sind'} es {amounts}.{note}", "de")
+
+    def _made(self, text: str, turn: Turn) -> str | None:
+        """ "Wie viel Strom liefert die Solaranlage?" Only where the project has a meter for it."""
+        if not _MADE.fullmatch(text):
+            return None
+        lines = [f"{e.name}: {value}" for e in self.house.catalog.entries(only_allowed=True)
+                 if e.type == "Meter" and _SUN.search(e.name) and (value := self.house.catalog.describe_state(e, self.house.miniserver.state))]
+        return self.house.miniserver.qualify_reading(". ".join(lines[:3]) + ".", "de") if lines else None
 
     def _meters(self) -> list["Entry"]:
         """The meters that count what the house uses, the main one alone when its name says so."""

@@ -38,7 +38,7 @@ _ACTION_WORD = re.compile(r"\b(?:an|ein|aus|auf|zu|hoch|runter|heller|dunkler|ei
 _UNIT = r"(?:prozent|%|grad|°|minuten?|stunden?|sekunden?|uhr|stufe)"
 
 
-def _numbers(text: str) -> str:
+def numbers(text: str) -> str:
     words = text.split(" ")
     out: list[str] = []
     for index, word in enumerate(words):
@@ -111,7 +111,7 @@ def basic(text: str) -> str:
     text = re.sub(r"\b(licht|heizung|temperatur|rollos?|rol{2,3}[aä]den|jalousien?|raffstores?) ins (?=[a-zäöüß]+ (?:auf \S+ (?:grad|prozent)|an|aus|ein|hoch|runter|zu)$)", r"\1 im ", text)
     text = re.sub(r"^((?:welche|sind|ist|wie viele)\b.*) offener$", r"\1 offen", text)
     text = re.sub(r"\s+(?:ja|okay|ok|gell|ne|oder)$", "", re.sub(r"\s+", " ", text).strip())
-    text = _numbers(re.sub(r"\s+", " ", text).strip())
+    text = numbers(re.sub(r"\s+", " ", text).strip())
     return re.sub(r"\s+", " ", text).strip()
 
 
