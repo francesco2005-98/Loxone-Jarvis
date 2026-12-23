@@ -39,6 +39,18 @@ Nach einer Schaltung beziehen sich „Mach es wieder aus“, „Wieder hoch“, 
 
 Zusammengesetzte Namen werden zerlegt: „Wandlampe“ findet die „Wandleuchte“, „Fernsehlicht“ und „LED-Streifen“ den „LED Streifen TV“, „Stehlampe“ die „Stehlampe Ecke“. „Mach das Licht am Fernseher im Wohnzimmer an“ geht in beiden Reihenfolgen lokal. Passen zwei Geräte gleich gut, fragt Jarvis nach. Kennt der Sofortweg einen genannten Namen nicht („Alles aus“, „Mach die Kaffeemaschine an“), entscheidet Gemini mit Gesprächsverlauf und Geräteliste, statt abzusagen. Meldet ein per Sprache geschaltetes Licht fünf Sekunden lang nichts zurück und ist es nicht im gewünschten Zustand, sagt Jarvis im Bereich einmal „… hat nicht reagiert“.
 
+### Abläufe: Zeitpläne, Sonnenstand und „Sag Bescheid, wenn …“
+
+Dauerhafte Aufträge richtet man mit einem Satz ein, am Mikrofon oder auf der Seite „Abläufe“:
+
+- **Uhrzeit:** „Fahr werktags um halb sieben die Rollos im Schlafzimmer hoch“, „Mach morgen um 7 das Licht im Flur an“, „Mach am 24.12. um 17 Uhr den Gartenstrahler an“.
+- **Sonne:** „Mach jeden Tag eine halbe Stunde vor Sonnenuntergang das Außenlicht an“, „Wenn es dunkel wird, mach das Außenlicht an“ (eine halbe Stunde nach Sonnenuntergang). Dafür muss der Standort eingetragen sein. „Bei Sonnenuntergang …“ ohne „jeden Tag“ oder „immer“ gilt einmal.
+- **Zustand:** „Wenn das Garagentor aufgeht, mach das Licht im Flur an“, „Sag mir Bescheid, wenn das Garagentor länger als zehn Minuten offen ist“, „Sag Bescheid, wenn die Temperatur im Schlafzimmer unter 17 Grad fällt“. „Sag Bescheid, wenn …“ und „sobald …“ gelten einmal, „immer wenn …“ und „wenn …, mach …“ jedes Mal.
+- **Erinnerungen:** „Erinnere mich jeden Montag um 19 Uhr an die Mülltonne“, „Weck mich werktags um sechs Uhr“.
+- **Verwalten:** „Welche Abläufe gibt es?“, „Pausiere den Ablauf Nummer 1“, „Lösch die Regel für das Büro“, „Lösche alle Regeln“ (mit Rückfrage).
+
+Jarvis bestätigt immer das, was gespeichert wurde, und schaltet beim Einrichten nichts. Ein Zustand löst nur aus, wenn er sich ändert, nicht beim Neustart oder wenn die Verbindung zum Miniserver wiederkommt. Löst ein Ablauf sich selbst in schneller Folge aus, wird er angehalten. War Jarvis zur vorgesehenen Zeit aus, holt er das nur wenige Minuten lang nach. Tore, Schlösser und Alarm sind beim Anlegen und beim Ausführen ausgeschlossen. Kennt kein lokales Muster die Bedingung, darf Gemini den Ablauf mit denselben Prüfungen vorschlagen, aber nichts sofort schalten.
+
 ### Was sonst noch ohne Gemini läuft
 
 - **Auskünfte:** „Welche Fenster sind offen?“, „Sind alle Fenster zu?“, „Ist das Tor offen?“, „Ist die Alarmanlage scharf?“, „Auf wie viel Grad steht die Heizung?“, „Wie hoch ist der Verbrauch?“, „Wann geht die Sonne unter?“ (aus dem Standort des Hauses). Fehlt das Gerät oder der Wert, antwortet Gemini.

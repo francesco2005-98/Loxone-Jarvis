@@ -275,12 +275,17 @@ def restricted_switch_reply(text: str) -> str | None:
     if re.search(r"\boder\b", words):
         return "Was davon soll es sein? Ich habe noch nichts geschaltet."
     if re.search(r"\b(?:später|morgen|erst um)\b", words):
-        return "Ich habe nichts geschaltet und nichts vorgemerkt. Für später brauche ich eine Erinnerung oder einen Timer."
+        return "Ich habe nichts geschaltet und nichts vorgemerkt. Nennen Sie mir bitte die Uhrzeit dazu."
     if re.search(r"\b(?:wenn|falls|sobald|sofern|nachdem|es sei denn)\b", words):
-        return "Ich habe nichts geschaltet. Bedingungen kann ich nur über eine eingerichtete Regel im Haus erfüllen."
+        return "Ich habe nichts geschaltet. Diese Bedingung kann ich an keinem freigegebenen Gerät ablesen."
     if re.search(r"\b(?:außer|ausser|bis auf|ausgenommen|statt(?:dessen)?)\b", words):
         return "Welche Geräte genau soll ich schalten? Bisher habe ich nichts geändert."
     return "Verstanden. Ich lasse alles, wie es ist."
+
+
+def meant_for_later(text: str) -> bool:
+    """A refused order that names a moment or a condition, and could therefore become a standing order."""
+    return bool(re.search(r"\b(?:später|morgen|erst um|wenn|falls|sobald|sofern|nachdem)\b", text.casefold()))
 
 
 def _loosen(sentence: str) -> str:

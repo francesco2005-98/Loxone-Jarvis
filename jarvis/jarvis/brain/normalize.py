@@ -98,9 +98,10 @@ _PREPS = {"im", "in", "der", "dem", "den", "am", "auf", "beim", "ins", "zum", "z
 _NEXT_OK = re.compile(r"^(?:an|aus|ein|auf|zu|hoch|runter|herunter|rauf|stopp|heller|dunkler|wärmer|kälter|\d+(?:\.\d+)?|halb)$")
 
 
-def rooms(text: str, room_names: dict[str, str], phrase) -> str:
-    """ "küchenlicht aus" and "küche licht aus" -> "licht in der küche aus". room_names maps spoken names to rooms."""
-    text = _compounds(text, room_names, phrase)
+def rooms(text: str, room_names: dict[str, str], phrase, keep: frozenset[str] = frozenset()) -> str:
+    """ "küchenlicht aus" and "küche licht aus" -> "licht in der küche aus". room_names maps spoken names to rooms.
+    keep holds words that are a device of their own, like "außenlicht" where the room "Außen" has no light."""
+    text = _compounds(text, room_names, phrase, keep)
     words = text.split(" ")
     single = {spoken: room for spoken, room in room_names.items() if " " not in spoken}
     for index, word in enumerate(words):
@@ -124,9 +125,11 @@ def rooms(text: str, room_names: dict[str, str], phrase) -> str:
     return " ".join(words)
 
 
-def _compounds(text: str, room_names: dict[str, str], phrase) -> str:
+def _compounds(text: str, room_names: dict[str, str], phrase, keep: frozenset[str]) -> str:
     words = text.split(" ")
     for index, word in enumerate(words):
+        if word in keep:
+            continue
         for tail in _DEVICE_TAILS:
             if not word.endswith(tail) or len(word) <= len(tail) + 1:
                 continue

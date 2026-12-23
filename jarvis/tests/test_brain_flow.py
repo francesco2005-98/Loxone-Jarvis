@@ -675,7 +675,7 @@ def test_flexible_switch_orders_dispatch_the_expected_command(setup):
             "Schalte das Hauptlicht aus und die indirekte Beleuchtung an", "de", None)
         assert sent == [(main.uuid, "off"), (indirect.uuid, "on")]
         for sentence in ("Mach das Licht im Wohnzimmer nicht aus", "Mach alle Lichter außer dem Hauptlicht aus",
-                         "Wenn wir gehen, mach das Licht aus", "Mach das Hauptlicht an und das Hauptlicht aus",
+                         "Mach das Hauptlicht an und das Hauptlicht aus",
                          "Mach das Hauptlicht an und das Licht im nirgendwo aus", "Mach morgen das Hauptlicht aus",
                          "Mach das Hauptlicht oder die indirekte Beleuchtung an"):
             sent.clear()

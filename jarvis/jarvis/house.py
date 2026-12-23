@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Coroutine
 
 from .agenda import Agenda
+from .brain.orders import Orders
 from .areas import Area, Areas
 from .audio.audioserver import Audioservers
 from .audio.speech import Speech
@@ -98,6 +99,7 @@ class House:
         self._reply_warmup: asyncio.Task | None = None
         self.rain = RainReminder(self)
         self.agenda = Agenda(self)
+        self.orders = Orders(self)
         self.started_at = time.time()
         self.settings.on_change(self._settings_changed)
 

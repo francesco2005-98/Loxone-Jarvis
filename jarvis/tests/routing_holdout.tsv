@@ -71,3 +71,12 @@ offen	gemini	Wie viele Grad hat der Mars
 offen	gemini	Was kann man gegen Schimmel im Bad tun
 offen	gemini	Wie schalte ich mein Handy aus
 offen	gemini	Gibt es heute Gewitter
+ablauf	say:Jeden Mittwoch	Kannst du mittwochs um 19 Uhr das Licht im Büro einschalten?
+ablauf	say:Standort	Fahr jeden Tag bei Sonnenaufgang die Rollos im Schlafzimmer hoch
+ablauf	say:Bescheid	Sobald das Hoftor geschlossen ist, sag mir kurz Bescheid
+ablauf	say:über 26 Grad	Gib Bescheid, wenn die Temperatur im Wohnzimmer über 26 Grad steigt
+ablauf	say:nie von allein	Sperr jeden Abend um 23 Uhr das Garagentor zu
+ablauf	say:am 6. Januar	Erinnere mich am 6. Januar um 9 Uhr an den Christbaum
+offen	gemini	Wie lange dauert es, wenn man jeden Tag um sechs aufsteht, bis man sich daran gewöhnt?
+offen	gemini	Was kann ich tun, wenn mein Auto morgens nicht anspringt?
+offen	gemini	Sag mal, wird es morgen um acht schon hell sein in Hamburg?

@@ -1,0 +1,140 @@
+import { busy, card, clear, confirmDialog, h, pageHead, redraw, selectEl, timeAgo, toast, toggle } from "../dom.js";
+
+const EXAMPLES = [
+  "Mach werktags um 6:30 Uhr das Licht im Bad an",
+  "Mach jeden Tag eine halbe Stunde vor Sonnenuntergang das Außenlicht an",
+  "Sag mir Bescheid, wenn das Garagentor länger als zehn Minuten offen ist",
+];
+const KINDS = { timer: "Timer", reminder: "Erinnerung", action: "Schaltung" };
+
+function moment(ts) {
+  if (!ts) return "";
+  const date = new Date(ts * 1000);
+  const time = date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === new Date().toDateString()) return `heute, ${time}`;
+  return `${date.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" })}, ${time}`;
+}
+
+export default function agendaPage(view, ctx) {
+  const root = h("div", { class: "page" });
+  view.append(root);
+  root.append(pageHead("Was Jarvis von selbst tut: zu einer Uhrzeit, mit der Sonne oder wenn sich im Haus etwas ändert."));
+
+  let data = null;
+  const areaBox = h("span");
+  let area = null;
+  const sentence = h("input", { class: "input", placeholder: EXAMPLES[0], maxlength: "300", "aria-label": "Neuer Ablauf als Satz" });
+  const add = h("button", { class: "btn primary", type: "submit" }, "Einrichten");
+  const answer = h("p", { class: "hint agenda-answer", role: "status" });
+  const examples = h("div", { class: "chips" }, EXAMPLES.map((text) =>
+    h("button", { class: "chip pick", type: "button", on: { click: () => { sentence.value = text; sentence.focus(); } } }, text)));
+  const newForm = h("form", { class: "agenda-new", on: { submit: create } }, sentence, areaBox, add);
+  const rulesBox = h("div", { class: "agenda-list" });
+  const timersBox = h("div", { class: "agenda-list" });
+
+  root.append(
+    h("div", { class: "grid agenda-main" },
+      card("Neuer Ablauf", h("p", { class: "hint" }, "Ein Satz genügt, genau wie am Mikrofon. Tore, Schlösser und Alarm sind ausgenommen."), newForm, answer, examples),
+      card("Abläufe", rulesBox),
+      card("Einmalig vorgemerkt", timersBox)),
+  );
+
+  async function create(e) {
+    e.preventDefault();
+    const text = sentence.value.trim();
+    if (!text) return;
+    await busy(add, async () => {
+      try {
+        const res = await ctx.api("/agenda", { method: "POST", body: { text, area: area ? area.value : null } });
+        answer.textContent = res.reply;
+        if (res.created) sentence.value = "";
+        await load();
+      } catch (err) {
+        answer.textContent = err.message;
+      }
+    });
+  }
+
+  async function remove(id, text) {
+    if (!(await confirmDialog("Löschen?", text, "Löschen"))) return;
+    try {
+      await ctx.api(`/agenda/${id}`, { method: "DELETE" });
+    } catch (err) {
+      toast(err.message, "bad");
+    }
+    load();
+  }
+
+  const removeButton = (id, text) =>
+    h("button", { class: "btn small danger", type: "button", "aria-label": `Löschen: ${text}`, on: { click: () => remove(id, text) } }, "Löschen");
+
+  function ruleRow(rule) {
+    const text = `${rule.when}: ${rule.what}`;
+    const details = [rule.area];
+    if (rule.enabled && rule.next) details.push(`nächstes Mal ${moment(rule.next)}`);
+    if (rule.once) details.push("nur einmal");
+    if (rule.fired_at) details.push(`zuletzt ${timeAgo(rule.fired_at)}`);
+    return h("div", { class: `agenda-row ${rule.enabled ? "" : "off"}` },
+      toggle(rule.enabled, async (enabled, input) => {
+        try {
+          await ctx.api(`/agenda/${rule.id}`, { method: "PUT", body: { enabled } });
+        } catch (err) {
+          input.checked = !enabled;
+          toast(err.message, "bad");
+        }
+        load();
+      }, { label: `Aktiv: ${text}` }),
+      h("div", { class: "agenda-text" }, h("div", {}, h("b", {}, rule.when)), h("div", {}, rule.what), h("div", { class: "hint" }, details.filter(Boolean).join(" · "))),
+      removeButton(rule.id, text));
+  }
+
+  function timerRow(timer) {
+    const text = `${KINDS[timer.kind] || "Timer"}: ${timer.label}`;
+    return h("div", { class: "agenda-row" },
+      h("div", { class: "agenda-text" }, h("div", {}, h("b", {}, moment(timer.due_at))), h("div", {}, text), h("div", { class: "hint" }, timer.area)),
+      removeButton(timer.id, text));
+  }
+
+  function render() {
+    redraw(rulesBox, () => {
+      clear(rulesBox);
+      if (!data.rules.length) rulesBox.append(h("p", { class: "hint" }, "Noch kein Ablauf eingerichtet."));
+      rulesBox.append(...data.rules.map(ruleRow));
+    });
+    redraw(timersBox, () => {
+      clear(timersBox);
+      if (!data.timers.length) timersBox.append(h("p", { class: "hint" }, "Keine Timer, Erinnerungen oder Schaltungen vorgemerkt."));
+      timersBox.append(...data.timers.map(timerRow));
+    });
+  }
+
+  async function load() {
+    try {
+      data = await ctx.api("/agenda");
+      if (root.isConnected) render();
+    } catch (err) {
+      if (!data) {
+        clear(rulesBox).append(h("p", { class: "hint" }, err.message));
+      }
+    }
+  }
+
+  async function loadAreas() {
+    try {
+      const { areas } = await ctx.api("/areas");
+      if (areas.length < 2) return;
+      area = selectEl(areas.map((a) => ({ value: a.id, label: a.name })), areas[0].id, { "aria-label": "Bereich" });
+      clear(areaBox).append(area);
+    } catch { /* The first area is used. */ }
+  }
+
+  load();
+  loadAreas();
+  const tick = setInterval(load, 30000);
+  return {
+    destroy: () => clearInterval(tick),
+    onLive: (msg) => {
+      if (msg.type === "agenda" || msg.type === "timer" || (msg.type === "connection" && msg.online)) load();
+    },
+  };
+}

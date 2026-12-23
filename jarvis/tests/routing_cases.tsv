@@ -258,3 +258,27 @@ offen	gemini	Wie oft sollte man lüften
 offen	gemini	Wie viel Energie spart ein Raffstore
 offen	gemini	Mach dir keine Sorgen
 offen	gemini	Wie geht es dir
+#
+# ---------------------------------------------------------------- Abläufe nach Zeit, Sonne und Zustand (schalten nie sofort)
+ablauf	say:Werktags um 6 Uhr 30	Fahr werktags um halb sieben die Rollos im Schlafzimmer hoch
+ablauf	say:Jeden Tag um 20 Uhr	Mach jeden Abend um acht das Licht im Flur an
+ablauf	say:Morgen um 7 Uhr	Schalte morgen um 7 das Licht im Flur an
+ablauf	say:Jeden Montag	Mach montags um 6 Uhr das Licht im Bad an
+ablauf	say:wie viel Uhr	Mach morgen das Licht im Bad an
+ablauf	say:sage ich Bescheid	Sag mir Bescheid, wenn das Garagentor länger als zehn Minuten offen ist
+ablauf	say:Immer wenn	Wenn das Garagentor aufgeht, mach das Licht im Flur an
+ablauf	say:unter 17 Grad	Sag Bescheid, wenn die Temperatur im Schlafzimmer unter 17 Grad fällt
+ablauf	say:nie von allein	Mach jeden Abend um 22 Uhr das Garagentor zu
+ablauf	say:morgen um 8 Uhr	Erinnere mich morgen um 8 Uhr an den Zahnarzt
+ablauf	say:Zur Erinnerung	Erinnere mich jeden Montag um 19 Uhr an die Mülltonne
+ablauf	say:eingerichtet	Welche Regeln gibt es?
+ablauf	say:eingerichtet	Was ist alles geplant?
+schalten	do:Außenlicht Terrasse: on	Außenlicht an
+offen	gemini	Was passiert, wenn man eine Garage offen lässt?
+offen	gemini	Warum ist es werktags um acht so voll in der Bahn?
+offen	gemini	Wenn ich morgen um acht losfahre, wann bin ich in Berlin?
+offen	gemini	Wann geht am Freitag die Sonne in Rom unter?
+mehrfach	do:Raffstore Büro: down;Rollladen Kinderzimmer: down;Raffstore Küche: down;Rollladen Schlafzimmer: down;Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Fahr alle Rollos im Haus runter
+ablauf	say:Um 23 Uhr	Mach um 23 Uhr das Licht im Flur aus
+ablauf	say:Morgen um 6 Uhr	Um 6 Uhr morgens soll das Licht in der Küche angehen
+ablauf	say:Regenmelder	Wenn es regnet, sag Bescheid

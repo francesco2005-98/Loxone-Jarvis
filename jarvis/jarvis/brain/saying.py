@@ -29,7 +29,8 @@ _GENDER = {
     "steckdose": "f", "steckdosen": "p", "fernseher": "m", "rollo": "n", "rollos": "p", "rollladen": "m",
     "rolladen": "m", "jalousie": "f", "jalousien": "p", "raffstore": "m", "raffstores": "p", "markise": "f",
     "beschattung": "f", "fenster": "n", "dachfenster": "n", "tor": "n", "garagentor": "n", "heizung": "f",
-    "lüftung": "f", "ventilator": "m", "wallbox": "f", "pumpe": "f", "brunnen": "m", "sauna": "f",
+    "lüftung": "f", "tür": "f", "haustür": "f", "alarmanlage": "f", "temperatur": "f", "außentemperatur": "f", "verbrauch": "m",
+    "hausverbrauch": "m", "maschine": "f", "trockner": "m", "präsenz": "f", "bewegungsmelder": "m", "türen": "p", "ventilator": "m", "wallbox": "f", "pumpe": "f", "brunnen": "m", "sauna": "f",
 }
 _MODES = {"0": "Automatik", "1": "Heizen", "2": "Kühlen", "3": "Manuell"}
 _ACCUSATIVE = {"m": "den", "f": "die", "n": "das", "p": "die"}

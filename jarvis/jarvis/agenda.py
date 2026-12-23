@@ -498,6 +498,18 @@ class Agenda:
         """The whole rule as a sentence without a full stop: "Werktags um 6 Uhr 30: Ich schalte das Licht im Flur ein"."""
         return f"{self.when_text(rule)}: {self.what_text(rule)}"
 
+    def promise(self, rule: Rule) -> str:
+        """The answer when a rule was made: "Werktags um 6 Uhr 30 schalte ich das Licht im Flur ein."""
+        moment, what = self.when_text(rule), self.what_text(rule)
+        if rule.say and not rule.actions and rule.trigger["kind"] == "state":
+            return f"Sehr wohl. {moment.replace('Immer wenn', 'Jedes Mal, wenn')}, sage ich Bescheid."
+        comma = "," if rule.trigger["kind"] == "state" else ""
+        first, _, rest = what[4:].partition(" ")
+        if what.startswith("Ich "):
+            rest = re.sub(r"\bund ich (?=\w+ )", "und ", rest)
+            return f"Sehr wohl. {moment}{comma} {first} ich {rest}."
+        return f"Sehr wohl. {moment}: {what}."
+
     def when_text(self, rule: Rule) -> str:
         spec = rule.trigger
         if spec["kind"] == "date":
@@ -520,15 +532,28 @@ class Agenda:
         entry = self._entry(spec["uuid"])
         if entry is None:
             return "ein entferntes Gerät etwas meldet"
-        where = saying.room_phrase(entry.room) if entry.room and entry.room.casefold() not in entry.name.casefold() else ""
-        name = f"{entry.name} {where}".strip()
+        outside = (entry.room or "").casefold() in {"außen", "aussen", "draußen", "outdoor"}
+        where = "" if outside or not entry.room else saying.room_phrase(entry.room)
+        if entry.type == "IRoomControllerV2":
+            name = f"die Temperatur {where}".strip()
+        elif entry.type == "WindowMonitor":
+            name = "ein Fenster oder eine Tür" if spec["is"] in ("open", "on") else "alles, was Fenster und Türen meldet,"
+        else:
+            name = saying.thing(entry, "nom")
+            if where and entry.room.casefold() not in name.casefold() and entry.room.casefold() not in entry.name.casefold():
+                name = f"{name} {where}"
+            elif where and entry.name.casefold().endswith(" " + entry.room.casefold()):
+                name = f"{name} {where}"
         limit = f"{spec['value']:g}".replace(".", ",") if "value" in spec else ""
+        if limit and (entry.type == "IRoomControllerV2" or "temperatur" in entry.name.casefold()):
+            limit += " Grad"
         if spec["for"]:
             held = {"open": "offen ist", "closed": "geschlossen ist", "on": "an ist", "off": "aus ist",
                     "above": f"über {limit} liegt", "below": f"unter {limit} liegt"}[spec["is"]]
             return f"{name} länger als {when.human_duration(spec['for'])} {held}"
         if entry.type == "PresenceDetector" and spec["is"] in ("on", "off"):
-            return f"{name} {'jemanden' if spec['is'] == 'on' else 'niemanden mehr'} erkennt"
+            place = where or entry.name
+            return f"{place} {'jemand' if spec['is'] == 'on' else 'niemand mehr'} ist"
         return name + " " + {"open": "aufgeht", "closed": "zugeht", "on": "angeht", "off": "ausgeht",
                              "above": f"über {limit} steigt", "below": f"unter {limit} fällt"}[spec["is"]]
 
@@ -544,7 +569,7 @@ class Agenda:
                 if part and part not in parts:
                     parts.append(part)
         if rule.say:
-            parts.append(f"Ich sage „{rule.say}“")
+            parts.append(f"Ich sage „{rule.say.rstrip('.')}“")
         if not parts:
             return "kein Gerät mehr vorhanden"
         rest = [saying._lower_first(part) if not part.startswith("Ich ") else "ich " + part[4:] for part in parts[1:]]

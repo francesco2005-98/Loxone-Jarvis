@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from . import __version__, location
 from .brain.gemini import BrainUnavailable
+from .brain.tools import Turn
 from .house import House
 from .loxone.catalog import ActionError
 from .people import ENROLL_SENTENCES
@@ -46,6 +47,15 @@ class PasswordBody(BaseModel):
 class ChangePasswordBody(BaseModel):
     current: str = Field(max_length=200)
     password: str = Field(max_length=200)
+
+
+class SentenceBody(BaseModel):
+    text: str = Field(max_length=300)
+    area: str | None = None
+
+
+class EnabledBody(BaseModel):
+    enabled: bool
 
 
 class SettingsBody(BaseModel):
@@ -173,6 +183,42 @@ def build_router(house: House) -> APIRouter:
         )
 
     auth = [Depends(require)]
+
+    # ----------------------------------------------------------------- agenda
+    @router.get("/agenda", dependencies=auth)
+    async def agenda() -> dict:
+        planned = [{"id": t["id"], "due_at": t["due_at"], "label": t["label"], "kind": t["kind"],
+                    "area": area.name if (area := house.areas.get(t["bereich_id"])) else ""} for t in house.timers.list()]
+        return {"rules": house.agenda.public(), "timers": planned}
+
+    @router.post("/agenda", dependencies=auth)
+    async def new_rule(body: SentenceBody) -> dict:
+        """A standing order typed as a sentence. The same words as by voice, and the same checks."""
+        area = house.areas.get(body.area) if body.area else next(iter(house.areas.list()), None)
+        if area is None:
+            raise HTTPException(400, "Erst einen Bereich anlegen.")
+        count = lambda: len(house.agenda.list()) + len(house.timers.list())  # noqa: E731
+        before = count()
+        reply = await house.orders.handle(Turn(area=area, lang="de", text=body.text))
+        if reply is None:
+            planned = house.coordinator._schedule(area, body.text, "de", None, "")
+            reply = planned[0] if planned else None
+        if reply is None:
+            raise HTTPException(400, "Das habe ich nicht verstanden. Nennen Sie Zeitpunkt oder Bedingung, Gerät und Aktion.")
+        return {"reply": reply, "created": count() > before}
+
+    @router.put("/agenda/{rule_id}", dependencies=auth)
+    async def switch_rule(rule_id: str, body: EnabledBody) -> dict:
+        if house.agenda.get(rule_id) is None:
+            raise HTTPException(404, "Ablauf nicht gefunden")
+        house.agenda.set_enabled(rule_id, body.enabled)
+        return {"ok": True}
+
+    @router.delete("/agenda/{rule_id}", dependencies=auth)
+    async def delete_rule(rule_id: str) -> dict:
+        if not house.agenda.remove(rule_id) and not house.timers.cancel(bereich_id=None, timer_id=rule_id):
+            raise HTTPException(404, "Ablauf nicht gefunden")
+        return {"ok": True}
 
     # ---------------------------------------------------------------- session
     @router.get("/session")

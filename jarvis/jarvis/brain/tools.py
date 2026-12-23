@@ -13,6 +13,7 @@ from ..voice.timing import mark
 from ..areas import Area
 from ..loxone.catalog import ACTIONS, ALL_ACTIONS, ActionError, Entry
 from ..loxone.client import NotConnected
+from ..agenda import RuleError
 
 if TYPE_CHECKING:
     from ..house import House
@@ -76,6 +77,10 @@ class Turn:
     actions: list = field(default_factory=list)
     # Why the local path could not finish this sentence, when it hands over to Gemini.
     miss: str = ""
+    # Collects what would be sent instead of sending it: a standing order is found exactly as if it were said now.
+    rehearsal: list[dict] | None = None
+    # The sentence is about later or about a condition: nothing in it may be switched at once.
+    later: bool = False
 
     def completed_reply(self) -> str:
         """What was done, when no better sentence exists (Gemini fell silent or a device refused)."""
@@ -196,6 +201,47 @@ DECLARATIONS: list[dict] = [
         ),
     },
     {
+        "name": "automation",
+        "description": (
+            "Abläufe, die Jarvis später oder immer wieder von selbst ausführt: zu einer Uhrzeit, an einem Datum, mit dem Sonnenstand "
+            "oder wenn ein Gerät einen Zustand meldet. Für „sag Bescheid, wenn …“ ohne actions und mit say. "
+            "Tore, Schlösser und Alarm sind nicht möglich."
+        ),
+        "parameters_json_schema": _schema(
+            {
+                "action": {"type": "string", "enum": ["create", "list", "delete", "enable", "disable"]},
+                "id": {"type": "string", "description": "Kennung aus list, bei delete, enable und disable"},
+                "when": _schema(
+                    {
+                        "kind": {"type": "string", "enum": ["time", "date", "sun", "state"]},
+                        "at": {"type": "string", "description": "time: Uhrzeit HH:MM. date: Ortszeit ISO 8601"},
+                        "days": {"type": "array", "items": {"type": "string", "enum": ["mo", "di", "mi", "do", "fr", "sa", "so"]},
+                                 "description": "time und sun: Wochentage, leer für jeden Tag"},
+                        "event": {"type": "string", "enum": ["sunrise", "sunset"]},
+                        "offset_minutes": {"type": "integer", "description": "sun: Minuten danach, negativ davor"},
+                        "device": {"type": "string", "description": "state: Kennung des beobachteten Geräts"},
+                        "state": {"type": "string", "enum": ["open", "closed", "on", "off", "above", "below"]},
+                        "value": {"type": "number", "description": "Grenzwert bei above und below"},
+                        "for_minutes": {"type": "number", "description": "state: erst wenn es so lange anhält"},
+                    },
+                    ["kind"],
+                ),
+                "actions": {"type": "array", "items": _schema(
+                    {
+                        "device": {"type": "string", "description": "Kennung aus der Geräteliste"},
+                        "action": {"type": "string", "enum": ALL_ACTIONS},
+                        "value": {"type": "string"},
+                        "value2": {"type": "number"},
+                    },
+                    ["device", "action"],
+                )},
+                "say": {"type": "string", "description": "Satz, den Jarvis dann in diesem Bereich sagt"},
+                "once": {"type": "boolean", "description": "true: nur beim nächsten Mal"},
+            },
+            ["action"],
+        ),
+    },
+    {
         "name": "remember",
         "description": "Merkt sich eine Vorliebe oder Notiz, nur auf ausdrücklichen Wunsch.",
         "parameters_json_schema": _schema(
@@ -256,7 +302,7 @@ OFFER_PROPERTY = {
 }
 
 # Action tools carry the spoken confirmation, so a fully successful call needs no second model turn.
-QUICK_TOOLS = ("control", "music", "announce", "timer", "remember", "rename")
+QUICK_TOOLS = ("control", "music", "announce", "timer", "remember", "rename", "automation")
 REPLY_PROPERTY = {
     "type": "string",
     "description": (
@@ -278,6 +324,8 @@ def settled(name: str, args: dict, result: dict) -> bool:
         return False
     if name == "timer" and args.get("action") != "set":
         return False
+    if name == "automation":
+        return bool(result.get("ok"))
     return not any(item.get("error") or item.get("status") for item in result.get("results") or [])
 
 
@@ -315,8 +363,65 @@ class ToolRunner:
             log.exception("tool %s failed", name)
             return {"error": f"{type(exc).__name__}: {exc}"[:300]}
 
+    # ----------------------------------------------------------- automation
+    async def _tool_automation(self, args: dict, turn: Turn) -> dict:
+        agenda, catalog = self.house.agenda, self.house.catalog
+        action = args.get("action")
+        if action == "list":
+            return {"rules": [{"id": r.id, "text": agenda.describe(r), "enabled": r.enabled} for r in agenda.list()]}
+        if action in ("delete", "enable", "disable"):
+            rule = agenda.get(str(args.get("id") or ""))
+            if rule is None:
+                raise ActionError("Diesen Ablauf gibt es nicht. Erst list aufrufen.")
+            text = agenda.describe(rule)
+            if action == "delete":
+                agenda.remove(rule.id)
+            else:
+                agenda.set_enabled(rule.id, action == "enable")
+            said = {"delete": "Gelöscht", "enable": "Wieder aktiv", "disable": "Angehalten"}[action]
+            turn.done.append(f"Ablauf {said.lower()}: {text}")
+            turn.final_text = f"{said}. {text}."
+            return {"ok": True}
+        if action != "create":
+            raise ActionError("unbekannte Aktion")
+        when = args.get("when") if isinstance(args.get("when"), dict) else {}
+        kind = when.get("kind")
+        days = [i for i, name in enumerate(("mo", "di", "mi", "do", "fr", "sa", "so")) if name in (when.get("days") or [])]
+        trigger: dict = {"kind": kind}
+        if kind == "time":
+            trigger.update(at=when.get("at"), days=days)
+        elif kind == "date":
+            try:
+                trigger["ts"] = self.house.timers.parse_at(str(when.get("at") or ""))
+            except ValueError as exc:
+                raise ActionError("Der Zeitpunkt fehlt, als Ortszeit in ISO 8601.") from exc
+        elif kind == "sun":
+            trigger.update(event={"sunrise": "up", "sunset": "down"}.get(when.get("event")), offset=when.get("offset_minutes") or 0, days=days)
+        elif kind == "state":
+            watched = catalog.get(str(when.get("device") or "").strip().upper())
+            trigger.update(uuid=watched.uuid if watched else None, value=when.get("value"),
+                           **{"is": when.get("state"), "for": int(float(when.get("for_minutes") or 0) * 60)})
+        actions = []
+        for item in args.get("actions") or []:
+            entry = catalog.get(str(item.get("device") or "").strip().upper()) if isinstance(item, dict) else None
+            if entry is None:
+                raise ActionError("Ein Gerät dafür ist nicht freigegeben.")
+            actions.append({"uuid": entry.uuid, "action": item.get("action"), "value": item.get("value"), "value2": item.get("value2")})
+        try:
+            rule = agenda.add(area=turn.area.id, trigger=trigger, actions=actions, say=str(args.get("say") or ""),
+                              once=bool(args.get("once")), origin=turn.origin, lang=turn.lang)
+        except RuleError as exc:
+            raise ActionError(str(exc)) from exc
+        turn.done.append(f"Ablauf {rule.title}")
+        # What was really stored is what is confirmed, not what the model believes it asked for.
+        turn.final_text = agenda.promise(rule)
+        return {"ok": True, "rule": agenda.describe(rule)}
+
     # -------------------------------------------------------------- control
     async def _tool_control(self, args: dict, turn: Turn) -> dict:
+        if turn.later:
+            raise ActionError("Nicht sofort schalten: Der Satz nennt einen Zeitpunkt oder eine Bedingung. Nimm automation, "
+                              "oder sag in einem Satz, was dafür fehlt.")
         catalog = self.house.catalog
         results: list[dict] = []
         critical: list[tuple[Entry, str, Any, Any]] = []
@@ -418,6 +523,12 @@ class ToolRunner:
         if turn is not None and any(e.uuid == entry.uuid and a == action and str(v) == str(value) for e, a, v in turn.actions):
             # The model asked for the same order again. A second pulse would toggle a push button back.
             return {"device": entry.short_id, "ok": True, "feedback": "ack_only", "hinweis": "bereits ausgeführt, nicht erneut gesendet"}
+        if turn is not None and turn.rehearsal is not None:
+            house.catalog.commands(entry, action, value, value2, state)
+            turn.rehearsal.append({"uuid": entry.uuid, "action": action, "value": value, "value2": value2})
+            turn.done.append(entry.name)
+            turn.actions.append((entry, action, value))
+            return {"device": entry.short_id, "ok": True}
         mark("target", entry.short_id)
         commands = house.catalog.commands(entry, action, value, value2, state)
         started = time.monotonic()
@@ -487,6 +598,8 @@ class ToolRunner:
         return [self._zone_target(zone) for zone in self.house.miniserver.structure.zones()]
 
     async def _tool_music(self, args: dict, turn: Turn) -> dict:
+        if turn.later:
+            raise ActionError("Musik lässt sich nicht für später einrichten. Sag das in einem Satz.")
         house = self.house
         action = args.get("action")
         value = args.get("value")

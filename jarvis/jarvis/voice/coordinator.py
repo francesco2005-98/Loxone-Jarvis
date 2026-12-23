@@ -115,6 +115,8 @@ class EnrollJob:
 class Coordinator:
     def __init__(self, house: "House"):
         self.house = house
+        self._own_words_of: tuple | None = None
+        self._own_words_cache: frozenset[str] = frozenset()
         self.sessions: dict[str, AreaSession] = {}
         self.runs: dict[str, Run] = {}
         self.speaking: set[str] = set()
@@ -461,7 +463,24 @@ class Coordinator:
 
     def normalized(self, text: str) -> str:
         """The order in its normal form: see brain/normalize.py."""
-        return normalize.rooms(normalize.basic(text), self.room_names(), saying.room_phrase)
+        return normalize.rooms(normalize.basic(text), self.room_names(), saying.room_phrase, self._own_words())
+
+    def _own_words(self) -> frozenset[str]:
+        """Compounds that name a device and not a room: "Außenlicht" on the terrace, while the room "Außen" has no light."""
+        catalog = self.house.catalog
+        if self._own_words_of != (catalog.revision, self.house.areas.revision):
+            allowed = catalog.entries(only_allowed=True)
+            rooms = self.room_names()
+            words = {word for e in allowed for name in (e.name, *e.aliases) for word in re.findall(r"[a-zäöüß]+", name.lower())}
+            keep = set()
+            for word in words:
+                tail = next((t for t in ("beleuchtung", "lampe", "leuchte", "licht") if word.endswith(t) and len(word) > len(t) + 1), None)
+                room = tail and next((r for spoken, r in rooms.items() if word[: -len(tail)] == spoken), None)
+                if room and not any(e.room == room and e.group == "light" for e in allowed):
+                    keep.add(word)
+            self._own_words_cache = frozenset(keep)
+            self._own_words_of = (catalog.revision, self.house.areas.revision)
+        return self._own_words_cache
 
     def _fast_order(self, text: str, session: AreaSession | None, area: Area | None) -> bool:
         """A whole order for one clear target, so a short pause cannot be the middle of the sentence.
@@ -1061,6 +1080,13 @@ class Coordinator:
                 self._routed(session, "lokal", "eigener Satz des Haushalts")
                 _remember(session, text, reply)
                 return reply, turn.done
+            turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin, session=session)
+            reply = await self.house.orders.handle(turn)
+            if reply is not None:
+                self._routed(session, "lokal", "Ablauf nach Zeit oder Zustand")
+                session.pending = turn.pending
+                _remember(session, text, reply)
+                return reply, turn.done
             planned = self._schedule(area, text, lang, person_id, origin)
             if planned is not None:
                 self._routed(session, "lokal", "Schaltung zum Vormerken")
@@ -1069,10 +1095,15 @@ class Coordinator:
         if _CANCEL_PLANNED.fullmatch(split_wake(text)[1].strip(" .!?").casefold() if split_wake(text)[0] else text.strip(" .!?").casefold()):
             timers = self.house.timers
             count = sum(timers.cancel(bereich_id=area.id, timer_id=t["id"]) for t in timers.list(area.id) if t["kind"] == "action")
+            count += sum(self.house.agenda.remove(r.id) for r in self.house.agenda.list(area.id) if r.trigger["kind"] == "date")
             if lang == "en":
                 return ("The planned actions are cancelled." if count else "Nothing is planned here."), []
             return ("Das Vorgemerkte ist gestrichen." if count else "Hier ist nichts vorgemerkt."), []
         restriction = quick.restricted_switch_reply(text)
+        later = bool(restriction) and quick.meant_for_later(text)
+        if later and session.pending is None and session.affair is None and lang == "de" and self.house.secrets.has("gemini.api_key"):
+            # A condition or moment the patterns do not know. Gemini may turn it into a standing order, never into a switch.
+            return await self._plan_with_gemini(session, area, text, lang, person_id, origin, restriction)
         if restriction:
             self._routed(session, "lokal", "Verneinung oder Einschränkung erkannt, nichts geschaltet")
             session.reset()
@@ -1104,9 +1135,9 @@ class Coordinator:
                 answer = _offer_answer(text)
             if pending.kind == "learn_routine" and answer == confirm.Answer.UNCLEAR:
                 answer = _offer_answer(text)
-            if pending.kind in ("learn_scene", "learn_routine"):
+            if pending.kind in ("learn_scene", "learn_routine", "clear_rules"):
                 if answer == confirm.Answer.YES:
-                    teacher = self.scene_names if pending.kind == "learn_scene" else self.routines
+                    teacher = {"learn_scene": self.scene_names, "learn_routine": self.routines}.get(pending.kind, self.house.orders)
                     return teacher.confirm(pending.state), []
                 if answer == confirm.Answer.NO:
                     return "Abgebrochen.", []
@@ -1289,6 +1320,18 @@ class Coordinator:
         return reply, turn.done
 
     # -------------------------------------------------------------- affairs
+    async def _plan_with_gemini(self, session, area, text, lang, person_id, origin, restriction) -> tuple[str, list[str]]:
+        turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin, session=session, later=True,
+                    conversation=self._conversation(session))
+        self._routed(session, "gemini", "Zeit oder Bedingung, die kein lokales Muster kennt")
+        try:
+            reply, session.history = await self.house.brain.answer(turn, session.history)
+        except BrainUnavailable as exc:
+            self.house.events.log("ai", "Gemini nicht erreichbar", str(exc)[:200])
+            return restriction, []
+        session.pending = turn.pending
+        return reply or restriction, turn.done
+
     def _conversation(self, session: AreaSession) -> str:
         lines = []
         if session.last_spoken:
@@ -1634,7 +1677,8 @@ class Coordinator:
         else:
             due = time.time() + int(seconds or 0)
             wert = when.in_duration(int(seconds or 0), lang)
-        label = rest[:1].upper() + rest[1:]
+        spoken = quick.original_words(text, rest)
+        label = spoken[:1].upper() + spoken[1:]
         try:
             self.house.timers.add(kind="action", due_at=due, label=label, text=rest, bereich_id=area.id, lang=lang, origin=origin)
         except ValueError:
@@ -1705,6 +1749,23 @@ class Coordinator:
                 return None
             planned.append(found)
         return planned or None
+
+    async def rehearse(self, area: Area, text: str) -> list[dict] | None:
+        """What this plain command would send, without sending it. None when a part is unclear, unsafe or not enabled."""
+        parts = quick.expand_rooms(text) or [p.strip() for p in SPLIT.split(text) if p and p.strip()]
+        turn = Turn(area=area, lang="de", text=text, origin="scheduled", rehearsal=[])
+        request = block_voice.resolve(self.house.catalog, area, text)
+        if request is not None and request.actions:
+            # "Alle Rollos im Haus runter", "Bewässerung an": already resolved to devices and functions.
+            if any(action in ("bound", "read") or entry.critical for entry, action, _, _ in request.actions):
+                return None
+            results = await self.house.brain.runner.execute_all(request.actions, turn)
+            return turn.rehearsal if all(r.get("ok") for r in results) else None
+        planned = self._plan(area, [text]) or (self._plan(area, parts) if len(parts) > 1 else None)
+        if planned is None or not self.house.settings.get("brain.quick"):
+            return None
+        await self._run_plan(turn, planned)
+        return None if turn.failed_devices or turn.pending else turn.rehearsal or None
 
     def _resolve_part(self, area: Area, part: str | None, norm: str):
         """One plain, safe order with its devices: the sentence patterns first, then the slot stage.

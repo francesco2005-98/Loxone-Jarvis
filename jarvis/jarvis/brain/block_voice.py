@@ -56,7 +56,7 @@ FAMILIES = {
     "wallboxen": {"CarCharger"}, "bewässerungen": {"Irrigation"}, "lüftungen": {"Ventilation"},
 }
 GROUP = re.compile(r"(?:(?:schalte|schalt|mach|stelle|stell|fahr|fahre|öffne|schließe) )?"
-                   r"(?:alle|sämtliche) (\w+)(?: (im ganzen haus|überall|im [\w -]+?|in der [\w -]+?))?"
+                   r"(?:alle|sämtliche) (\w+)(?: (im ganzen haus|im haus|überall|im [\w -]+?|in der [\w -]+?))?"
                    r" (an|ein|aus|hoch|runter|auf|zu|auf automatik|anhalten)")
 
 
@@ -84,7 +84,7 @@ def resolve(catalog, area, text):
               "auf": "open", "zu": "close", "auf automatik": "automatic", "anhalten": "stop"}[verb]
         if family in {"rollos", "jalousien"}:
             op = {"open": "up", "close": "down"}.get(op, op)
-        rooms = None if place in {"überall", "im ganzen haus"} else (
+        rooms = None if place in {"überall", "im ganzen haus", "im haus"} else (
             {re.sub(r"^(?:im|in der) ", "", place)} if place else {r.casefold() for r in area.rooms})
         entries = [e for e in catalog.entries(only_allowed=True) if e.type in FAMILIES[family]
                    and (rooms is None or (e.room or "").casefold() in rooms) and op in ACTIONS.get(e.type, ())]
