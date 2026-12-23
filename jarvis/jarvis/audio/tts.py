@@ -33,6 +33,10 @@ DISK_ENTRIES = 2000
 RETRY_AFTER_S = 0.4
 
 
+# Says only what is certain: what became of the order is not known here.
+VOICE_DOWN = {"de": "Verzeihung, meine Sprachausgabe ist gerade gestört.", "en": "My apologies, my voice is out of order just now."}
+
+
 class TtsError(RuntimeError):
     pass
 
@@ -62,6 +66,7 @@ class Piper:
         self._pending: dict[tuple[str, str, float], asyncio.Future] = {}
         self._writes = 0
         self._missing: set[str] = set()
+        self._spare: dict[tuple[str, str, float], bytes] = {}
 
     async def voices(self) -> list[dict]:
         if self._voices and time.monotonic() - self._voices_at < 300:
@@ -106,6 +111,26 @@ class Piper:
             running = self._pending[key] = asyncio.ensure_future(self._produce(key, payload))
             running.add_done_callback(lambda _, key=key: self._pending.pop(key, None))
         return await asyncio.shield(running)
+
+    def spare(self, lang: str) -> bytes | None:
+        """The recorded sentence for the moment when Piper does not answer, or None if there was never one."""
+        payload = self._payload(VOICE_DOWN["en" if lang == "en" else "de"], lang)
+        key = (payload["text"], payload["voice"], payload["length_scale"])
+        return self._spare.get(key) or self._read_disk(key)
+
+    async def keep_spare(self, lang: str) -> None:
+        """Record that sentence while Piper works. Costs one short sentence per voice, then nothing."""
+        line = VOICE_DOWN["en" if lang == "en" else "de"]
+        payload = self._payload(line, lang)
+        key = (payload["text"], payload["voice"], payload["length_scale"])
+        if key in self._spare:
+            return
+        try:
+            audio = await self.synthesize(line, lang)
+        except Exception:  # noqa: BLE001
+            log.debug("spare sentence not recorded", exc_info=True)
+            return
+        self._spare = {key: audio, **{k: a for k, a in list(self._spare.items())[:3]}}
 
     def prerender(self, text: str, lang: str) -> None:
         """Start synthesizing a sentence that is about to be spoken; say() then picks it up."""

@@ -194,7 +194,8 @@ class Brain:
             await self._session.close()
 
     async def keep_warm(self) -> None:
-        await asyncio.to_thread(self._load)
+        if self.house.secrets.has("gemini.api_key"):
+            await asyncio.to_thread(self._load)
         while True:
             if time.monotonic() - self._used_at < WARM_AFTER_USE:
                 await self.warm()

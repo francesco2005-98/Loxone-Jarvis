@@ -80,8 +80,23 @@ _RANGE = re.compile(rf"(?<![\w.,/-])([-−]?(?!0\d)(?:{_NUMBER})(?: Uhr(?: \d+)?
 _MINUS = re.compile(r"(?<![\w.,°%)–-])[-–−](?=\d)|−\s?(?=\d)")
 _POINT = re.compile(r"(?<![\w.,])(\d+)\.(\d+)(?![\w]|[.,]\d)")
 _MONEY = re.compile(r"(?<![\w.,])(\d+(?:\.\d{3})*),(\d{2}) ?(€|EUR\b|Euro\b)(?!/)")
-_ORDINAL = re.compile(r"(?<![\w.,])(\d{1,2})\.\s?(" + "|".join(sorted(_ORDERED, key=len, reverse=True)) + r")\b")
-_YEAR = re.compile(r"\b(Jahr|Jahre|Jahres|" + "|".join(_MONTHS) + r") (1[1-9]\d\d)\b(?![.,]\d| (?:Uhr|Watt|Lux|Euro))")
+_NOUNS = "|".join(sorted(_ORDERED, key=len, reverse=True))
+_ORDINAL = re.compile(rf"(?<![\w.,])(\d{{1,2}})\.\s?({_NOUNS})((?:e?s)?)\b")
+# "vom 23. bis 27. Dezember", "der 3. und der 4. Advent": the first number belongs to the noun as well.
+_PAIR = re.compile(
+    rf"(?<![\w.,])(\d{{1,2}})\.( ?(?:,|und|oder|bis) ?(?:(?:zum|der|die|das|dem|den|am|vom) )?)"
+    rf"(?=\d{{1,2}}\.(?: ?(?:,|und|oder|bis) \d{{1,2}}\.){{0,4}}\s?({_NOUNS})(?:e?s)?\b)")
+_FOLLOWS = re.compile(rf"^(.*?)(?<![\w.,])\d{{1,2}}\.(?:\s?\d{{1,2}}\.|\s?(?:{_NOUNS}))?(?:\s?\d{{4}})? ?(?:,|und|oder|bis) $")
+# 1100 to 1999 is read "neunzehnhundert ..." where it is a year for certain. "1500 Watt" and "1987 Euro" stay numbers.
+_Y = r"(1[1-9]\d\d)(?![\d%°€$]|[.,:]\d| ?[%°€$]| [A-ZÄÖÜ]| (?:mm|cm|m|km|kg|g|l|ml|ppm|lx|lm|mal)\b)"
+_YEAR = tuple(re.compile(pattern) for pattern in (
+    r"\b((?:Jahr|Jahre|Jahren|Jahres|" + "|".join(_MONTHS) + r") )(1[1-9]\d\d)\b(?![.,]\d| (?:Uhr|Watt|Lux|Euro))",
+    rf"\b((?:[Ss]eit|[Aa]nno|Jahrgang|[Gg]eboren|Sommer|Winter|Herbst|Frühling|Frühjahr|Anfang|Mitte|Ende) ){_Y}",
+    rf"((?:^|[.!?] ))(1[1-9]\d\d)(?= (?:wurde|war|starb|begann|endete|fiel|kam|erschien|entstand)\b)",
+    rf"(\b(?:[Vv]on|[Zz]wischen) )(1[5-9]\d\d)(?= (?:bis|und) {_Y})",
+    rf"()\b{_Y}(?=[^.!?]{{0,60}}\b(?:geboren|gestorben|gegründet|erbaut|gebaut|erfunden|entdeckt|eröffnet|erschienen|uraufgeführt)\b)",
+    rf"(\b\w+hundert(?: \d{{1,2}})? (?:und|bis|oder) ){_Y}",
+))
 _FLOORS = {"EG": "Erdgeschoss", "OG": "Obergeschoss", "UG": "Untergeschoss", "DG": "Dachgeschoss"}
 
 _SHORT: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(pattern), full) for pattern, full in (
@@ -133,6 +148,8 @@ _ARTICLE = re.compile(
 
 def _ending(before: str, gender: str = "m") -> str:
     found = _ARTICLE.search(before)
+    if found is None and (first := _FOLLOWS.search(before)):
+        return _ending(first.group(1), gender)  # "am 23. und 24. Dezember": both hang on the same word.
     if found is None:
         return {"m": "er", "f": "e", "n": "es"}[gender]
     article = found.group(2).lower()
@@ -165,7 +182,16 @@ def _order(match: re.Match) -> str:
     number, noun = int(match[1]), match[2]
     if number == 0:
         return match[0]
-    return f"{_ordinal(number, _ending(match.string[max(0, match.start() - 60):match.start()], _ORDERED[noun]))} {_FLOORS.get(noun, noun)}"
+    ending = _ending(match.string[max(0, match.start() - 60):match.start()], _ORDERED[noun])
+    return f"{_ordinal(number, ending)} {_FLOORS.get(noun, noun)}{match[3]}"
+
+
+def _pair(match: re.Match) -> str:
+    number = int(match[1])
+    if number == 0:
+        return match[0]
+    ending = _ending(match.string[max(0, match.start() - 60):match.start()], _ORDERED[match[3]])
+    return f"{_ordinal(number, ending)}{match[2]}"
 
 
 def _clock(match: re.Match) -> str:
@@ -204,6 +230,17 @@ def _decimal(match: re.Match) -> str:
     return f"{whole},{part}"
 
 
+def _ordinals(text: str) -> str:
+    """Both numbers of a pair, each worked out on the text as it was written."""
+    found = sorted([(m.start(), m.end(), _pair(m)) for m in _PAIR.finditer(text)]
+                   + [(m.start(), m.end(), _order(m)) for m in _ORDINAL.finditer(text)])
+    out, at = [], 0
+    for start, end, said in found:
+        out += [text[at:start], said]
+        at = end
+    return "".join([*out, text[at:]])
+
+
 def spoken(text: str) -> str:
     """German text as it is said. Works on plain text, without phoneme markers in it."""
     text = _SIGNS.sub("", text).replace("_", " ")
@@ -217,7 +254,8 @@ def spoken(text: str) -> str:
     if any(char.isdigit() for char in text):
         text = _ISO.sub(lambda m: f"{int(m[3])}.{int(m[2])}.{m[1]}", text)
         text = _DATE.sub(_date, text)
-        text = _ORDINAL.sub(_order, text)
+        # The second half first: its ending is taken from what stands before the first.
+        text = _ORDINAL.sub(_order, text) if not _PAIR.search(text) else _ordinals(text)
         text = _CLOCK.sub(_clock, text)
         text = _AT.sub(lambda m: f"{m[1]}{int(m[2])} Uhr" + (f" {int(m[3])}" if int(m[3]) else ""), text)
         text = _RATIO.sub(r"\1 zu \2", text)
@@ -231,6 +269,8 @@ def spoken(text: str) -> str:
         text = re.sub(r"(?<=\d),0+(?![\d])", "", text)  # 21,0 Grad are 21 Grad.
         text = _KELVIN.sub(r"\1 Kelvin", text)
         text = _UNIT.sub(_unit, text)
-        text = _YEAR.sub(lambda m: f"{m[1]} {_year(int(m[2]))}", text)
+        for pattern in _YEAR:
+            text = pattern.sub(lambda m: f"{m[1]}{_year(int(m[2]))}", text)
+        text = re.sub(r"(?<= Uhr )0(?=[1-9]\b)", "", text)  # "8 Uhr 05" is said as 8 Uhr 5.
         text = _SINGLE.sub(_single, text)
     return _LONE_UNIT.sub(lambda m: _UNITS[m[1]][1], text)

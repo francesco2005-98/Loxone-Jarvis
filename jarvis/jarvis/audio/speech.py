@@ -14,6 +14,7 @@ from ..areas import Area
 from ..voice.sentence_output import split_sentences
 from . import wav
 from .audioserver import UPLOAD_RATE
+from .tts import VOICE_DOWN
 
 if TYPE_CHECKING:
     from ..house import House
@@ -26,6 +27,8 @@ BEGIN_TIMEOUT = 4.0
 SENTENCE_GAP_MS = 180
 # Piper takes 1500 characters at a time. A longer answer is voiced in pieces, or its end would be missing.
 PIECE_CHARS = 900
+SPARE_GAP_S = 20.0
+SPARE_AFTER_S = 8.0
 
 
 class Speech:
@@ -38,6 +41,8 @@ class Speech:
         self.last_voice_ms: int | None = None
         self.last_timing: dict[str, int] = {}
         self.last_heard = False
+        self._spare_at = float("-inf")
+        self._sparing: asyncio.Task | None = None
 
     async def render(self, text: str, lang: str, lead_ms: int | None = None) -> wav.Pcm:
         """Lead silence protects the first syllable on the Audioserver; a browser plays it right away.
@@ -117,6 +122,7 @@ class Speech:
             self.house.events.log("audio", "Keine Audio-Zone für die Antwort", ", ".join(a.name for a in areas))
             return False
         self.last_heard = False
+        substitute = False
         speaking = [area for area, _ in chosen]
         # Two Bereiche can share one zone. It is spoken to once, and never by two answers at a time. Always in the same
         # order: two announcements for the same rooms would otherwise wait for each other for good.
@@ -150,7 +156,15 @@ class Speech:
                 # "Jarvis" ends this answer also while Piper is still working on it.
                 if not await _done(voice, cut):
                     return False
-                pcm = voice.result()
+                try:
+                    pcm = voice.result()
+                except Exception as exc:  # noqa: BLE001
+                    recorded = self._spare_voice(lang)
+                    if recorded is None:
+                        raise
+                    self.house.events.log("audio", "Sprachausgabe gestört", _why(exc))
+                    log.warning("voice failed, playing the recorded line: %s", exc)
+                    pcm, substitute, text = recorded, True, VOICE_DOWN["en" if lang == "en" else "de"]
                 mark("tts", "ready")
                 await _done(asyncio.gather(*warming, return_exceptions=True), cut)
             finally:
@@ -192,6 +206,12 @@ class Speech:
                     self.house.events.log("audio", "Ansage hat nicht begonnen", "zweiter Versuch")
             if not played:
                 self.house.events.log("audio", "Ansage hat nicht begonnen", "")
+            if substitute:
+                # The answer itself was not heard. A question in it was never asked, so no yes may count for it.
+                self.last_heard = False
+                return False
+            if played and (self._sparing is None or self._sparing.done()):
+                self._sparing = self.house.background(self._keep_spare(lang), "spare sentence")
             return played
         except Exception as exc:  # noqa: BLE001
             log.warning("announcement failed: %s", exc)
@@ -209,6 +229,21 @@ class Speech:
                     coordinator.set_speaking(area.id, False)
                 for lock in held:
                     lock.release()
+
+    async def _keep_spare(self, lang: str) -> None:
+        # Not while the next sentences of this answer still need the processor.
+        await asyncio.sleep(SPARE_AFTER_S)
+        await self.house.piper.keep_spare(lang)
+
+    def _spare_voice(self, lang: str) -> wav.Pcm | None:
+        """The recorded "my voice is out of order", at most once in a while: an answer comes in several pieces."""
+        if time.monotonic() - self._spare_at < SPARE_GAP_S:
+            return None
+        audio = self.house.piper.spare(lang)
+        if audio is None:
+            return None
+        self._spare_at = time.monotonic()
+        return _join_voice([audio], int(self.house.settings.get("announce.silence_ms")), 250)
 
     async def _wait_playback(self, announcement, cut: asyncio.Event, pcm: wav.Pcm, started: float, render_started: float) -> bool:
         """True when the Audioserver started the file, or the speaker interrupted it."""

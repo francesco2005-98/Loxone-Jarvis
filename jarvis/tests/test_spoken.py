@@ -71,6 +71,24 @@ IP 192.168.1.40, Version 3.12|IP 192.168.1.40, Version 3.12
 Tel. 0171-2345|Telefon 0171-2345
 Rollo Süd-West 3, Zimmer 1 Licht|Rollo Süd-West 3, Zimmer 1 Licht
 1. FC Köln|1. FC Köln
+Heute ist Mittwoch, der 23. Dezember.|Heute ist Mittwoch, der dreiundzwanzigste Dezember.
+bis zum 23. Dezember|bis zum dreiundzwanzigsten Dezember
+vom 23. bis 27. Dezember|vom dreiundzwanzigsten bis siebenundzwanzigsten Dezember
+vom 23. Dezember bis 6. Januar|vom dreiundzwanzigsten Dezember bis sechsten Januar
+zwischen dem 3. und 5. Mai|zwischen dem dritten und fünften Mai
+am 3., 4. und 5. Mai|am dritten, vierten und fünften Mai
+am 23.12. und 24.12. frei|am dreiundzwanzigsten Dezember und vierundzwanzigsten Dezember frei
+der 3. und der 4. Advent|der dritte und der vierte Advent
+des 23. Dezembers|des dreiundzwanzigsten Dezembers
+am Mittwoch, 23. Dezember, um 1 Uhr|am Mittwoch, dreiundzwanzigsten Dezember, um ein Uhr
+Es ist 1 Uhr 30, nicht 21 Uhr.|Es ist ein Uhr 30, nicht 21 Uhr.
+gestern um 8 Uhr 05|gestern um 8 Uhr 5
+am 3. Mai 1987 und seit 1950|am dritten Mai neunzehnhundert 87 und seit neunzehnhundert 50
+Er wurde 1879 in Ulm geboren.|Er wurde achtzehnhundert 79 in Ulm geboren.
+Von 1914 bis 1918 war Krieg.|Von neunzehnhundert 14 bis neunzehnhundert 18 war Krieg.
+Das kostet 1987 Euro, seit 1200 Stunden.|Das kostet 1987 Euro, seit 1200 Stunden.
+Von 1200 bis 1500 Watt, Zähler 1500.|Von 1200 bis 1500 Watt, Zähler 1500.
+am dreiundzwanzigsten Dezember neunzehnhundertsiebenundachtzig um ein Uhr|am dreiundzwanzigsten Dezember neunzehnhundertsiebenundachtzig um ein Uhr
 """
 
 
@@ -89,7 +107,18 @@ def test_device_names_and_english_answers():
 
 
 def test_long_and_hostile_text_does_not_hold_the_voice_up():
-    for text in ("1." * 4000, "9" * 8000, "a-" * 4000, "- " * 4000, "1:2" * 3000, "z. B. " * 1500, " der" * 3000 + " 1.1."):
+    for text in ("1." * 4000, "9" * 8000, "a-" * 4000, "- " * 4000, "1:2" * 3000, "z. B. " * 1500, "1. und " * 1500, "1950 und " * 1000, "bis 3. Mai " * 600, " der" * 3000 + " 1.1."):
         started = time.perf_counter()
         spoken(text)
         assert time.perf_counter() - started < 0.5, text[:10]
+
+
+def test_the_dates_and_times_of_local_answers_are_said_properly():
+    from datetime import datetime
+
+    from jarvis.agenda import date_text
+    from jarvis.brain.household import past_text
+
+    now = datetime(2026, 12, 1, 12, 0)
+    assert spoken(date_text(datetime(2026, 12, 23, 1, 0), now)) == "am dreiundzwanzigsten Dezember um ein Uhr"
+    assert spoken(past_text(datetime(2026, 11, 3, 8, 5).timestamp(), now)) == "am dritten November um 8 Uhr 5"

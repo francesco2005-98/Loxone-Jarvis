@@ -89,11 +89,12 @@ def test_a_choice_is_found_by_name_and_by_number():
 
 @pytest.mark.parametrize("said,expected", [
     ("Kino", 2), ("kino", 2), ("Stimmung Lesen", 3), ("Abend", 4), ("5", 5),
-    ("Entspannen", None), ("", None), ("Lesenacht", None), ("Party", None),
+    ("Entspannen", None), ("", None), ("Lesenacht", None), ("Party", None), ("Fest", None), ("Fest leise bitte", 7),
 ])
 def test_a_mood_is_matched_by_whole_words(said, expected):
     moods = json.dumps([{"id": 1, "name": "An"}, {"id": 2, "name": "Kino"}, {"id": 3, "name": "Lesen"}, {"id": 4, "name": "Abend hell"},
-                        {"id": 5, "name": ""}, {"id": 778, "name": "Aus"}])
+                        {"id": 5, "name": ""},
+                        {"id": 6, "name": "Fest laut"}, {"id": 7, "name": "Fest leise"}, {"id": 778, "name": "Aus"}])
     if expected is None:
         with pytest.raises(ActionError):
             sent("LightControllerV2", "scene", said, reported={"moodList": moods})

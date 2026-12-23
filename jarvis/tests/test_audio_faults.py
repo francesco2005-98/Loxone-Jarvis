@@ -483,3 +483,58 @@ def test_piper_keeps_only_a_few_voices_loaded(monkeypatch, tmp_path):
         server.load(name)
         server.load(names[0])
     assert len(server._cache) == server.MAX_LOADED and loaded.count(names[0]) == 1
+
+
+def test_giving_up_between_two_locks_frees_the_first(house, monkeypatch):
+    monkeypatch.setattr(speech_module, "UNMUTE_DELAY", 0.0)
+    a, b = (house.areas.create(name) for name in ("Küche", "Bad"))
+    speaking(house, {a.id: Zone("z1", 1), b.id: Zone("z2", 2)}, length=0.3)
+
+    async def scenario():
+        say = house.speech.say
+        long = asyncio.create_task(say("Lang.", "de", [b]))
+        await asyncio.sleep(0.05)
+        waiting = asyncio.create_task(say("Wartet.", "de", [a, b]))
+        await asyncio.sleep(0.05)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        assert await long
+        assert await asyncio.wait_for(say("Danach.", "de", [a]), 1), "the first area must be free again"
+
+    asyncio.run(scenario())
+
+
+def test_a_dead_voice_is_heard_as_such_and_no_question_counts_as_asked(house, monkeypatch, tmp_path):
+    import aiohttp
+    monkeypatch.setattr(speech_module, "UNMUTE_DELAY", 0.0)
+    monkeypatch.setattr(tts_module, "RETRY_AFTER_S", 0.01)
+    monkeypatch.setattr(speech_module, "SPARE_AFTER_S", 0.0)
+    area = house.areas.create("Küche")
+    render = house.speech.render
+    said = speaking(house, {area.id: Zone("z1", 1)})
+    house.speech.render = render
+    house.piper, asked = piper_with(tmp_path, house, [tone()])
+
+    async def scenario():
+        say = house.speech.say
+        assert await say("Das Licht ist an.", "de", [area])
+        await asyncio.sleep(0.05)
+        assert asked[-1]["text"] == tts_module.VOICE_DOWN["de"]
+        count = len(asked)
+        assert await say("Das Licht ist an.", "de", [area])
+        await asyncio.sleep(0.05)
+        assert len(asked) == count, "recorded once, not after every answer"
+        said.clear()
+        # A new process, and Piper is gone: only the recording on disk is left.
+        house.piper, _ = piper_with(tmp_path, house, [aiohttp.ClientConnectionError("refused")])
+        assert await say("Soll ich das Garagentor öffnen?", "de", [area]) is False
+        assert len(said) == 1 and house.speech.last_heard is False
+        assert await say("Noch ein Satz.", "de", [area]) is False
+        assert len(said) == 1, "once, not for every sentence of the answer"
+        said.clear()
+        house.speech._spare_at = float("-inf")
+        house.piper, _ = piper_with(tmp_path / "leer", house, [aiohttp.ClientConnectionError("refused")])
+        assert await say("Ohne Aufnahme.", "de", [area]) is False and not said
+
+    asyncio.run(scenario())

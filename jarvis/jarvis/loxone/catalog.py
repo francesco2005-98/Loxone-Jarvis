@@ -150,7 +150,7 @@ def detect_light_kind(control: LoxControl | None, name: str, aliases: list[str])
     """Direct or indirect light from what Loxone holds for the block, then from its names."""
     if control is not None:
         for key, value in (control.details or {}).items():
-            text = f"{key} {value}" if isinstance(value, (str, int, float, bool)) else str(key)
+            text = (f"{key} {value}" if isinstance(value, (str, int, float, bool)) else str(key))[:200]
             if _INDIRECT.search(text) and not re.search(r"\bdirect\b", text, re.I):
                 return "indirect"
             if re.search(r"\bdirect\b|\bdirekt\b", text, re.I):
@@ -926,13 +926,14 @@ def _find_mood(moods: list[dict], value: Any) -> dict | None:
     for mood in moods:
         if str(mood.get("name", "")).strip().lower() == text:
             return mood
-    # "Kino" for "Kino Abend", "Stimmung Lesen" for "Lesen": whole words only, so a mood "An" is not "Entspannen".
-    found = [mood for mood in moods if (name := str(mood.get("name", "")).strip().lower())
-             and (_contains(name, text) or _contains(text, name))]
-    if len(found) > 1:
-        # Several moods fit. The one that names most of what was said is meant, or none.
-        found.sort(key=lambda mood: abs(len(str(mood.get("name", ""))) - len(text)))
-    return found[0] if found else None
+    names = [(str(mood.get("name", "")).strip().lower(), mood) for mood in moods]
+    # "Stimmung Lesen" for "Lesen", "Kino" for "Kino Abend": whole words only, so a mood "An" is not "Entspannen".
+    said = [(len(name), index) for index, (name, _) in enumerate(names) if name and _contains(text, name)]
+    if said:
+        return names[max(said)[1]][1]
+    wider = [mood for name, mood in names if name and _contains(name, text)]
+    # "Abend" fits "Abend hell" and "Abend dunkel": better asked than guessed.
+    return wider[0] if len(wider) == 1 else None
 
 
 def _contains(whole: str, part: str) -> bool:
