@@ -16,6 +16,7 @@ import re
 import threading
 import unicodedata
 import wave
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -27,9 +28,11 @@ MAX_TEXT = 1500
 VOICE_ID = re.compile(r"^([a-z]{2}_[A-Z]{2}-[A-Za-z0-9_]+-(?:x_low|low|medium|high))(?:#([A-Za-z0-9_]+))?$")
 MAX_SPEAKERS = 12
 SKIP_SPEAKERS = {"angry", "disgusted", "drunk"}
+# A loaded voice takes 60 to 150 MB. Somebody trying out all voices in the settings must not fill the memory.
+MAX_LOADED = 3
 
 log = logging.getLogger("piper")
-_cache: dict[str, PiperVoice] = {}
+_cache: OrderedDict[str, PiperVoice] = OrderedDict()
 _lock = threading.Lock()
 
 
@@ -77,6 +80,9 @@ def load(voice_id: str) -> PiperVoice:
                 raise KeyError(voice_id)
             voice = PiperVoice.load(str(model))
             _cache[voice_id] = voice
+            while len(_cache) > MAX_LOADED:
+                _cache.popitem(last=False)
+        _cache.move_to_end(voice_id)
         return voice
 
 
@@ -102,6 +108,7 @@ def synthesize(text: str, voice_id: str, length_scale: float) -> bytes:
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "piper"
+    timeout = 30  # A caller that went away in the middle of a request does not keep a thread for good.
 
     def log_message(self, fmt: str, *args) -> None:  # no request logging: texts are private
         return

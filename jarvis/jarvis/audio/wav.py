@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import math
 import wave
 from dataclasses import dataclass
 
@@ -51,14 +52,32 @@ def resample(pcm: Pcm, rate: int) -> Pcm:
     """
     if pcm.rate == rate or pcm.samples.size == 0:
         return Pcm(pcm.samples, rate) if pcm.samples.size == 0 else pcm
-    margin = int(pcm.rate * 0.02)
-    padded = np.concatenate([np.zeros(margin), pcm.samples.astype(np.float64), np.zeros(margin)])
-    size = int(round(padded.size * rate / pcm.rate))
-    out = np.fft.irfft(np.fft.rfft(padded), n=size) * (size / padded.size)
-    trim = int(round(margin * rate / pcm.rate))
+    common = math.gcd(rate, pcm.rate)
+    up, down = rate // common, pcm.rate // common
+    margin = -(-pcm.rate // (50 * down))  # 20 ms, in whole steps of the ratio
+    # A length with a large prime factor makes the transform five to ten times slower: a minute of speech then took
+    # a second. Filled up with silence to a length made of small factors, it never does.
+    steps = _smooth(-(-pcm.samples.size // down) + 2 * margin)
+    padded = np.zeros(steps * down)
+    padded[margin * down:margin * down + pcm.samples.size] = pcm.samples
+    out = np.fft.irfft(np.fft.rfft(padded), n=steps * up) * (up / down)
     target = int(round(pcm.samples.size * rate / pcm.rate))
-    out = out[trim:trim + target]
+    out = out[margin * up:margin * up + target]
     return Pcm(np.clip(np.round(out), -32768, 32767).astype("<i2"), rate)
+
+
+def _smooth(size: int) -> int:
+    """The next length that is a product of 2, 3 and 5 only."""
+    best = 1 << size.bit_length()
+    five = 1
+    while five < best:
+        three = five
+        while three < best:
+            quotient = -(-size // three)
+            best = min(best, three << max(0, (quotient - 1).bit_length()))
+            three *= 3
+        five *= 5
+    return best
 
 
 def with_silence(pcm: Pcm, lead_ms: int, tail_ms: int = 250) -> Pcm:

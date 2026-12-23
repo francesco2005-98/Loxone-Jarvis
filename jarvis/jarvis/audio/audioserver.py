@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import re
+import socket
 import time
 import uuid
 from collections import defaultdict, deque
@@ -44,8 +45,32 @@ UPLOADED_LIMIT = 5000
 HTTP_IDLE_S = 15.0
 
 
+# A dead line (power cut, switch restarted) is found by the system within this time while nobody speaks, so the next
+# answer does not run into it. (idle, interval, probes)
+TCP_KEEPALIVE = (20, 5, 3)
+# An announcement whose end was never reported is forgotten after this long.
+ANNOUNCEMENT_KEPT_S = 300.0
+# An upload that fails quickly met a connection the server had dropped. One that hung is not repeated.
+QUICK_FAILURE_S = 3.0
+# An answer may come this long after its command and is still recognised as belonging to it.
+LATE_ANSWER_S = 20.0
+# So long after an announcement the zone has reported whether its music plays again.
+RESUME_CHECK_S = 1.5
+
+
 class AudioserverError(RuntimeError):
     pass
+
+
+class AudioserverTimeout(AudioserverError):
+    """The server took the command and said nothing. It may still have done it."""
+
+
+class _Waiter:
+    __slots__ = ("cmd", "key", "future", "sent")
+
+    def __init__(self, cmd: str, key: str, future: asyncio.Future):
+        self.cmd, self.key, self.future, self.sent = cmd, key, future, time.monotonic()
 
 
 @dataclass
@@ -57,6 +82,9 @@ class Announcement:
     began: asyncio.Event = field(default_factory=asyncio.Event)
     finished: asyncio.Event = field(default_factory=asyncio.Event)
     upload_ms: int = 0
+    # (server, player): the same player id can exist on two Audioservers.
+    zones: list[tuple[str, int]] = field(default_factory=list)
+    created: float = field(default_factory=time.monotonic)
 
     def mark_end(self, player: int) -> None:
         if player in self.players:
@@ -89,7 +117,7 @@ class AudioserverClient:
         self.error: str | None = None
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self._ready = asyncio.Event()
-        self._waiters: dict[str, deque[asyncio.Future]] = defaultdict(deque)
+        self._waiters: deque[_Waiter] = deque()
         self._announcements: dict[str, Announcement] = {}
         self._event_active: dict[int, bool] = {}
         self._music: dict[int, bool] = {}
@@ -152,18 +180,21 @@ class AudioserverClient:
                 self.status = "verbinde"
                 await self._session(host, *token)
                 backoff = 2.0
+                self.status = "getrennt"
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
                 log.warning("Audioserver %s: %s", host, exc)
                 if self.status == "verbunden":
+                    backoff = 2.0
                     self.events.log("audio", f"Audioserver {self.name} getrennt", str(exc)[:200])
                 self.status = "getrennt"
-                self.error = str(exc)[:200]
+                self.error = (str(exc) or type(exc).__name__)[:200]
             finally:
                 self._ready.clear()
                 self._players_fresh = False
                 self._players_retry = 0.0
+                self._uploaded.clear()  # A restarted server may have lost the files, and says "true" all the same.
                 self._fail_waiters(AudioserverError("Verbindung getrennt"))
                 self._ws = None
             await self._sleep(backoff)
@@ -182,9 +213,13 @@ class AudioserverClient:
                 f"ws://{host}:{PORT}/", protocols=("remotecontrol",), heartbeat=None, max_msg_size=0
             )
             self._ws = ws
+            _keep_alive(ws)
             try:
                 session_token = await asyncio.wait_for(self._greeting(ws), timeout=10)
                 reader = asyncio.create_task(self._reader(ws))
+                # A line lost during the sign-in answers nothing any more: go on at once, not after each time limit.
+                reader.add_done_callback(
+                    lambda _: self._fail_waiters(AudioserverError("Verbindung getrennt")) if self._ws is ws else None)
                 try:
                     keys = await self._command("audio/cfg/getkey/full", "getkey_result")
                     pem = keys[0]["pubkey"] if isinstance(keys, list) else keys["pubkey"]
@@ -231,47 +266,76 @@ class AudioserverClient:
                 continue
             if "audio_event" in data:
                 self._on_events(data["audio_event"])
+            command = str(data.get("command") or "")
             for key, value in data.items():
                 if key.endswith("_result"):
-                    self._resolve(key, value)
+                    self._resolve(key, value, command)
             if "error" in data:
-                self._reject_oldest(AudioserverError(str(data["error"])))
+                self._reject_oldest(AudioserverError(str(data["error"])[:200]), command)
 
-    def _resolve(self, key: str, value: object) -> None:
-        queue = self._waiters.get(key)
-        while queue:
-            future = queue.popleft()
-            if not future.done():
-                future.set_result(value)
-                return
+    def _waiter_for(self, key: str | None, command: str) -> _Waiter | None:
+        """The request an answer belongs to. The server repeats the command; without it the order decides.
 
-    def _reject_oldest(self, exc: Exception) -> None:
-        for queue in self._waiters.values():
-            while queue:
-                future = queue.popleft()
-                if not future.done():
-                    future.set_exception(exc)
-                    return
+        A request that was given up stays in line, so its late answer is not taken for the one after it.
+        """
+        if command:
+            for waiter in self._waiters:
+                if waiter.cmd == command or unquote(waiter.cmd) == unquote(command):
+                    return waiter
+        for waiter in self._waiters:
+            if (key is None or waiter.key == key) and not (command and waiter.future.done()):
+                return waiter
+        return None
+
+    def _resolve(self, key: str, value: object, command: str = "") -> None:
+        waiter = self._waiter_for(key, command)
+        if waiter is not None:
+            self._waiters.remove(waiter)
+            if not waiter.future.done():
+                waiter.future.set_result(value)
+
+    def _reject_oldest(self, exc: Exception, command: str = "") -> None:
+        waiter = self._waiter_for(None, command)
+        if waiter is not None:
+            self._waiters.remove(waiter)
+            if not waiter.future.done():
+                waiter.future.set_exception(exc)
 
     def _fail_waiters(self, exc: Exception) -> None:
-        for queue in self._waiters.values():
-            while queue:
-                future = queue.popleft()
-                if not future.done():
-                    future.set_exception(exc)
-                    future.exception()
+        while self._waiters:
+            future = self._waiters.popleft().future
+            if not future.done():
+                future.set_exception(exc)
+                future.exception()
         for announcement in self._announcements.values():
             announcement.finished.set()
         self._announcements.clear()
+        # Nobody will report the end of what was playing. Left as it is, the zone would count as speaking for good.
+        speaking = [player for player, active in self._event_active.items() if active]
+        self._event_active.clear()
+        self._music.clear()
+        for player in speaking:
+            self._notify(player, False)
 
     async def _command(self, cmd: str, result_key: str, timeout: float = 8.0) -> object:
         ws = self._ws
         if ws is None or ws.closed:
             raise AudioserverError("Audioserver nicht verbunden")
-        future: asyncio.Future = asyncio.get_running_loop().create_future()
-        self._waiters[result_key].append(future)
-        await ws.send_str(cmd)
-        return await asyncio.wait_for(future, timeout=timeout)
+        waiter = _Waiter(cmd, result_key, asyncio.get_running_loop().create_future())
+        for old in [w for w in self._waiters if w.future.done() and w.sent < waiter.sent - LATE_ANSWER_S]:
+            self._waiters.remove(old)  # That answer is not coming any more.
+        self._waiters.append(waiter)
+        try:
+            await ws.send_str(cmd)
+        except (ConnectionError, aiohttp.ClientError, RuntimeError) as exc:
+            if waiter in self._waiters:
+                self._waiters.remove(waiter)
+            raise AudioserverError("Verbindung zum Audioserver verloren") from exc
+        try:
+            return await asyncio.wait_for(waiter.future, timeout=timeout)
+        except asyncio.TimeoutError:
+            # Only the command's name: a search or a login carries an account name behind it.
+            raise AudioserverTimeout(f"Keine Antwort auf {'/'.join(cmd.split('/')[:3])}") from None
 
     def _on_events(self, items: object) -> None:
         if not isinstance(items, list):
@@ -340,10 +404,12 @@ class AudioserverClient:
             return
         if self._task is None:
             raise AudioserverError(self.error or "Audioserver nicht verbunden")
-        self._ready.clear()
-        self._kick.set()
-        if socket_open:
-            await self._ws.close()
+        if self.status != "verbinde":
+            # A sign-in that is just running is only waited for. Closing it would start all over.
+            self._ready.clear()
+            self._kick.set()
+            if socket_open:
+                await self._ws.close()
         try:
             await asyncio.wait_for(self._ready.wait(), timeout=timeout)
         except asyncio.TimeoutError as exc:
@@ -370,6 +436,7 @@ class AudioserverClient:
         ("Sehr wohl, Sir.") plays without another upload.
         """
         await self.ensure_ready()
+        self._forget_old()
         filename = file_name(wav)
         if filename in self._announcements:
             # The same words are still playing elsewhere; their end must not end this one.
@@ -378,20 +445,45 @@ class AudioserverClient:
         fresh = filename not in self._uploaded
         if fresh:
             await self._upload(filename, wav)
-        announcement = Announcement(filename, {pid for pid, _ in targets})
+        announcement = Announcement(filename, {pid for pid, _ in targets}, zones=[(self.address, pid) for pid, _ in targets])
         announcement.upload_ms = int((time.monotonic() - started) * 1000)
         self._announcements[filename] = announcement
         try:
-            await self._play(filename, targets)
-        except AudioserverError:
-            if fresh:
-                self._announcements.pop(filename, None)
-                raise
-            # The server no longer has the file (restart, cleanup): upload it once more.
-            self._uploaded.discard(filename)
-            await self._upload(filename, wav)
-            await self._play(filename, targets)
+            try:
+                refused = await self._play(filename, targets)
+            except AudioserverTimeout:
+                # Only the answer got lost: the zone already plays it. Starting it again would say it twice.
+                if not announcement.began.is_set():
+                    raise
+                refused = {}
+            except AudioserverError:
+                if fresh:
+                    raise
+                # The server no longer has the file (restart, cleanup): upload it once more.
+                self._uploaded.discard(filename)
+                await self._upload(filename, wav)
+                refused = await self._play(filename, targets)
+        except BaseException:
+            self._announcements.pop(filename, None)
+            raise
+        for player, exc in refused.items():
+            self.events.log("audio", f"Ansage in {self._player_names.get(player, f'Player {player}')} nicht möglich", str(exc)[:200])
+            announcement.players.discard(player)
+            announcement.zones = [zone for zone in announcement.zones if zone[1] != player]
+        if refused and announcement.ended >= announcement.players:
+            announcement.finished.set()
         return announcement
+
+    def _forget_old(self) -> None:
+        limit = time.monotonic() - ANNOUNCEMENT_KEPT_S
+        for name in [name for name, a in self._announcements.items() if a.created < limit]:
+            self._announcements.pop(name)
+
+    def forget(self, announcement: Announcement) -> None:
+        """This one never started: its place must not catch the start of the next, and its file is sent anew."""
+        self._uploaded.discard(announcement.filename)
+        if self._announcements.get(announcement.filename) is announcement:
+            del self._announcements[announcement.filename]
 
     async def preload(self, wav: bytes) -> None:
         """Upload a piece before it is played, so playing it later starts without the upload."""
@@ -436,6 +528,7 @@ class AudioserverClient:
         headers = {"Content-Type": "audio/wav", "Accept-Encoding": "identity"}
         for attempt in (1, 2):
             session = await self._open_http()
+            began = time.monotonic()
             try:
                 async with session.put(url, data=wav, headers=headers) as resp:
                     if resp.status // 100 != 2:
@@ -443,13 +536,15 @@ class AudioserverClient:
                     await resp.content.read(1024)
                 self._http_used = time.monotonic()
                 break
-            except (aiohttp.ClientError, asyncio.TimeoutError):
+            except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
                 # A kept-alive connection the server closed while Jarvis was idle.
                 await self._drop_http()
-                if attempt == 2:
-                    raise
+                if attempt == 2 or time.monotonic() - began > QUICK_FAILURE_S:
+                    raise AudioserverError(f"Hochladen fehlgeschlagen: {exc or type(exc).__name__}"[:200]) from exc
 
-    async def _play(self, filename: str, targets: list[tuple[int, int]]) -> None:
+    async def _play(self, filename: str, targets: list[tuple[int, int]]) -> dict[int, Exception]:
+        """Start the file in every zone. Zones that refused, if at least one took it; raises when none did."""
+
         async def one(player: int, volume: int) -> None:
             volume = max(1, min(100, int(volume)))
             # Firmware 17.2/17.3 starts the file only for "player#volume". The slash
@@ -464,7 +559,14 @@ class AudioserverClient:
             if result is not True:
                 raise AudioserverError(f"Ansage in Zone {player} nicht bestätigt")
 
-        await asyncio.gather(*(one(player, volume) for player, volume in targets))
+        results = await asyncio.gather(*(one(player, volume) for player, volume in targets), return_exceptions=True)
+        failed = {player: result for (player, _), result in zip(targets, results) if isinstance(result, BaseException)}
+        for exc in failed.values():
+            if not isinstance(exc, Exception):
+                raise exc
+        if failed and len(failed) == len(targets):
+            raise next(iter(failed.values()))
+        return failed
 
     async def favorites(self, player: int) -> list[dict]:
         await self.ensure_ready()
@@ -510,6 +612,20 @@ class AudioserverClient:
 
     def public(self) -> dict:
         return {"name": self.name, "host": self.address, "status": self.status, "error": self.error}
+
+
+def _keep_alive(ws: aiohttp.ClientWebSocketResponse) -> None:
+    """Let the system watch the line. Needs nothing from the Audioserver but an ordinary TCP stack."""
+    sock = ws.get_extra_info("socket")
+    if sock is None:
+        return
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        for option, value in zip(("TCP_KEEPIDLE", "TCP_KEEPINTVL", "TCP_KEEPCNT"), TCP_KEEPALIVE):
+            if hasattr(socket, option):
+                sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, option), value)
+    except OSError:
+        log.debug("tcp keepalive not available", exc_info=True)
 
 
 def file_name(wav: bytes) -> str:
@@ -852,6 +968,7 @@ class Audioservers:
             return parts[0]
         combined = Announcement("", set().union(*(part.players for part in parts)))
         combined.upload_ms = max(part.upload_ms for part in parts)
+        combined.zones = [zone for part in parts for zone in part.zones]
         asyncio.create_task(_join(parts, combined))
         return combined
 
@@ -876,8 +993,9 @@ class Audioservers:
         """
         paused: list[int] = []
         resume: list[tuple[AudioserverClient, int]] = []
-        for player in sorted(announcement.players):
-            client = self.client_for(player)
+        zones = announcement.zones or [(None, player) for player in sorted(announcement.players)]
+        for host, player in zones:
+            client = self.client_for_host(host, player)
             if client is None:
                 continue
             had_music = client.music_playing(player)
@@ -895,15 +1013,37 @@ class Audioservers:
         except asyncio.TimeoutError:
             stopped = False
         if stopped:
-            for client, player in resume:
-                try:
-                    await client.play(player)
-                except Exception as exc:  # noqa: BLE001
-                    log.info("resume on player %s failed: %s", player, exc)
+            await self._resume(resume)
             self.events.log("audio", "Durchsage abgebrochen", ", ".join(f"Player {p}" for p in paused))
-        else:
-            self.events.log("audio", "Durchsage läuft zu Ende", "Der Audioserver hat die Pause während der Durchsage ignoriert")
-        return stopped
+            return True
+        if not announcement.began.is_set():
+            # It never started, so the pause met the music itself.
+            for host, player in zones:
+                if (client := self.client_for_host(host, player)) is not None:
+                    client.forget(announcement)
+            await self._resume(resume)
+            return False
+        self.events.log("audio", "Durchsage läuft zu Ende", "Der Audioserver hat die Pause während der Durchsage ignoriert")
+        if resume:
+            asyncio.create_task(self._resume_later(announcement, resume), name="music after announcement")
+        return False
+
+    async def _resume(self, zones: list[tuple[AudioserverClient, int]]) -> None:
+        for client, player in zones:
+            try:
+                await client.play(player)
+            except Exception as exc:  # noqa: BLE001
+                log.info("resume on player %s failed: %s", player, exc)
+
+    async def _resume_later(self, announcement: Announcement, zones: list[tuple[AudioserverClient, int]]) -> None:
+        """The pause may have reached the music behind the announcement. It is started again once that has ended."""
+        try:
+            await asyncio.wait_for(announcement.finished.wait(), ANNOUNCEMENT_KEPT_S)
+        except asyncio.TimeoutError:
+            return
+        await asyncio.sleep(RESUME_CHECK_S)
+        await self._resume([(client, player) for client, player in zones
+                            if client.connected and not client.music_playing(player) and not client.event_active(player)])
 
     async def favorites(self, player: int) -> list[dict]:
         return await self._require(player).favorites(player)
