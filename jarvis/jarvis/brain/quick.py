@@ -252,24 +252,31 @@ _FRONT_ROOM = re.compile(
     rf"(?P<target>{_LIGHT_TARGET}) (?P<action>an|aus|ein)$"
 )
 _LIGHT_ACTION = re.compile(
-    r"\b(?:aus|an|ein|auf|zu|hoch|runter|öffne[n]?|schließ(?:e|en)|starte[n]?|stoppe[n]?|(?:ein|an|aus|ab)(?:knipsen|schalten|machen))\b"
+    r"\b(?:aus|an|ein|auf|zu|hoch|rauf|runter|herunter|höher|tiefer|wärmer|kälter|kühler|heller|dunkler|lauter|leiser|öffne[n]?|schließ(?:e|en)|starte[n]?|stoppe[n]?|"
+    r"(?:ein|an|aus|ab)(?:knipsen|schalten|machen|gehen)|(?:hoch|runter|herunter|zu|auf)(?:fahren|lassen|machen|ziehen|gehen))\b"
 )
+# "Lass das Licht im Flur an": it is to stay as it is, whatever it is. "Lass die Rollos runter" is an order.
+_LEAVE = re.compile(r"^(?:bitte )?(?:lass|lasse|lasst) (?:.+ )?(?:an|aus|so|offen|oben|unten|eingeschaltet|ausgeschaltet|in ruhe|wie (?:es|sie|er) (?:ist|sind))$")
+# A report that something does not work. It is neither an order nor a refusal.
+COMPLAINT = re.compile(r"\b(?:geht|gehen|reagiert|reagieren|lässt sich|lassen sich|will|wollen|schaltet|schalten) (?:\w+ )?nicht\b|\b(?:geht|gehen) (?:immer )?noch nicht\b")
 _RESTRICTION = re.compile(r"\b(?:nicht|nie|niemals|kein(?:e|en|em|er|es)?|außer|ausser|bis auf|ausgenommen|"
                           r"statt(?:dessen)?|oder|später|morgen|erst um|wenn|falls|sobald|sofern|nachdem|es sei denn)\b")
 
 
 def restricted_switch_reply(text: str) -> str | None:
     """An immediate switch must not discard a condition, exclusion or negation."""
-    if not _RESTRICTION.search(text.casefold()):
-        return None
     words = _WAKE.sub("", _norm(text)).strip()
+    if _LEAVE.match(re.sub(r"\b(?:bitte|ruhig|einfach|doch|mal|noch|erstmal|erst mal|weiter|jetzt) ?", "", words + " ").strip()):
+        return "Verstanden. Ich lasse alles, wie es ist."
+    if not _RESTRICTION.search(text.casefold()) or COMPLAINT.search(words):
+        return None
     if not _LIGHT_ACTION.search(words):
         return None
     # Leave information requests and explicit reminders to their normal handlers.
     if re.match(r"^(?:warum|wieso|weshalb|wie |was |ist |sind |erklär|erinner|stelle? (?:mir )?einen timer)", words):
         return None
-    if not (re.search(r"\b(?:mach[e]?|schalte?|knips[e]?|dreh[e]?|stell[e]?|fahr[e]?|öffne|schließe|"
-                      r"(?:an|aus|ein|ab)(?:knipsen|schalten|machen))\b", words)
+    if not (re.search(r"\b(?:mach[e]?|schalte?|knips[e]?|dreh[e]?|stell[e]?|fahr[e]?|lass|soll|sollen|öffne|schließe|"
+                      r"(?:an|aus|ein|ab)(?:knipsen|schalten|machen)|(?:hoch|runter|herunter)(?:fahren|lassen))\b", words)
             or re.search(rf"\b{_LIGHT_TARGET}\b", words)):
         return None
     if re.search(r"\boder\b", words):
@@ -615,6 +622,8 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
             device = re.sub(r"^(?:das|die|den|der) ", "", device)
             if re.search(r"\b(?:heizung|temperatur)\b", device):
                 continue
+            if re.fullmatch(rf"{_SHADE}|{_WINDOW}", device):
+                continue  # "Rollos an" is not a device called "Rollos".
             if groups["state"] in {"hell", "dunkel"} or _REMARK.match(device):
                 # "Es ist zu dunkel" is a remark for Gemini, not a device called "es ist zu".
                 continue
@@ -680,7 +689,9 @@ _DELAY_AT = re.compile(
 SCHEDULABLE = {"light", "dim", "shade", "kind", "named", "mood", "climate", "slat", "color", "white"}
 
 
-_PLACE = r"(?:in der|in dem|im|in|auf der|auf dem|am|beim) (?!und\b)[a-zäöüß0-9\-]+(?: (?!und\b)[a-zäöüß0-9\-]+)?"
+# A place is one or two words; the second is never the switching word ("im Flur an, in der Küche aus").
+_PLACE = (r"(?:in der|in dem|im|in|auf der|auf dem|am|beim) (?!und\b)[a-zäöüß0-9\-]+"
+          r"(?: (?!(?:und|an|aus|ein|auf|zu|hoch|rauf|runter|herunter|heller|dunkler|wärmer|kälter|halb)\b)[a-zäöüß0-9\-]+)?")
 _ROOM_LIST = re.compile(rf"^(?P<head>.*?)\s*(?P<places>{_PLACE}(?:(?:,? und |, ){_PLACE})+) (?P<tail>[^,]+)$")
 
 

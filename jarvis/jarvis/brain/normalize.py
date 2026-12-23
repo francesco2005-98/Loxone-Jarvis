@@ -14,12 +14,20 @@ from .when import word_number
 
 WAKE = r"(?:hey |hallo |ok |okay )?(?:jarvis|jarviz|jarwis|javis|jervis|dschawis|dschavis)"
 # Polite or filling words anywhere in an order. "nicht", "kein" and every content word stay.
-_FILLERS = r"bitte|danke|dankeschön|mal|doch|eben|kurz|schnell|einfach|gerade mal|einmal|ruhig|halt|bitteschön"
+_FILLERS = r"bitte|danke|dankeschön|mal|doch|eben|kurz|schnell|einfach|gerade mal|einmal|ruhig|halt|bitteschön|äh|ähm|ehm|hm|öh"
 _LEADS = (
     r"(?:ich möchte|ich will|ich hätte gerne?|ich hätte|ich brauche|wir brauchen|ich wünsche mir|"
     r"kannst du|könntest du|würdest du|magst du|kann ich|sei so gut und|sei so nett und|wärst du so nett und|"
-    r"tu mir einen gefallen und|jetzt|so|also|ok|okay|ja|na)(?: (?:mir|uns|bitte))*"
+    r"tu mir einen gefallen und|(?:mach|schalt|schalte|stell|fahr|dimm|dreh)st du|schaltest du|"
+    r"jetzt|so|also|ok|okay|ja|na|tja|ach|nun|dann|du)(?: (?:mir|uns|bitte))*"
 )
+# "Ich möchte, dass du das Licht im Bad anmachst", "Das Licht im Bad soll ausgehen": the order inside.
+_WANT = re.compile(r"^(?:ich (?:möchte|will|hätte gerne?)(?: gerne?)?|es wäre (?:schön|nett|gut)|sorge? (?:dafür|bitte dafür)) (?:dass|wenn) (?:du )?(?P<order>.+?)(?: (?:würdest|könntest|sollst))?$")
+_INFLECTED = re.compile(r"\b(?P<part>an|aus|ein|auf|zu|ab|hoch|runter|herunter)?(?P<stem>mach|schalte|schalt|stell|fahr|dreh|dimm|zieh|lass|fähr)(?:st|t|est)$")
+_INFINITIVE = {"mach": "machen", "schalte": "schalten", "schalt": "schalten", "stell": "stellen", "fahr": "fahren", "fähr": "fahren",
+               "dreh": "drehen", "dimm": "dimmen", "zieh": "ziehen", "lass": "lassen"}
+_SHOULD = re.compile(r"^(?P<what>(?:das|die|der|den|alle) .+?) (?:soll|sollen|sollte|sollten)(?P<rest> .+?)?$")
+_GOES = re.compile(r"\b(?P<part>an|aus|hoch|runter|herunter|auf|zu)(?:gehen|geht|fahren|sein|geschaltet werden|gemacht werden|gefahren werden)?$")
 # Number words only where they are clearly a value, so "ein Licht" keeps its article.
 _ARTICLE_LIKE = {"ein", "eine", "einen", "einer", "eines", "einem"}
 # English words in the shared number table; in German "an" is a preposition or "on".
@@ -69,12 +77,19 @@ def basic(text: str) -> str:
     if wish and not _ACTION_WORD.search(wish["rest"]):
         # "Ich hätte gern Licht im Esszimmer", "Mach mal Licht in der Küche": a wish for light is "an".
         text = f"licht{wish['rest']} an"
+    if (want := _WANT.match(re.sub(r"\s+", " ", text))) and (verb := _INFLECTED.search(want["order"])):
+        text = want["order"][:verb.start()] + (verb["part"] or "") + _INFINITIVE[verb["stem"]]
     for _ in range(3):
         stripped = re.sub(rf"^{_LEADS}\b\s*", "", text)
         if stripped == text:
             break
         text = stripped
-    text = re.sub(rf"\b(?:{_FILLERS})\b", " ", text)
+    # "Halt die Rollos an" is an order; in the middle of a sentence "halt" only fills.
+    text = re.sub(rf"(?<!^)(?<!^bitte )\b(?:{_FILLERS})\b|^(?!halt\b)(?:{_FILLERS})\b", " ", text)
+    if should := _SHOULD.match(re.sub(r"\s+", " ", text).strip()):
+        said = f"{should['what']}{should['rest'] or ''}"
+        if (goes := _GOES.search(said)) and not re.search(r"\b(?:nicht|nie|kein\w*|wann|warum)\b", said):
+            text = said[:goes.start()] + goes["part"]
     if "markise" in text and not re.search(r"licht|lampe|leuchte|strahler|beleuchtung|heizung|musik|\b(?:schalt|stell)", text):
         # An awning goes out and in. For Loxone out is down, like a blind.
         text = re.sub(r"\b(?:ausfahren|rausfahren|herausfahren|raus|öffnen|auf|aus|runter|herunter)$", "runter", text)
@@ -91,8 +106,13 @@ _DEVICE_TAILS = ("beleuchtung", "lichter", "licht", "lampen", "lampe", "leuchte"
                  "rolladen", "rollos", "rollo", "jalousien", "jalousie", "raffstores", "raffstore", "heizung", "fenster")
 
 
+def fold(word: str) -> str:
+    """ "küche" and the "kuche" of a recognition that lost the dots are the same word."""
+    return word.replace("ä", "a").replace("ö", "o").replace("ü", "u")
+
+
 def _stems(room: str) -> set[str]:
-    room = room.lower()
+    room = fold(room.lower())
     stems = {room, room + "s", room + "n", room.replace(" ", "")}
     if room.endswith("e"):
         stems |= {room + "n", room[:-1]}
@@ -141,7 +161,7 @@ def _compounds(text: str, room_names: dict[str, str], phrase, keep: frozenset[st
                 continue
             head = word[: -len(tail)]
             for spoken, room in room_names.items():
-                if " " not in spoken and head in _stems(spoken):
+                if " " not in spoken and fold(head) in _stems(spoken):
                     words[index] = f"{tail} {phrase(room).lower()}"
                     break
             else:

@@ -33,6 +33,7 @@ OPEN = {
     "englischen", "übersetze", "übersetzen", "erkläre", "erklär", "erzähl", "erzähle", "witz", "gedicht", "lied", "singt",
     "mond", "sonne", "nordpol", "auto", "ampel", "stromausfall", "pflanze", "zimmerpflanze", "italien", "york",
     "spielt", "fußball", "kochen", "rezept", "vorschlag", "sorgen", "gang", "jahr", "welt", "geschichte",
+    "muss", "müssen", "musst", "darf", "dürfen", "laut", "gesetz",
     "meisten", "durch", "normal", "schädlich", "augen", "lebens", "sinn", "normalerweise", "schimmel", "feucht",
 }
 _QUESTION_START = re.compile(r"^(?:was|wer|wann|wo|wofür|wozu|welcher tag|hast du|bist du|kannst du mir|kann man|wie geht|wie oft|wie lange|wie viel kostet)\b")
@@ -285,7 +286,7 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
             return Understood(question=f"Meinen Sie das Licht oder die Beschattung {_where(rooms[0])}?",
                               reason="Licht oder Beschattung offen")
     if not groups:
-        if content and action in {"on", "off"} and any(w in VERBS for w in words) and len(content) == 1:
+        if content and action in {"on", "off"} and any(w in VERBS for w in words) and len(content) == 1 and words[-1] in ON | OFF:
             name = content[0].capitalize()
             return Understood(question=f"Ein Gerät „{name}“ finde ich nicht. Welches Gerät meinen Sie?",
                               reason=f"kein Gerät „{name}“")
