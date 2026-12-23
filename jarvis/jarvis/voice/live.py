@@ -25,7 +25,7 @@ from .. import voicelog
 from .stt import KROKO
 from .vad import FRAME_BYTES, Endpointer, VadConfig, high_pass
 from ..brain.tools import Turn
-from .coordinator import _missed, hold_line
+from .coordinator import NO_RECOGNITION, STT_TIMEOUT, TURN_TIMEOUT, _failed, _missed, _too_long, hold_line
 from .wake import WAKE, has_words, split_wake
 
 if TYPE_CHECKING:
@@ -45,6 +45,10 @@ SPECULATE_MS = 250
 def early_model(model: str) -> str:
     """Kroko is fast enough for the early check; with Whisper the small base model does it."""
     return KROKO if model == KROKO else "base"
+
+
+class NoRecognition(RuntimeError):
+    """The speech recognition did not answer in time."""
 
 
 class Segmenter:
@@ -268,13 +272,18 @@ class LiveSession:
 
     async def _transcribe(self, pcm: bytes):
         house = self.house
-        return await asyncio.to_thread(
+        work = asyncio.to_thread(
             house.stt.transcribe,
             high_pass(pcm, int(house.settings.get("mic.noise_filter"))),
             model=house.settings.get("stt.model"),
             language=house.settings.get("stt.language"),
             prompt=house.coordinator._stt_prompt(self.area.id),
         )
+        try:
+            # The next sentence waits for this one. Without a limit a stuck recognition would silence the tablet for good.
+            return await asyncio.wait_for(work, STT_TIMEOUT)
+        except asyncio.TimeoutError:
+            raise NoRecognition from None
 
     def _maybe_early(self) -> None:
         seg = self.segmenter
@@ -360,7 +369,8 @@ class LiveSession:
                 # A sentence begun inside the window is still being spoken: let it finish.
                 if (self.phase in ("listening", "followup") and idle and not self.segmenter.speaking
                         and time.monotonic() > self.until):
-                    self.session.reset()
+                    # Nobody spoke. The dialogue stays for the next "Jarvis", an open question does not.
+                    self.session.wait_for_name(float(self.house.settings.get("voice.conversation_s")))
                     await self._state("idle")
                 continue
             await self._next(segment, key)
@@ -406,11 +416,22 @@ class LiveSession:
                 voice_trace.reset(token)
         except asyncio.CancelledError:
             return
-        except Exception:  # noqa: BLE001
-            if self._gen != gen:
-                return
-            log.exception("live segment failed")
-            await self.send({"type": "error", "text": "Das hat nicht geklappt."})
+        except Exception as exc:  # noqa: BLE001
+            await self._apologise(exc, gen)
+
+    async def _apologise(self, exc: Exception, gen: int) -> None:
+        """Something failed. Whoever was talking to Jarvis hears it; a sentence nobody addressed to him only shows it."""
+        if self._gen != gen:
+            return
+        log.error("live segment failed", exc_info=exc)
+        addressed = self.phase != "idle"
+        line = (NO_RECOGNITION if isinstance(exc, NoRecognition) else _too_long("de") if isinstance(exc, TimeoutError)
+                else _failed("de"))
+        self._nothing(f"Fehler bei der Verarbeitung: {type(exc).__name__}: {exc}")
+        await self.send({"type": "error", "text": "Das hat nicht geklappt."})
+        if addressed:
+            await self._play_line(line, "de", gen)
+        if self._gen == gen:
             await self._end()
 
     async def _addressed(self, pcm: bytes, speculative=None):
@@ -455,6 +476,7 @@ class LiveSession:
         self._expected_turn = None
         self._audio_report = None
         self.session.interrupt()
+        self.session.woke()  # "Jarvis" starts the conversation again, here as in the rooms.
         await self.send({"type": "stop"})
         self.house.events.log("voice", "Live unterbrochen", rest[:80])
         if not has_words(rest):
@@ -469,12 +491,8 @@ class LiveSession:
             await self._handle(text, lang, pcm, followup=False, gen=gen)
         except asyncio.CancelledError:
             return
-        except Exception:  # noqa: BLE001
-            if self._gen != gen:
-                return
-            log.exception("live segment failed")
-            await self.send({"type": "error", "text": "Das hat nicht geklappt."})
-            await self._end()
+        except Exception as exc:  # noqa: BLE001
+            await self._apologise(exc, gen)
 
     async def _segment(self, pcm: bytes, key: tuple[int, int] | None = None, gen: int | None = None) -> None:
         # What counts is when the sentence began, not when its closing pause was over.
@@ -507,10 +525,7 @@ class LiveSession:
             if self.phase == "idle":
                 await self._state("idle")
             if self.phase == "listening":
-                self._nothing("Nach dem Weckwort kein verwertbarer Satz, Jarvis hat nachgefragt", transcript.text)
-                await self._play_line(_missed("de"), "de", gen)
-                if self._current(gen):
-                    await self._state("listening", time.monotonic() + LISTEN_SECONDS)
+                await self._not_understood(transcript.text, "de", gen)
             return
         followup = self.phase == "followup" and not woke
         if woke:
@@ -538,6 +553,18 @@ class LiveSession:
             text = rest if woke else transcript.text
         await self._handle(text, transcript.lang, pcm, followup, gen)
 
+    async def _not_understood(self, text: str, lang: str, gen: int | None) -> None:
+        """Say so and listen again, twice at most: a running television would keep him apologising without end."""
+        self.session.missed += 1
+        if self.session.missed > 2:
+            self._nothing("Wieder kein verwertbarer Satz, Jarvis fragt nicht weiter nach", text)
+            await self._end()
+            return
+        self._nothing("Nach dem Weckwort kein verwertbarer Satz, Jarvis hat nachgefragt", text)
+        await self._play_line(_missed(lang), lang, gen)
+        if self._current(gen):
+            await self._state("listening", time.monotonic() + LISTEN_SECONDS)
+
     def _nothing(self, reason: str, text: str = "") -> None:
         """For the Logs page: the tablet heard something, and no answer came of it."""
         self.house.voicelog.add(voicelog.dropped(source="Live", area=self.area.name, reason=reason, text=text,
@@ -554,7 +581,7 @@ class LiveSession:
         transcribed, speech_end = self._transcribed, self._speech_end
         await self._state("thinking")
         started = time.monotonic()
-        person_id = await asyncio.to_thread(coordinator._identify, pcm)
+        person_id = await coordinator.who(pcm)
         if not self._current(gen):
             return
         if house.settings.get("voice.known_speakers_only") and person_id is None:
@@ -598,9 +625,10 @@ class LiveSession:
             with measure_switch(transcribed, speech_end) as trace:
                 trace.station = self.station
                 mark("transcript")
-                reply, done = await coordinator.handle_text(
-                    self.session, self.area, text, lang, person_id, origin="live", followup=followup, hold=hold
-                )
+                async with asyncio.timeout(TURN_TIMEOUT):
+                    reply, done = await coordinator.handle_text(
+                        self.session, self.area, text, lang, person_id, origin="live", followup=followup, hold=hold
+                    )
             brain_ms = int((time.monotonic() - started) * 1000)
         switching = trace.measurements()
         if switching:
@@ -613,10 +641,9 @@ class LiveSession:
                 self._nothing("Nicht an Jarvis gerichtet, Gespräch beendet", text)
                 await self._end()
                 return
-            await self._play_line(_missed(lang), lang, gen)
-            if self._current(gen):
-                await self._state("listening", time.monotonic() + LISTEN_SECONDS)
+            await self._not_understood(text, lang, gen)
             return
+        self.session.missed = 0
         await self.send({"type": "heard", "text": text})
         latency = brain_ms + self._stt_ms
         coordinator.latencies.append(latency)
