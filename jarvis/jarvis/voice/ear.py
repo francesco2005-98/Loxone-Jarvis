@@ -25,7 +25,8 @@ from ..brain import quick, slots
 from . import grammar, wording
 from .correct import correct
 from .kroko import BOLD, CAREFUL
-from .stt import foreground, polish
+from .stt import foreground, polish, step
+from .vad import talks
 from .timing import mark
 from .wake import split_wake
 
@@ -223,13 +224,18 @@ _HEADLESS = re.compile(r"(?:auf|um|zimmer|zimmerlicht)\b", re.I)
 _AN_ORDER = re.compile(r"^(?:mach|schalt|stell|fahr|dreh|dimm|setz|öffne|schließ)\w*\b|\b(?:an|aus|ein|hoch|runter|zu|prozent|grad)$")
 _FOREIGN = re.compile(r"[^\W\da-zäöüßé]", re.I)
 _RELATED = 0.5  # how far two versions of the same question may be apart, for each sound
+_PATIENCE_S = 1.8  # after this long nothing new is tried any more: a late light is no better than a question back
+_LAMP = re.compile(r"\w{3,}(?:licht|lichte|lichter|lampe|lampen|leuchte|leuchten|strahler)")
+_ALIKE = 0.25  # how far the name of a lamp may be from a real one, for each sound
+_TALKED_OVER = -0.25  # so unsure that another voice may lie over the sentence
 _SURE = -0.1  # a question heard this clearly needs no second opinion
 
 
 def rescue(house: "House", area: "Area", transcript: "Transcript", session=None) -> str | None:
     """Listen again, differently, to a sentence nobody here can make sense of. In a thread.
 
-    Kroko once more without the television that went on talking after the order, then a second recogniser (second.py).
+    Kroko once more without the television that went on talking after the order, then a second recogniser (second.py),
+    and when somebody else is talking, both once more with the speaker's voice alone (isolate.py).
     What they hear only counts when Jarvis knows what to do with it. A question for Gemini takes the better ears.
     """
     first = split_wake(transcript.text)[1] if split_wake(transcript.text)[0] else transcript.text
@@ -238,38 +244,73 @@ def rescue(house: "House", area: "Area", transcript: "Transcript", session=None)
         return f"Licht {bare['how']}"
     if found := _sense(house, area, session, [first], cut=True):
         return found
-    engine, second = house.stt.kroko, house.stt.second
-    versions = transcript.audio
-    end = foreground(versions[0]) if versions else None
-    if end is not None:
-        versions = tuple(np.ascontiguousarray(v[:end]) for v in versions)
-        sound = engine.encode(list(versions))
-        heard = engine.listen(sound)
-        if heard and (text := polish(heard[0].text)):
-            shorter = replace(transcript, text=text, sound=sound, readings=heard, audio=versions)
-            found = readings(house, area, shorter, session)
-            taken = choose(found) or next((r for r in found if r.plainly), None)
-            if taken is not None and taken.verdict.knows and not _HEADLESS.match(taken.text):
-                return taken.text
-    if second is None or not versions or not second.quick_enough(versions[0].size / 16000):
+    if not transcript.audio:
         return None
-    if _ASKS.match(plain) and transcript.confidence >= _SURE:
+    started = time.monotonic()
+    clear = bool(_ASKS.match(plain)) and transcript.confidence >= _SURE
+    whole = transcript.audio
+    # What gets quieter is only the end of the speaker when another voice goes on behind it.
+    end, softer = (at if at is not None and talks(whole[-1][at:]) else None
+                   for at in (foreground(whole[0]), None if clear else step(whole[-1])))
+    for cut in dict.fromkeys(c for c in (end, softer) if c is not None):
+        if found := _once_more(house, area, session, transcript, tuple(np.ascontiguousarray(v[:cut]) for v in whole)):
+            return found
+    if clear:
         return None
-    other = polish(second.listen(versions[0]))
-    if split_wake(other)[0]:
-        other = split_wake(other)[1]
-    if not other:
-        return None
-    if found := _sense(house, area, session, [other], cut=False):
+    second, isolator = house.stt.second, house.stt.isolator
+    heard = whole if end is None else tuple(np.ascontiguousarray(v[:end]) for v in whole)
+    other = _second_opinion(second, heard[0])
+    if other and (found := _sense(house, area, session, [other], cut=False)):
         return found
+    # What comes long after the speaker only costs time.
+    mixed = whole[-1] if end is None and softer is None else whole[-1][: max(end or 0, softer or 0) + 5000]
+    if (isolator is not None and time.monotonic() - started < _PATIENCE_S
+            and (end is not None or softer is not None or transcript.confidence < _TALKED_OVER)
+            and isolator.quick_enough(mixed.size / 16000)):
+        voice = isolator.only(np.ascontiguousarray(mixed))
+        if found := _once_more(house, area, session, transcript, (voice,)):
+            return found
+        alone = _second_opinion(second, voice) if time.monotonic() - started < _PATIENCE_S else ""
+        if alone and (found := _sense(house, area, session, [alone], cut=False)):
+            return found
     # Nobody here knows it: a question for Gemini. In a noisy room the larger model gets it right more often.
-    if end is not None or transcript.confidence >= _SURE or len(wording.plain(other).split()) < 3:
+    if end is not None or transcript.confidence >= _SURE or not other or len(wording.plain(other).split()) < 3:
         return None
     # It knows 25 languages and sometimes slips into another one. And out of noise it makes sentences of its own.
     # An order stays as it was heard: the first recogniser knows the words of this house, the second does not.
     if _FOREIGN.search(other) or not plain or _AN_ORDER.search(plain) or grammar.distance(plain, other) > _RELATED * len(grammar.as_sounds(plain)):
         return None
     return None if house.judge.ask([other], area, session)[0].knows else other  # Known, but refused above.
+
+
+def _once_more(house: "House", area: "Area", session, transcript: "Transcript", versions: tuple) -> str | None:
+    """Kroko on another version of the recording, with everything that is done for the first one."""
+    engine = house.stt.kroko
+    sound = engine.encode(list(versions))
+    heard = engine.listen(sound)
+    if not heard or not (text := polish(heard[0].text)):
+        return None
+    found = readings(house, area, replace(transcript, text=text, sound=sound, readings=heard, audio=versions), session)
+    taken = choose(found) or next((r for r in found if r.plainly), None)
+    return taken.text if taken is not None and taken.verdict.knows and _sound(house, taken.text) else None
+
+
+def _sound(house: "House", text: str) -> bool:
+    """Whether a rescued order is whole: with its start, and without a lamp nobody has. That one would switch the room."""
+    if _HEADLESS.match(text):
+        return False
+    known = {word for sentence in wording.of(house).sentences for word in sentence.split() if _LAMP.fullmatch(word)}
+    return all(any(grammar.distance(word, name) <= _ALIKE * len(grammar.as_sounds(name)) for name in known)
+               for word in wording.plain(text).split() if _LAMP.fullmatch(word))
+
+
+def _second_opinion(second, audio: np.ndarray) -> str:
+    if second is None or not second.quick_enough(audio.size / 16000):
+        return ""
+    # It likes to write "Garagen-Tor". Only between letters: "18-20" stays.
+    text = _tidy(re.sub(r"(?<=[a-zäöüß])-(?=[A-ZÄÖÜ])", "", polish(second.listen(audio))))
+    woke, rest = split_wake(text)
+    return rest if woke else text
 
 
 def _sense(house: "House", area: "Area", session, heard: list[str], cut: bool) -> str | None:
@@ -282,7 +323,7 @@ def _sense(house: "House", area: "Area", session, heard: list[str], cut: bool) -
     verdicts = house.judge.ask(tries, area, session) if tries else []
     # A gate or a door only moves for words that were heard, never for some that merely sound like it.
     return next((text for text, verdict in zip(tries, verdicts)
-                 if verdict.knows and not _HEADLESS.match(text) and not (verdict.critical and text not in heard)), None)
+                 if verdict.knows and _sound(house, text) and not (verdict.critical and text not in heard)), None)
 
 
 # ------------------------------------------------------------------------------ by sound alone

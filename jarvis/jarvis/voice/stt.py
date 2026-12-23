@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from ..audio.wav import pcm16_to_float
-from . import second
+from . import isolate, second
 from .vad import load_detector
 
 log = logging.getLogger(__name__)
@@ -66,6 +66,7 @@ class Recognizer:
         self._decode = threading.Lock()
         self._warned = False
         self.second: second.SecondEars | None = None
+        self.isolator: isolate.Isolator | None = None
 
     @staticmethod
     def _threads() -> int:
@@ -110,6 +111,11 @@ class Recognizer:
                 self.second = second.SecondEars.load(self.models_dir / second.NAME, min(4, self._threads()))
             except Exception:  # noqa: BLE001 - Kroko alone is enough to run the house.
                 log.warning("Zweite Spracherkennung nicht verfügbar", exc_info=True)
+        if name == KROKO and self.isolator is None:
+            try:
+                self.isolator = isolate.Isolator.load(self.models_dir / isolate.NAME, min(4, self._threads()))
+            except Exception:  # noqa: BLE001 - as above
+                log.warning("Stimmentrennung nicht verfügbar", exc_info=True)
 
     def transcribe(self, pcm: bytes, *, model: str, language: str, prompt: str = "", raw: bytes | None = None) -> Transcript:
         """raw: the same recording before high_pass(). Kroko hears both and errs less than with either one."""
@@ -240,6 +246,29 @@ def foreground(audio: np.ndarray, sample_rate: int = 16000) -> int | None:
     if behind.size * step < _BEHIND_S * sample_rate or end * step < 0.5 * sample_rate or np.median(loud[near[-1] + 1 :]) < np.quantile(loud, 0.9) - _SILENT_DB:
         return None
     return min(audio.size, end * step + int(0.15 * sample_rate))
+
+
+# Two loudnesses in one recording: how far apart they must be, and how long each lasts at least.
+_STEP_DB, _STEP_HEAD_S, _STEP_TAIL_S = 3.0, 0.5, 0.5
+
+
+def step(audio: np.ndarray, sample_rate: int = 16000) -> int | None:
+    """Where the recording gets quieter once and for all: the likeliest end of the speaker, only good for a try."""
+    size = sample_rate // 50
+    count = audio.size // size
+    head, tail = int(_STEP_HEAD_S * 50), int(_STEP_TAIL_S * 50)
+    if count < head + tail:
+        return None
+    power = np.mean(audio[: count * size].reshape(count, size) ** 2, axis=1) + 1e-9
+    total = np.cumsum(power)
+    at = np.arange(head, count - tail + 1)
+    before, after = total[at - 1] / at, (total[-1] - total[at - 1]) / (count - at)
+    # Two stretches of noise, each with its own loudness: the cut that explains the recording best.
+    cost = at * np.log(before) + (count - at) * np.log(after)
+    best = int(np.argmin(np.where(before > after, cost, np.inf)))
+    if 10 * np.log10(before[best] / after[best]) < _STEP_DB:
+        return None
+    return min(audio.size, int(at[best]) * size + int(0.1 * sample_rate))
 
 
 def trim_silence(audio: np.ndarray, sample_rate: int = 16000) -> np.ndarray:

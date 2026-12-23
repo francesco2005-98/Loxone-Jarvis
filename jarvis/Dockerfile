@@ -38,6 +38,15 @@ RUN mkdir -p /models/parakeet \
  && rm -rf /tmp/parakeet /tmp/parakeet.tar.bz2 \
  && chmod -R a+rX /models/parakeet
 
+# VoxLock by Arbaz Siddiqui, Apache-2.0, https://github.com/arbazsiddiqui/voxlock: one voice out of several.
+ARG VOXLOCK_SHA256=1facda8a76bc73ad3f133d560291bc8bc37ca6d9d440ae5f4017d142673f1c33
+RUN mkdir -p /models/voxlock \
+ && curl -fsSL --retry 3 -o /tmp/voxlock.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/sherpa-onnx-voxlock.tar.bz2 \
+ && echo "${VOXLOCK_SHA256}  /tmp/voxlock.tar.bz2" | sha256sum -c - \
+ && python -c "import tarfile, shutil; t = tarfile.open('/tmp/voxlock.tar.bz2'); t.extractall('/tmp/voxlock', filter='data'); [shutil.move('/tmp/voxlock/sherpa-onnx-voxlock/' + f, '/models/voxlock/' + f) for f in ('enroll.onnx', 'chunk.onnx', 'README.md')]" \
+ && rm -rf /tmp/voxlock /tmp/voxlock.tar.bz2 \
+ && chmod -R a+rX /models/voxlock
+
 COPY jarvis ./jarvis
 COPY jarvis/voice/models /models/wake
 

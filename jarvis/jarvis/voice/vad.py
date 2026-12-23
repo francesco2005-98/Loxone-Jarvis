@@ -36,6 +36,11 @@ HOLD_PROB = 0.35
 # A voice this far below the speaker for this long is the television or the next room, not the end of the sentence.
 OTHER_VOICE_DB = 10.0
 OTHER_VOICE_MS = 1100
+# A loud television is not that far below. Then only the loudest moments tell: when none of them comes near those of the
+# speaker any more for this long, the sentence is over. People get quieter towards the end of a sentence, so this is slow.
+QUIETER_DB = 5.5
+QUIETER_FRAMES = 83  # 2.5 s
+_MOMENT = 7  # frames, about a syllable
 
 
 class _Detector:
@@ -90,6 +95,15 @@ def load_detector() -> bool:
     return _detector is not None
 
 
+def talks(audio: np.ndarray) -> bool:
+    """Whether somebody talks through most of this piece of sound (float, 16 kHz)."""
+    if _detector is None:
+        return True
+    voice, pcm = _VoiceProbability(_detector), (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
+    chances = [voice.feed(pcm[at : at + FRAME_BYTES]) for at in range(0, len(pcm) - FRAME_BYTES + 1, FRAME_BYTES)]
+    return bool(chances) and float(np.median(chances)) >= SPEECH_PROB
+
+
 def frame_dbfs(frame: bytes) -> float:
     samples = np.frombuffer(frame, dtype="<i2").astype(np.float32)
     if samples.size == 0:
@@ -140,6 +154,8 @@ class Endpointer:
         self.config = config or VadConfig()
         self._voice = _VoiceProbability(_detector) if _detector is not None else None
         self._distant_ms = 0
+        self._power: deque[float] = deque(maxlen=_MOMENT)
+        self._moments: list[float] = []  # since the first word, how loud each syllable was
         self._levels: deque[float] = deque(maxlen=5)
         self._buffer = b""
         self._noise: float | None = None
@@ -276,9 +292,18 @@ class Endpointer:
             self._silence_ms += FRAME_MS
             if self._silence_ms >= cfg.end_silence_ms:
                 return "end"
-        if self._elapsed_ms - self._speech_from >= cfg.max_utterance_ms:
+        if self._elapsed_ms - self._speech_from >= cfg.max_utterance_ms or self._only_quieter(level):
             return "end"
         return "continue"
+
+    def _only_quieter(self, level: float) -> bool:
+        """The speaker is done and somebody further away goes on talking."""
+        self._power.append(10 ** (level / 10))
+        self._moments.append(10 * np.log10(sum(self._power) / len(self._power) + 1e-12))
+        before = len(self._moments) - QUIETER_FRAMES
+        if before < 10 or before % 3:
+            return False
+        return max(self._moments[before:]) < float(np.percentile(self._moments[:before], 90)) - QUIETER_DB
 
 
 def _db(samples: np.ndarray) -> float:

@@ -64,7 +64,7 @@ jobs:
           done
           docker exec jarvis python -c "import urllib.request,json; r=urllib.request.Request('http://piper:5000/synthesize', data=json.dumps({'text':'Guten Abend.','voice':'de_DE-thorsten-high'}).encode(), headers={'Content-Type':'application/json'}); d=urllib.request.urlopen(r).read(); assert d[:4]==b'RIFF'; print(len(d), 'bytes')"
           docker exec jarvis python -c "from jarvis.voice.stt import Recognizer; from pathlib import Path; r=Recognizer(Path('/models')); r.preload('small'); import numpy as np; t=r.transcribe(np.zeros(16000, dtype='<i2').tobytes(), model='small', language='de'); print('stt ok', t)"
-          docker exec jarvis python -c "from jarvis.voice.stt import Recognizer, KROKO; from pathlib import Path; import numpy as np; r=Recognizer(Path('/models')); r.preload(KROKO); assert r.second, 'parakeet'; print('kroko ok', r.transcribe(np.zeros(16000, dtype='<i2').tobytes(), model=KROKO, language='de'))"
+          docker exec jarvis python -c "from jarvis.voice.stt import Recognizer, KROKO; from pathlib import Path; import numpy as np; r=Recognizer(Path('/models')); r.preload(KROKO); assert r.second, 'parakeet'; assert r.isolator, 'voxlock'; print('kroko ok', r.transcribe(np.zeros(16000, dtype='<i2').tobytes(), model=KROKO, language='de'))"
           docker exec jarvis python -c "from jarvis.voice.speaker import SpeakerRecognizer; from pathlib import Path; import numpy as np; s=SpeakerRecognizer(Path('/models/speaker/wespeaker_en_voxceleb_resnet34_LM.onnx')); e=s.embed((np.random.randn(32000)*3000).astype('<i2').tobytes()); print('speaker dim', e.shape)"
           # Ends cleanly within the grace period, and starts again on the same volume.
           docker stop -t 20 jarvis
