@@ -6,6 +6,7 @@ import asyncio
 from contextlib import aclosing
 import logging
 import re
+import sqlite3
 import time
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -514,11 +515,14 @@ class Brain:
             grounding = getattr(candidate, "grounding_metadata", None)
             if grounding and grounding.web_search_queries:
                 searches += len(grounding.web_search_queries)
-        self.house.usage.record(
-            input_tokens=(getattr(meta, "prompt_token_count", 0) or 0) + (getattr(meta, "tool_use_prompt_token_count", 0) or 0),
-            output_tokens=(getattr(meta, "candidates_token_count", 0) or 0) + (getattr(meta, "thoughts_token_count", 0) or 0),
-            searches=searches,
-        )
+        try:
+            self.house.usage.record(
+                input_tokens=(getattr(meta, "prompt_token_count", 0) or 0) + (getattr(meta, "tool_use_prompt_token_count", 0) or 0),
+                output_tokens=(getattr(meta, "candidates_token_count", 0) or 0) + (getattr(meta, "thoughts_token_count", 0) or 0),
+                searches=searches,
+            )
+        except sqlite3.Error as exc:  # A full disk: the answer is there, only the count for the overview is missing.
+            log.error("Gemini usage not counted: %s", exc)
 
     def _note_call(self, stats: dict | None, started: float, error: str | None = None, tokens: int = 0,
                    model: str | None = None) -> None:

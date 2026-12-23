@@ -284,6 +284,30 @@ def test_a_changed_user_or_an_update_signs_in_again_soon(line, code, login):
     line(scenario)
 
 
+def test_a_full_disk_does_not_lock_jarvis_out_of_the_house(line, house, monkeypatch):
+    """After every short break the login and the comparison of the blocks run again. They must not depend on the disk."""
+    monkeypatch.setattr(house.events, "log", lambda *args: None)
+
+    data = json.loads(line.ms.structure)
+    data["controls"]["a"]["isSecured"] = True
+    line.ms.structure = json.dumps(data)
+
+    async def scenario(server):
+        await until(lambda: server.connected)
+        house.db.execute("PRAGMA query_only = ON")  # Every write fails, reading goes on: as on a full disk.
+        try:
+            await line.ms.sockets[-1].close()
+            await until(lambda: line.ms.connections >= 2)
+            await until(lambda: server.connected or server.error)
+        finally:
+            house.db.execute("PRAGMA query_only = OFF")
+        assert server.connected, server.error
+        assert (await server.command(DOOR, "pulse")).ok
+        assert not next(e for e in house.catalog.entries() if e.uuid == LAMP).allowed
+
+    line(scenario)
+
+
 def test_a_wrong_password_waits_and_marks_old_readings(line, house):
     async def scenario(server):
         await until(lambda: server.connected)
