@@ -17,3 +17,20 @@ Ab Durchlauf drei ist der Cache für die Schaltbestätigungen vorgewärmt. Ab Du
 ## Gemini-Sprachstream
 
 `python -m benchmarks.gemini_stream` sendet drei synthetische Fragen mit gewünschter Antwortlänge von einem, drei und acht Sätzen an Google. Der Schlüssel kommt aus der Umgebungsvariable `GEMINI_API_KEY`; mit `--model` lässt sich das Modell der Installation wählen. Jede Messung zeigt die Zeit bis zur Übergabe des ersten Textsegments an die Sprachausgabe und die Zeit bis zur vollständigen Antwort. Die Messung verwendet eine temporäre, leere Hauskonfiguration und simuliert die Wiedergabe. Die tatsächliche Lautsprecherlatenz erfordert eine Messung im Haus.
+
+## Spracherkennung im Raum
+
+`python -m benchmarks.stt_eval --models /pfad/modelle` lässt die Sätze der Routing-Prüfung von Piper-Stimmen sprechen, verschlechtert sie wie ein Raummikrofon (Nachhall, Lüfter, Fernseher, leise, übersteuert, angeschnitten) und schickt sie durch Satzerkennung, Kroko, den zweiten Blick (`voice/ear.py`), die Namenskorrektur und die Befehlslogik des simulierten Hauses. Benötigt `piper-tts` und im Modellverzeichnis die Ordner `kroko`, `thorsten`, `kerstin`, `eva`, `ramona`, `karlsson`. Kroko legt dort eine Datei `bpe.vocab` ab, das Verzeichnis muss also nicht schreibgeschützt sein.
+
+`--split dev` ist der Teil zum Abstimmen. Ohne Angabe laufen Sätze aus `routing_holdout.tsv` mit zwei Stimmen, die beim Abstimmen nicht vorkamen. `--per 5` nimmt je Satz fünf der elf Bedingungen, `--misses` zeigt jeden Fehlschlag.
+
+Zurückgehaltener Teil, `--per 5`, 620 Aufnahmen, gleiche Aufnahmen und gleiche Befehlslogik für beide Zeilen, Angaben in Prozent:
+
+| Stand | Wortfehler | Satz fehlerfrei | Befehl richtig | falsch geschaltet | offene Frage richtig |
+|---|---|---|---|---|---|
+| vorher | 46,8 | 21,0 | 25,6 | 0 | 78,2 |
+| nachher | 33,2 | 30,8 | 38,7 | 0 | 95,1 |
+
+Befehle richtig nach Bedingung, vorher und nachher: ohne Störung 38,9 und 52,8, zwei Meter Abstand 50,0 und 64,7, vier Meter 27,8 und 44,4, leise 21,6 und 51,4, Fernseher leise 22,9 und 45,7, Fernseher laut 5,4 und 5,4.
+
+Das ist künstliche Sprache mit künstlichen Störungen. Die beiden Stimmen des zurückgehaltenen Teils sind undeutlicher als Menschen, die Werte taugen deshalb zum Vergleich zweier Stände und nicht als Trefferquote im Haus. Gegen einen laut laufenden Fernseher hilft keine der Änderungen.
