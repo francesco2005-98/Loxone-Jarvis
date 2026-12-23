@@ -293,6 +293,8 @@ class House:
             log.warning("Tägliche Sicherung der Datenbank nicht möglich: %s", exc)
 
     def _settings_changed(self, keys: set[str]) -> None:
+        if "house.notes" in keys:
+            self.events.publish({"type": "notes"})
         if keys & {"loxone.host", "loxone.user", "loxone.tls"}:
             self.miniserver.forget_token()
             self.miniserver.reconnect()

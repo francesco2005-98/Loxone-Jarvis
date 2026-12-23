@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any
@@ -13,7 +15,8 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, model_validator
 from pydantic_core import PydanticCustomError
 
-from . import __version__, location
+from . import __version__, examples, location, tryout
+from .areas import Area
 from .brain.gemini import BrainUnavailable
 from .brain.tools import Turn
 from .events import OVERFLOW
@@ -26,6 +29,8 @@ from .security import SESSION_COOKIE, SESSION_TTL, LoginLimiter
 from .settings import SECRET_KEYS, SettingsError
 from .voice.live import LiveSession
 from .voice.mics import PairError
+
+log = logging.getLogger(__name__)
 
 RECOMMENDATION = {
     "board": "Seeed XIAO ESP32-S3 Sense",
@@ -73,6 +78,11 @@ class ChangePasswordBody(Body):
 class SentenceBody(Body):
     text: str = Field(max_length=300)
     area: str | None = None
+
+
+class NoteBody(Body):
+    text: str = Field(min_length=1, max_length=4000)
+    person: str | None = None
 
 
 class ListBody(Body):
@@ -268,6 +278,63 @@ def build_router(house: House) -> APIRouter:
             raise HTTPException(404, "Eintrag nicht gefunden")
         house.events.publish({"type": "lists"})
         return {"ok": True}
+
+    # ------------------------------------------------------------------ notes
+    @router.get("/notes", dependencies=auth)
+    async def notes() -> dict:
+        """Line by line, as Jarvis stores them: the household first, then everybody."""
+        lines = lambda text: [line.strip() for line in text.splitlines() if line.strip()]  # noqa: E731
+        return {"notes": [{"person": None, "name": "Haushalt", "items": lines(house.settings.get("house.notes"))},
+                          *({"person": p["id"], "name": p["name"], "items": lines(p["notes"])} for p in house.people.list())]}
+
+    @router.post("/notes", dependencies=auth)
+    async def add_note(body: NoteBody) -> dict:
+        text = " ".join(body.text.split())
+        if not text:
+            raise HTTPException(400, "Die Notiz ist leer.")
+        if len(text) > 300:
+            raise HTTPException(400, "Eine Notiz hat höchstens 300 Zeichen.")
+        if body.person and house.people.get(body.person) is None:
+            raise HTTPException(404, "Person nicht gefunden")
+        area = next(iter(house.areas.list()), Area("", "", None, None))
+        turn = Turn(area=area, lang="de", text=text, person_id=body.person)
+        if not house.household.remember(turn, text, personal=bool(body.person)):
+            raise HTTPException(400, "Das Notizbuch ist voll. Erst eine alte Notiz löschen.")
+        house.events.publish({"type": "notes"})
+        return {"ok": True}
+
+    @router.delete("/notes", dependencies=auth)
+    async def remove_note(body: NoteBody) -> dict:
+        person = house.people.get(body.person) if body.person else None
+        if body.person and person is None:
+            raise HTTPException(404, "Person nicht gefunden")
+        old = person["notes"] if person else house.settings.get("house.notes")
+        rest = [line for line in old.splitlines() if line.strip() != body.text.strip()]
+        if len(rest) == len(old.splitlines()):
+            raise HTTPException(404, "Notiz nicht gefunden")
+        if person:
+            house.people.update(person["id"], person["name"], person["anrede"], "\n".join(rest))
+        else:
+            house.settings.update({"house.notes": "\n".join(rest)})
+        house.events.publish({"type": "notes"})
+        return {"ok": True}
+
+    # -------------------------------------------------------- what can I say?
+    @router.get("/examples", dependencies=auth)
+    async def example_sentences() -> dict:
+        return {"topics": examples.for_house(house)}
+
+    @router.post("/understand", dependencies=auth)
+    async def understand(body: SentenceBody) -> dict:
+        """How Jarvis would understand a sentence. Works on a copy of the house: nothing is switched or stored."""
+        if not body.text.strip():
+            raise HTTPException(400, "Erst einen Satz eingeben.")
+        area = house.areas.get(body.area) if body.area else next(iter(house.areas.list()), None)
+        try:
+            return await tryout.understand(house, body.text.strip(), area)
+        except (OSError, sqlite3.Error) as exc:
+            log.warning("tryout failed: %s", exc)
+            raise HTTPException(503, "Ausprobieren ist gerade nicht möglich: kein Platz im Zwischenspeicher.") from exc
 
     # ---------------------------------------------------------------- session
     @router.get("/session")
