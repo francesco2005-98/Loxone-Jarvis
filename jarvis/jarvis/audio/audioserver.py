@@ -843,12 +843,13 @@ class Audioservers:
             return next(iter(self.clients.values()))
         return None
 
-    def ready_for(self, player: int) -> bool:
-        client = self.client_for(player)
+    def ready_for(self, player: int, host: str | None = None) -> bool:
+        client = self.client_for_host(host, player)
         return client is not None and client.connected
 
-    def _require(self, player: int) -> AudioserverClient:
-        client = self.client_for(player)
+    def _require(self, player: int, host: str | None = None) -> AudioserverClient:
+        """host: the server of the zone that is meant. Two Audioservers may both have a player 1."""
+        client = self.client_for_host(host, player)
         if client is None:
             raise AudioserverError(f"Kein Audioserver für Player {player} gefunden")
         return client
@@ -1045,22 +1046,22 @@ class Audioservers:
         await self._resume([(client, player) for client, player in zones
                             if client.connected and not client.music_playing(player) and not client.event_active(player)])
 
-    async def favorites(self, player: int) -> list[dict]:
-        return await self._require(player).favorites(player)
+    async def favorites(self, player: int, host: str | None = None) -> list[dict]:
+        return await self._require(player, host).favorites(player)
 
-    async def play_favorite(self, player: int, slot: int) -> None:
-        await self._require(player).play_favorite(player, slot)
+    async def play_favorite(self, player: int, slot: int, host: str | None = None) -> None:
+        await self._require(player, host).play_favorite(player, slot)
 
-    async def services(self, player: int) -> list[dict]:
-        return await self._require(player).services()
+    async def services(self, player: int, host: str | None = None) -> list[dict]:
+        return await self._require(player, host).services()
 
     async def search_service(
-        self, player: int, service: str, user: str, query: str, *, kind: str = "playlist", limit: int = 8
+        self, player: int, service: str, user: str, query: str, *, kind: str = "playlist", limit: int = 8, host: str | None = None
     ) -> list[dict]:
-        return await self._require(player).search_service(service, user, query, kind=kind, limit=limit)
+        return await self._require(player, host).search_service(service, user, query, kind=kind, limit=limit)
 
-    async def play_service(self, player: int, service: str, user: str, audiopath: str) -> None:
-        await self._require(player).play_service(player, service, user, audiopath)
+    async def play_service(self, player: int, service: str, user: str, audiopath: str, host: str | None = None) -> None:
+        await self._require(player, host).play_service(player, service, user, audiopath)
 
 
 async def _join(parts: list[Announcement], combined: Announcement, limit: float = 180.0) -> None:

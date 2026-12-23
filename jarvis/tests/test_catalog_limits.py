@@ -154,6 +154,20 @@ def test_a_block_renamed_to_a_gate_asks_first_from_then_on():
     assert not catalog.get("X1").critical, "the owner's own choice stays"
 
 
+def test_a_gate_button_released_long_ago_is_checked_once():
+    raw = parse({"controls": {"c": {"name": "Hoftor", "type": "Pushbutton", "uuidAction": "u-1"}, "d": {"name": "Pumpe", "type": "Pushbutton", "uuidAction": "u-2"}}})
+    db = Database(":memory:")
+    Catalog(db).sync(raw)
+    db.execute("UPDATE controls SET allowed=1, critical=0, access_checked=0")  # as an older version left it
+    catalog = Catalog(db)
+    catalog.sync(raw)
+    assert {e.name: e.critical for e in catalog.entries()} == {"Hoftor": True, "Pumpe": False}
+    gate = next(e for e in catalog.entries() if e.name == "Hoftor")
+    catalog.update(gate.short_id, critical=False)
+    catalog.sync(raw)
+    assert not catalog.get(gate.short_id).critical, "the owner's own choice stays"
+
+
 def test_releases_survive_an_empty_project_but_not_a_removed_block():
     catalog = Catalog(Database(":memory:"))
     catalog.sync(parse(SAMPLE_STRUCTURE))

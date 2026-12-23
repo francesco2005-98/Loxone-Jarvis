@@ -121,7 +121,7 @@ def rehearse(house: "House", shadow: "House") -> tuple[list[tuple[str, str]], li
     shadow.brain.suggest = nothing
     shadow.background = background
     shadow.speech.say = shadow.speech.prepare = nothing
-    shadow.audioserver.ready_for = lambda _player: False
+    shadow.audioserver.ready_for = lambda *_: False
     shadow._favorites = dict(house._favorites)
     shadow._load_favorites = nothing
     shadow.play_query = play_query

@@ -143,6 +143,22 @@ def test_every_audioserver_is_imported_and_zones_route_to_their_own():
     assert pool.ready_for(1) and not pool.ready_for(7)
 
 
+def test_the_same_player_number_on_two_servers_is_two_zones():
+    pool = _pool()
+    asked = []
+    for host, client in pool.clients.items():
+        client._ready.set()
+
+        async def favorites(player, host=host):
+            asked.append(host)
+            return []
+
+        client.favorites = favorites
+    asyncio.run(pool.favorites(1, "192.168.1.41"))
+    asyncio.run(pool.favorites(1, "192.168.1.40"))
+    assert asked == ["192.168.1.41", "192.168.1.40"]
+
+
 def test_manual_addresses_replace_the_structure():
     pool = _pool(manual="10.0.0.5, 10.0.0.6:7091")
     assert pool.hosts() == ["10.0.0.5", "10.0.0.6"]

@@ -70,6 +70,7 @@ def test_a_streamed_answer_plays_in_two_announcements_with_the_second_uploaded_a
         house.audioserver.clients = {client.address: client}
 
         class Zone:
+            uuid = "zone-kueche"
             name = "Küche"
             room = "Küche"
             details = {"playerid": 5}

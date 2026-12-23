@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import logging
 import re
 import time
 from dataclasses import dataclass, field, replace
@@ -16,6 +17,8 @@ from typing import Any, Callable
 from ..db import Database, dumps, loads
 from .protocol import LOX_EPOCH
 from .structure import LoxControl, Structure
+
+log = logging.getLogger(__name__)
 
 # "Heizung auf 23 Grad" outside the comfort times holds this long, then the schedule of the house is back.
 HEAT_NOW_S = 3 * 3600
@@ -305,6 +308,7 @@ class Catalog:
         seen: set[str] = set()
         new: list[tuple] = []
         changed: list[tuple] = []
+        checked: list[tuple] = []
         self._secured = set()
         for control in structure.controls.values():
             if control.uuid.endswith(("/masterValue", "/masterColor")):
@@ -346,12 +350,20 @@ class Catalog:
                         replace(control, name=row["name"]), group):
                     # "Taster 4" was renamed to "Hoftor": from now on it needs a spoken yes.
                     self._db.execute("UPDATE controls SET critical=1 WHERE uuid=?", (control.uuid,))
+                elif not row["access_checked"] and not row["critical"] and default_critical(control, group):
+                    # Released before Jarvis knew that "Hoftor" on a push button is a gate. Checked once; the owner's
+                    # own choice after that stays.
+                    log.info("%s fragt ab jetzt vor dem Schalten nach", control.name)
+                    self._db.execute("UPDATE controls SET critical=1 WHERE uuid=?", (control.uuid,))
+                if not row["access_checked"]:
+                    checked.append((control.uuid,))
                 fresh = (control.name, control.type, control.room, control.category, control.parent)
                 if fresh != tuple(row[key] for key in ("name", "type", "room", "category", "parent")) or not row["present"]:
                     changed.append((*fresh, control.uuid))
         self._db.executemany(
-            "INSERT INTO controls(uuid, short_id, name, type, room, category, parent, allowed, critical, aliases, present) "
-            "VALUES(?,?,?,?,?,?,?,?,?,'[]',1)", new)
+            "INSERT INTO controls(uuid, short_id, name, type, room, category, parent, allowed, critical, aliases, present, access_checked) "
+            "VALUES(?,?,?,?,?,?,?,?,?,'[]',1,1)", new)
+        self._db.executemany("UPDATE controls SET access_checked=1 WHERE uuid=?", checked)
         self._db.executemany("UPDATE controls SET name=?, type=?, room=?, category=?, parent=?, present=1 WHERE uuid=?", changed)
         # A user that sees no block at all lost its rights in Loxone, or the project is only half there. The owner's
         # releases outlive that; a single block that is gone loses its release.

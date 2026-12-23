@@ -101,7 +101,7 @@ class House:
         self.brain.runner.config_task = self.config_agent.run
         self._tasks: set[asyncio.Task] = set()
         self._silent_devices: dict[str, list[str]] = {}
-        self._favorites: dict[int, tuple[float, list[dict]]] = {}
+        self._favorites: dict[str, tuple[float, list[dict]]] = {}  # by zone: two Audioservers may both have a player 1
         self.live_sessions: set = set()
         self.certs = Certificates(config.data_dir / "tls")
         self.phrases = PhraseBook(config.data_dir / "phrases.json")
@@ -357,19 +357,21 @@ class House:
         zone = self.zone_of(area)
         if zone is None or zone.details.get("playerid") is None:
             return []
-        player = int(zone.details["playerid"])
-        cached = self._favorites.get(player)
+        cached = self._favorites.get(zone.uuid)
         if cached is None or time.monotonic() - cached[0] > 600:
-            if self.audioserver.ready_for(player):
-                self.background(self._load_favorites(player), "favorites")
+            if self.audioserver.ready_for(int(zone.details["playerid"]), self._server_of(zone)):
+                self.background(self._load_favorites(zone), "favorites")
         return [f"{f['slot']}: {f['name']}" for f in (cached[1] if cached else [])]
 
-    async def _load_favorites(self, player: int) -> None:
+    def _server_of(self, zone: LoxControl) -> str | None:
+        return self.miniserver.structure.zone_server_host(zone)
+
+    async def _load_favorites(self, zone: LoxControl) -> None:
         try:
-            items = await self.audioserver.favorites(player)
-            self._favorites[player] = (time.monotonic(), items)
+            items = await self.audioserver.favorites(int(zone.details["playerid"]), self._server_of(zone))
+            self._favorites[zone.uuid] = (time.monotonic(), items)
         except Exception:  # noqa: BLE001
-            self._favorites[player] = (time.monotonic(), [])
+            self._favorites[zone.uuid] = (time.monotonic(), [])
 
     async def play_favorite(self, zone: LoxControl, value: Any) -> None:
         from .loxone.catalog import ActionError
@@ -380,9 +382,9 @@ class House:
         if text.isdigit():
             slot = int(text)
         elif player is not None:
-            if int(player) not in self._favorites:
-                await self._load_favorites(int(player))
-            for fav in self._favorites.get(int(player), (0, []))[1]:
+            if zone.uuid not in self._favorites:
+                await self._load_favorites(zone)
+            for fav in self._favorites.get(zone.uuid, (0, []))[1]:
                 if text.lower() in fav["name"].lower() or fav["name"].lower() in text.lower():
                     slot = fav["slot"]
                     break
@@ -396,8 +398,9 @@ class House:
         from .loxone.catalog import ActionError
 
         player = zone.details.get("playerid")
-        if player is not None and self.audioserver.ready_for(int(player)):
-            await self.audioserver.play_favorite(int(player), slot)
+        host = self._server_of(zone)
+        if player is not None and self.audioserver.ready_for(int(player), host):
+            await self.audioserver.play_favorite(int(player), slot, host)
         else:
             reply = await self.miniserver.command(zone.uuid, f"playZoneFav/{slot}")
             if not reply.ok:
@@ -413,24 +416,24 @@ class House:
         player = zone.details.get("playerid")
         if player is None:
             raise ActionError("Diese Zone hat keinen Player")
-        player_id = int(player)
-        if not self.audioserver.ready_for(player_id):
+        player_id, host = int(player), self._server_of(zone)
+        if not self.audioserver.ready_for(player_id, host):
             raise ActionError("Audioserver dieser Zone nicht verbunden")
-        if player_id not in self._favorites:
-            await self._load_favorites(player_id)
-        favourite = _match_favourite(text, self._favorites.get(player_id, (0, []))[1])
+        if zone.uuid not in self._favorites:
+            await self._load_favorites(zone)
+        favourite = _match_favourite(text, self._favorites.get(zone.uuid, (0, []))[1])
         if favourite is not None:
             await self.play_favorite(zone, favourite["name"])
             return favourite["name"]
-        accounts = await self.audioserver.services(player_id)
+        accounts = await self.audioserver.services(player_id, host)
         spotify = next((account for account in accounts if account["service"] == "spotify"), None)
         if spotify is None:
             raise ActionError("Spotify ist am Audioserver dieser Zone nicht angemeldet")
-        items = await self.audioserver.search_service(player_id, "spotify", spotify["user"], text)
+        items = await self.audioserver.search_service(player_id, "spotify", spotify["user"], text, host=host)
         if not items:
             raise ActionError(f"Keine Spotify-Playlist zu „{text}“")
         item = items[0]
-        await self.audioserver.play_service(player_id, "spotify", item["user"] or spotify["user"], item["path"])
+        await self.audioserver.play_service(player_id, "spotify", item["user"] or spotify["user"], item["path"], host)
         self.events.log("audio", f"Spotify: {item['name']}", text)
         return item["name"]
 

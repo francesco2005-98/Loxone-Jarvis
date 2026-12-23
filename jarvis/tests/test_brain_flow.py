@@ -227,21 +227,21 @@ def test_play_query_starts_spotify_playlist(setup):
     calls = []
 
     class Audio:
-        def ready_for(self, player):
+        def ready_for(self, player, host=None):
             return True
 
-        async def favorites(self, player):
+        async def favorites(self, player, host=None):
             return []
 
-        async def services(self, player):
+        async def services(self, player, host=None):
             calls.append(("services", player))
             return [{"service": "spotify", "user": "luca", "name": "Spotify"}]
 
-        async def search_service(self, player, service, user, query, *, kind="playlist", limit=8):
+        async def search_service(self, player, service, user, query, *, kind="playlist", limit=8, host=None):
             calls.append(("search", player, service, user, query, kind))
             return [{"name": "Jazz Classics", "path": "spotify:playlist:abc", "playlist": True, "user": ""}]
 
-        async def play_service(self, player, service, user, path):
+        async def play_service(self, player, service, user, path, host=None):
             calls.append(("play", player, service, user, path))
 
     house.audioserver = Audio()

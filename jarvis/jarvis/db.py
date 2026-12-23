@@ -135,6 +135,8 @@ SCHEMA = [
        CREATE TABLE state_log(uuid TEXT NOT NULL, ts REAL NOT NULL, value TEXT NOT NULL, number REAL);
        CREATE INDEX state_log_uuid ON state_log(uuid, ts);
        CREATE INDEX state_log_time ON state_log(ts);""",
+    # 0: imported before push buttons named after a gate or a front door asked first (catalog.py checks it once)
+    """ALTER TABLE controls ADD COLUMN access_checked INTEGER NOT NULL DEFAULT 0;""",
 ]
 
 
