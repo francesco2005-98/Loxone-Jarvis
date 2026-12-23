@@ -5,11 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
+import re
 import time
 
 from ..voice.timing import active_switch, mark
 import unicodedata
 from collections import deque
+from urllib.parse import unquote
 from typing import Any, Callable
 
 import aiohttp
@@ -28,6 +31,15 @@ REQUEST_TIMEOUT = 15.0
 KEEPALIVE_SECONDS = 30.0
 # The Miniserver answers a keepalive at once. Without any frame for this long the line is dead.
 KEEPALIVE_ANSWER = 10.0
+# A command is acknowledged within a fraction of a second. Someone is standing in the room and waiting for the answer.
+COMMAND_TIMEOUT = 6.0
+# The first state table follows the subscription at once. A command must not be built without the moods and levels in it.
+FIRST_STATES_WAIT = 1.5
+# Answers that really refuse the login. Everything else (a Miniserver that is still starting) is tried again soon.
+REFUSED = {400, 401, 403, 404, 423, 477}
+# Orders that name the wanted state. Sending one of them twice changes nothing.
+_ABSOLUTE = re.compile(r"[Oo]n|[Oo]ff|play|pause|changeTo/\d+|hsv\([\d.,]+\)|temp\([\d.,]+\)|manualPosition/\d+|manualLamelle/\d+|"
+                       r"moveToPosition/\d+|setComfortTemperature/[\d.]+|setManualTemperature/[\d.]+|setOperatingMode/\d|volume/\d+")
 
 
 class AuthError(RuntimeError):
@@ -36,6 +48,26 @@ class AuthError(RuntimeError):
 
 class NotConnected(RuntimeError):
     pass
+
+
+class NotSent(NotConnected):
+    """The line was already gone: this command never left the house server and may be sent again."""
+
+
+class _Waiting:
+    """A request on the line, with what the Miniserver will name in its answer."""
+
+    __slots__ = ("key", "future")
+
+    def __init__(self, cmd: str, future: asyncio.Future):
+        self.key = _echo(cmd)
+        self.future = future
+
+
+def _echo(cmd: str) -> str:
+    """The part of a switching command its acknowledgement repeats ("dev/sps/io/<uuid>/on"), "" for all others."""
+    _, found, rest = cmd.partition("sps/io/")
+    return unquote(rest).casefold() if found else ""
 
 
 class MiniserverClient:
@@ -56,12 +88,13 @@ class MiniserverClient:
         self.token_rights = 0
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self._session: p.Session | None = None
-        self._pending: deque[asyncio.Future] = deque()
+        self._pending: deque[_Waiting] = deque()
         self._send_lock = asyncio.Lock()
         self._heard_at = 0.0
         self._task: asyncio.Task | None = None
         self._kick = asyncio.Event()
         self._listeners: list[Callable[[set[str]], None]] = []
+        self._states_seen = asyncio.Event()
 
     # ------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -85,7 +118,7 @@ class MiniserverClient:
 
     @property
     def connected(self) -> bool:
-        return self.status == "verbunden"
+        return self.status == "verbunden" and (self._ws is None or not self._ws.closed)
 
     def qualify_reading(self, reading: str, lang: str) -> str:
         if self.connected or self.disconnected_at is None:
@@ -104,14 +137,18 @@ class MiniserverClient:
             return None
         if state_uuid in self.texts:
             return self.texts[state_uuid]
-        return self.values.get(state_uuid)
+        value = self.values.get(state_uuid)
+        # A sensor without a reading reports "not a number". That is no value, and "nan Grad" is no answer.
+        return value if value is None or math.isfinite(value) else None
 
     async def command(self, uuid: str, cmd: str) -> p.Reply:
         was_connected = self.connected and self._ws is not None
         try:
             return await self._command_now(uuid, cmd)
-        except (NotConnected, TimeoutError):
-            if was_connected and cmd not in {"on", "off", "play", "pause"} and not cmd.isdecimal():
+        except (NotConnected, TimeoutError) as exc:
+            sent = was_connected and not isinstance(exc, NotSent)
+            if sent and not cmd.isdecimal() and not _ABSOLUTE.fullmatch(cmd):
+                # A pulse, a step or a gate: whether it arrived is unknown, and a second one could undo the first.
                 self.reconnect()
                 raise RuntimeError("Empfang unbestätigt. Befehl wurde nicht erneut gesendet.") from None
             if self.status == "fehler":
@@ -124,14 +161,17 @@ class MiniserverClient:
             for _ in range(25):
                 await asyncio.sleep(0.2)
                 if self.connected:
-                    return await self._command_now(uuid, cmd)
+                    try:
+                        return await self._command_now(uuid, cmd)
+                    except TimeoutError:
+                        raise RuntimeError("Empfang unbestätigt. Der Miniserver antwortet nicht.") from None
             raise NotConnected("Miniserver gerade nicht verbunden")
 
     async def _command_now(self, uuid: str, cmd: str) -> p.Reply:
         if not self.connected or self._ws is None:
-            raise NotConnected("Miniserver nicht verbunden")
+            raise NotSent("Miniserver nicht verbunden")
         sent = time.monotonic()
-        text = await self._request(f"jdev/sps/io/{uuid}/{cmd}")
+        text = await self._request(f"jdev/sps/io/{uuid}/{cmd}", timeout=COMMAND_TIMEOUT)
         took = time.monotonic() - sent
         reply = p.parse_reply(text)
         if reply is None:
@@ -148,6 +188,7 @@ class MiniserverClient:
     async def _run(self) -> None:
         backoff = 2.0
         while True:
+            pause = 0.0
             self._kick.clear()
             host = self.settings.get("loxone.host")
             user = self.settings.get("loxone.user")
@@ -166,8 +207,7 @@ class MiniserverClient:
                 self.status = "fehler"
                 self.error = str(exc)
                 self.events.log("loxone", "Miniserver-Anmeldung abgelehnt", str(exc))
-                await self._wait(900)
-                continue
+                pause = 900.0
             except Exception as exc:  # noqa: BLE001
                 log.warning("Miniserver connection: %s", exc)
                 if self.status == "verbunden":
@@ -182,6 +222,10 @@ class MiniserverClient:
                     self.status = "getrennt"
                 self._fail_pending(NotConnected("Verbindung getrennt"))
                 self._ws = None
+            # The wait comes after the cleanup above: from here on every reading is marked as the last known one.
+            if pause:
+                await self._wait(pause)
+                continue
             await self._wait(backoff)
             backoff = min(backoff * 2, 60.0)
 
@@ -222,7 +266,13 @@ class MiniserverClient:
                 self.values.clear()
                 self.texts.clear()
                 self.received_at.clear()
+                self._states_seen.clear()
                 await self._request("jdev/sps/enablebinstatusupdate")
+                if self.structure.state_index:
+                    try:
+                        await asyncio.wait_for(self._states_seen.wait(), FIRST_STATES_WAIT)
+                    except asyncio.TimeoutError:
+                        log.info("no state table within %s s", FIRST_STATES_WAIT)
                 self.disconnected_at = None
                 self.status = "verbunden"
                 self.events.log(
@@ -246,7 +296,11 @@ class MiniserverClient:
             code = ws.close_code
             if code == 4003:
                 raise AuthError("Benutzer nach zu vielen Fehlversuchen gesperrt")
-            if code in (4004, 4005, 4006):
+            if code == 4004:
+                # The user was changed in Loxone Config: sign in afresh right away. A refusal then is a real one.
+                self.secrets.delete(TOKEN_KEY)
+                raise ConnectionError("Benutzer in Loxone geändert, neue Anmeldung")
+            if code == 4005:
                 self.secrets.delete(TOKEN_KEY)
                 raise AuthError("Benutzer geändert oder deaktiviert")
             raise ConnectionError(f"Websocket geschlossen ({code})")
@@ -268,6 +322,11 @@ class MiniserverClient:
                 stored["valid_until"] = value.get("validUntil", stored.get("valid_until"))
                 self._save_token(stored)
                 return
+            if reply is None or reply.code not in REFUSED:
+                # Not a word about the token (a Miniserver still starting): keep it for the next try.
+                raise RuntimeError(f"Anmeldung gerade nicht möglich (Code {reply.code if reply else 0})")
+            if reply.code == 403:
+                raise AuthError("Benutzer nach zu vielen Fehlversuchen gesperrt")
             self.secrets.delete(TOKEN_KEY)
 
         if not password:
@@ -282,6 +341,8 @@ class MiniserverClient:
         )
         if reply is None or not reply.ok or not isinstance(reply.value, dict):
             code = reply.code if reply else 0
+            if code not in REFUSED:
+                raise RuntimeError(f"Anmeldung gerade nicht möglich (Code {code})")
             raise AuthError(f"Anmeldung abgelehnt (Code {code}). Benutzer, Passwort und App-Recht prüfen.")
         value = reply.value
         self.token_rights = int(value.get("tokenRights", 0) or 0)
@@ -298,6 +359,8 @@ class MiniserverClient:
     async def _getkey2(self, user: str) -> tuple[str, str, str]:
         reply = p.parse_reply(await self._encrypted(f"jdev/sys/getkey2/{p.quote(user)}"))
         if reply is None or not reply.ok or not isinstance(reply.value, dict):
+            if reply is None or reply.code not in REFUSED:
+                raise RuntimeError(f"Schlüsselabfrage gerade nicht möglich (Code {reply.code if reply else 0})")
             raise AuthError("Benutzer unbekannt oder Schlüsselabfrage abgelehnt")
         value = reply.value
         return str(value["key"]), str(value.get("salt", "")), str(value.get("hashAlg", "SHA1")).upper()
@@ -305,9 +368,10 @@ class MiniserverClient:
     async def _load_structure(self) -> None:
         text = await self._request("data/LoxAPP3.json", timeout=90.0)
         # Names typed on some systems arrive with decomposed umlauts; matching and speech expect "ü".
-        data = json.loads(unicodedata.normalize("NFC", text))
+        # A large project is several megabytes; read aside, it does not hold up the microphones.
+        data, structure = await asyncio.to_thread(_read_structure, text)
         self.raw_structure = data
-        self.structure = parse(data)
+        self.structure = structure
         self.catalog.sync(self.structure)
         self.last_sync = time.time()
 
@@ -351,11 +415,12 @@ class MiniserverClient:
     async def _request(self, cmd: str, timeout: float = REQUEST_TIMEOUT) -> str:
         ws = self._ws
         if ws is None or ws.closed:
-            raise NotConnected("Miniserver nicht verbunden")
-        loop = asyncio.get_running_loop()
-        future: asyncio.Future = loop.create_future()
+            raise NotSent("Miniserver nicht verbunden")
+        waiting = _Waiting(cmd, asyncio.get_running_loop().create_future())
         async with self._send_lock:
-            self._pending.append(future)
+            if ws.closed:
+                raise NotSent("Miniserver nicht verbunden")
+            self._pending.append(waiting)
             trace = active_switch.get() if cmd.startswith("jdev/sps/io/") else None
             if trace is not None:
                 trace.last_write = time.monotonic()
@@ -363,19 +428,25 @@ class MiniserverClient:
                 trace.writes += 1
                 if trace.first_send is None:
                     trace.first_send = time.monotonic()
-            await ws.send_str(cmd)
+            try:
+                await ws.send_str(cmd)
+            except (ConnectionError, aiohttp.ClientError, RuntimeError) as exc:
+                # The socket was already closing. Nothing went out, so nobody waits for an answer to it.
+                if waiting in self._pending:
+                    self._pending.remove(waiting)
+                raise NotSent("Miniserver nicht verbunden") from exc
         try:
-            return await asyncio.wait_for(asyncio.shield(future), timeout=timeout)
+            return await asyncio.wait_for(asyncio.shield(waiting.future), timeout=timeout)
         except asyncio.TimeoutError:
             if trace is not None:
                 mark("timeout", "ack")
             # Keep FIFO order intact: the reply may still come and must be consumed.
-            future.add_done_callback(lambda f: f.exception() if not f.cancelled() else None)
+            waiting.future.add_done_callback(lambda f: f.exception() if not f.cancelled() else None)
             raise TimeoutError(f"Keine Antwort auf {cmd.split('/')[0:3]}") from None
 
     def _fail_pending(self, exc: Exception) -> None:
         while self._pending:
-            future = self._pending.popleft()
+            future = self._pending.popleft().future
             if not future.done():
                 future.set_exception(exc)
                 future.exception()
@@ -390,13 +461,21 @@ class MiniserverClient:
 
     async def _read(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         expect: p.Header | None = None
+        estimated: p.Header | None = None
         async for msg in ws:
             self._heard_at = time.monotonic()
             if msg.type == aiohttp.WSMsgType.BINARY:
                 data: bytes = msg.data
+                if expect is not None and len(data) != expect.length and p.parse_header(data) is not None:
+                    expect = None  # The announced payload never came; this is already the next header.
+                if expect is None and estimated is not None and len(data) == estimated.length and p.parse_header(data) is None:
+                    expect = estimated  # Loxone's own client accepts a payload whose exact header is missing.
                 if expect is None:
                     header = p.parse_header(data)
-                    if header is None or header.estimated:
+                    if header is None:
+                        continue
+                    estimated = header if header.estimated else None
+                    if header.estimated:
                         continue
                     if header.identifier == p.IDENT_OUT_OF_SERVICE:
                         self.events.log("loxone", "Miniserver geht außer Betrieb")
@@ -406,7 +485,7 @@ class MiniserverClient:
                         continue
                     expect = header
                     continue
-                ident, expect = expect.identifier, None
+                ident, expect, estimated = expect.identifier, None, None
                 if ident == p.IDENT_VALUES:
                     self._apply(values=p.parse_value_states(data))
                 elif ident == p.IDENT_TEXTS:
@@ -414,20 +493,35 @@ class MiniserverClient:
                 elif ident in (p.IDENT_TEXT, p.IDENT_FILE):
                     self._resolve(data.decode("utf-8", "replace"))
             elif msg.type == aiohttp.WSMsgType.TEXT:
-                expect = None
+                expect = estimated = None
                 self._resolve(msg.data)
             elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
                 return
 
     def _resolve(self, text: str) -> None:
+        """Hand an answer to the request it belongs to.
+
+        Answers come in the order of the requests. An acknowledgement also names its command, so one that was
+        swallowed does not shift all the following ones by one, each confirming an order that is not its own.
+        """
+        reply = p.parse_reply(text) if text[:1] == "{" and len(text) < 4096 else None
+        named = _echo(reply.control) if reply is not None else ""
+        if named:
+            for waiting in self._pending:
+                if waiting.key == named:
+                    self._pending.remove(waiting)
+                    if not waiting.future.done():
+                        waiting.future.set_result(text)
+                    return
         while self._pending:
-            future = self._pending.popleft()
+            future = self._pending.popleft().future
             if not future.done():
                 future.set_result(text)
                 return
 
     def _apply(self, values: dict[str, float] | None = None, texts: dict[str, str] | None = None) -> None:
         changed: set[str] = set()
+        self._states_seen.set()
         if values:
             self.values.update(values)
             changed.update(values)
@@ -477,3 +571,14 @@ class MiniserverClient:
         if not stored or not self.connected:
             return None
         return user, stored["token"]
+
+
+def _read_structure(text: str) -> tuple[dict, Structure]:
+    if "\\u03" in text:
+        text = json.dumps(json.loads(text), ensure_ascii=False)  # Combining dots written as \\u0308.
+    data = json.loads(unicodedata.normalize("NFC", text))
+    if not isinstance(data, dict) or not isinstance(data.get("controls"), dict):
+        # A Miniserver that is still starting answers with a status instead of the file. Taken as an empty house,
+        # it would take back every release the owner has given.
+        raise RuntimeError("Der Miniserver liefert die Strukturdatei gerade nicht")
+    return data, parse(data)
