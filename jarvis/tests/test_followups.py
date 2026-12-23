@@ -3,6 +3,8 @@
 import asyncio
 import time
 
+import pytest
+
 from jarvis.brain import quick
 from jarvis.brain.gemini import claims_state
 from jarvis.brain.phrases import DEFAULT, fill
@@ -235,3 +237,13 @@ def test_a_light_that_does_not_react_is_mentioned_once(setup):
         assert len(spoken) == 1
 
     run(scenario())
+
+
+@pytest.mark.parametrize("question", ["Ist das Caraganto offen", "Ist das Dachfenster offen", "Sind die Fenster zu"])
+def test_a_new_question_is_no_answer_to_which_device(question):
+    """It was taken for the missing device, and the reply told about a lamp nobody had asked for."""
+    from jarvis.brain import dialog
+
+    state = {"wants": "device", "text": "{} in der küche an", "noun": "licht"}
+    assert dialog.fill(state, question, {}, str) is None
+    assert dialog.fill(state, "Die Stehlampe", {}, str) == "stehlampe in der küche an"

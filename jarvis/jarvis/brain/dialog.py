@@ -232,6 +232,8 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
         index = ordinal(said)
         return template.replace("{}", str(index + 1)) if index is not None and index >= 0 else None
     if wants == "device":
+        if ASKS.match(rest):
+            return None  # "Ist das Garagentor offen?" is a new question, not the device somebody was asked for.
         if len(rest.split()) > 6 or re.search(r"\b(?:mach|schalt|stell|fahr|dreh|dimm|spiel|wie|was|wann|wer|warum|erinner|timer|wecker)\w*\b", rest):
             return None
         rest = re.sub(r" (?:an|aus|ein|hoch|runter|auf|zu)$", "", rest)
