@@ -1,7 +1,7 @@
 """What happened in the house: a small, bounded log of state changes, for "Wann wurde das Garagentor geöffnet?".
 
 Only enabled devices are recorded. Openings, switches and presence are kept as changes, readings at most every ten
-minutes. After fourteen days an entry is deleted. Nothing of this leaves the house unless Gemini is asked about it.
+minutes, what a meter has counted once an hour. After fourteen days an entry is deleted. Nothing of this leaves the house unless Gemini is asked about it.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from .agenda import _VALUE_KEY, _float, conditions, holds
@@ -22,6 +23,9 @@ log = logging.getLogger(__name__)
 
 KEEP_S = 14 * 86400.0
 READING_EVERY_S = 600.0
+COUNTER_EVERY_S = 3600.0
+# A count this close to the start of a day still speaks for the start of the day.
+COUNTER_SLACK_S = 5400.0
 FLUSH_S = 5.0
 MAX_ROWS = 300_000
 
@@ -43,6 +47,7 @@ class History:
         self._indexed: tuple | None = None
         self._last: dict[str, str] = {}
         self._read_at: dict[str, float] = {}
+        self._counted: dict[str, tuple[float, date]] = {}
         self._buffer: list[tuple[str, float, str, float | None]] = []
         self._flushing: asyncio.TimerHandle | None = None
         self._synced: float | None = None
@@ -78,6 +83,8 @@ class History:
 
     def _note(self, entry: "Entry", now: float) -> None:
         kinds = conditions(entry)
+        if entry.type == "Meter":
+            self._count(entry, now)
         what = "open" if "open" in kinds else "on" if "on" in kinds and "above" not in kinds else None
         if what:
             truth = holds(self.house, entry, what)
@@ -96,6 +103,16 @@ class History:
             if number is not None:
                 self._read_at[entry.uuid] = now
                 self._add(entry.uuid, now, "", number)
+
+    def _count(self, entry: "Entry", now: float) -> None:
+        """The total of a meter, once an hour and with the first message of a new day."""
+        at, day = self._counted.get(entry.uuid, (0.0, None))
+        today = datetime.fromtimestamp(now, self.house.settings.tz).date()
+        if now - at < COUNTER_EVERY_S and day == today:
+            return
+        if (total := _float(self.house.miniserver.state(entry.uuid, "total"))) is not None:
+            self._counted[entry.uuid] = (now, today)
+            self._add(f"{entry.uuid}|total", now, "", total)
 
     def _add(self, uuid: str, ts: float, value: str, number: float | None) -> None:
         self._buffer.append((uuid, ts, value, number))
@@ -143,3 +160,24 @@ class History:
         """(lowest, highest) reading in this span."""
         numbers = [c.number for c in self.changes(uuid, since) if c.number is not None and c.ts <= until]
         return (min(numbers), max(numbers)) if numbers else None
+
+    def first(self, uuid: str) -> float | None:
+        """Since when anything is recorded under this name."""
+        return next((c.ts for c in self.changes(uuid)), None)
+
+    def used(self, entry: "Entry", since: float, until: float) -> tuple[float, float | None] | None:
+        """(what the meter counted in this span, when the record begins if that is later). None without two counts."""
+        counts = [(c.ts, c.number) for c in self.changes(f"{entry.uuid}|total", since - COUNTER_SLACK_S)
+                  if c.number is not None and c.ts <= until + COUNTER_SLACK_S]
+        if until >= time.time() - 60 and (total := _float(self.house.miniserver.state(entry.uuid, "total"))) is not None:
+            counts.append((time.time(), total))
+        # The count nearest to each end of the span: the first one of a day comes just after midnight.
+        begin = min((c for c in counts if abs(c[0] - since) <= COUNTER_SLACK_S), key=lambda c: abs(c[0] - since), default=None)
+        begin = begin or next((c for c in counts if c[0] >= since), None)
+        end = min(counts, key=lambda c: abs(c[0] - until), default=None)
+        if begin is None or end is None or end[0] <= begin[0]:
+            return None
+        steps = [number for ts, number in counts if begin[0] <= ts <= end[0]]
+        # A meter that was exchanged starts again at zero: only what it went up counts.
+        amount = sum(max(0.0, after - before) for before, after in zip(steps, steps[1:]))
+        return amount, begin[0] if begin[0] > since + COUNTER_SLACK_S else None

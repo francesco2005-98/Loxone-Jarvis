@@ -69,6 +69,7 @@ _SUN = re.compile(
 _DARK_AFTER_MIN = 30
 _SHORTLY_MIN = 15  # "(kurz) vor Sonnenuntergang"
 
+_ON_AND_OFF = re.compile(r"(?P<order>.+?) an (?:und )?(?:dann )?(?:in|nach) (?P<span>(?:[\w.]+ ){1,3}?(?:sekunden?|minuten?|stunden?|viertelstunde)) (?:dann )?wieder aus")
 _TELL = re.compile(
     r"^(?:(?:bitte )?(?:sage?|gib|gebe|melde?(?: dich)?|informiere?|benachrichtige?|warne?|erinnere?)(?: (?:mir|mich|uns|bitte|dann|kurz|doch|mal|sofort|gleich|immer|jedes mal))*"
     r"(?: bescheid)?|kannst du (?:mir |uns |mich |bitte )*(?:bescheid (?:sagen|geben)|melden|informieren|warnen))$")
@@ -491,6 +492,9 @@ class Orders:
         text, found = words_of(turn.text), quick.split_delay(turn.text, exceptions=True)
         if turn.lang != "de":
             return None
+        if back := _ON_AND_OFF.fullmatch(text):
+            # "Mach das Licht im Bad an, in fünf Minuten wieder aus": both halves, not only the second one.
+            return await self.for_a_while(replace(turn, text=f"{back['order']} für {back['span']} an"))
         if found is not None:
             rest, seconds, clock = found
             at = when.parse_clock(clock, now) if clock else now + timedelta(seconds=int(seconds or 0))
@@ -662,6 +666,9 @@ class Orders:
         command = quick.parse(order)
         if command is not None and command.kind in ("gate", "alarm"):
             return "Tore, Schlösser und den Alarm bediene ich nie von allein. Dafür brauche ich im Moment selbst ein Ja."
+        degrees = re.search(r"\bauf (\d+(?:\.\d+)?) grad\b", self.house.coordinator.normalized(order))
+        if degrees and not 5 <= float(degrees[1]) <= 30:
+            return "Die Heizung lässt sich zwischen 5 und 30 Grad einstellen. Ich habe nichts vorgemerkt."
         actions = await self.house.coordinator.rehearse(turn.area, order)
         if not actions and _SAFETY_WORDS.search(order) and _OPERATE.search(order):
             return "Tore, Schlösser und den Alarm bediene ich nie von allein. Dafür brauche ich im Moment selbst ein Ja."
@@ -802,7 +809,10 @@ class Orders:
         """ "Welche Wecker sind gestellt?" and "Lösch den Wecker": a returning one is a rule, a single one a timer."""
         house = self.house
         asked = re.fullmatch(r"(?:welche|wie viele|was für|zeig(?:e)?(?: mir)?|nenn(?:e)?(?: mir)?)(?: (?:die|meine|alle))* wecker(?: .*)?"
-                             r"|(?:ist|sind)(?: (?:ein|der|noch|die|meine|irgendwelche))* wecker(?: noch)? (?:gestellt|an|aktiv)", text)
+                             r"|(?:ist|sind)(?: (?:ein|der|noch|die|mein|meine|irgendwelche))* wecker(?: noch)? (?:gestellt|an|aktiv|eingestellt)"
+                             r"|(?:wann|um wie ?viel uhr|auf wann|auf wie ?viel uhr) (?:klingelt|geht|läutet|kommt|ist|steht|habe ich)(?: (?:morgen|heute|der|mein|den|meinen|nächste|nächsten))* wecker(?: (?:morgen|heute|früh|los|an|gestellt|eingestellt))*"
+                             r"|(?:wann|um wie ?viel uhr) weckst du (?:mich|uns)(?: (?:morgen|heute|früh))*"
+                             r"|(?:habe? ich|haben wir|gibt es|läuft)(?: (?:noch|schon|morgen|einen|ein|den|heute))* wecker(?: (?:gestellt|eingestellt|für morgen|morgen))?", text)
         gone = re.fullmatch(r"(?:lösch\w*|streich\w*|entfern\w*|deaktivier\w*|stell\w*|schalt\w*)(?P<all> alle)?(?: (?:den|die|meinen|meine))? wecker(?: (?:ab|aus))?", text)
         if not asked and not gone:
             return None

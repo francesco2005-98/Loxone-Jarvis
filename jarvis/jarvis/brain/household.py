@@ -32,9 +32,13 @@ _LIST_ADD = (
     re.compile(rf"^(?P<items>(?!was |wie |welche |steht |ist |sind |habe |hab ).+?) (?:noch |mit |auch )*(?:auf|zu|zur) (?:{_ARTICLE} )?{_LIST}(?: (?:setzen|schreiben|hinzufügen|packen|notieren|hinzu|dazu|bitte))?$"),
     re.compile(rf"^(?:auf|zu|zur) (?:{_ARTICLE} )?{_LIST} (?:kommt|kommen|gehört|gehören|muss|müssen|soll|sollen)(?: noch| auch)* (?P<items>.+?)$"),
 )
+# "Butter ist alle, setz sie auf die Einkaufsliste", "Wir haben keine Milch mehr, schreib sie auf die Liste".
+_LIST_GONE = re.compile(rf"^(?:(?:die |der |das |unsere? )?(?P<items>[\wäöüß -]+?) (?:ist|sind|geht|gehen)(?: \w+)? (?:alle|leer|aus|aufgebraucht|zu ende)|wir (?:haben|brauchen)(?: (?:keine?n?|noch|kaum noch|neue[nrs]?))* (?P<items2>[\wäöüß -]+?)(?: mehr)?)"
+                        rf"(?:,| und)? (?P<rest>(?:setze?|schreibe?|packe?|notiere?|tue?)(?: (?:bitte|mal|noch|gleich))*) (?:sie|es|das|ihn|die|den|welche[ns]?|neue[ns]?)(?: (?:bitte|mal|noch|gleich))* auf (?P<where>(?:{_ARTICLE} )?{_LIST})$")
 _LIST_SHOW = re.compile(
-    rf"^(?:was (?:steht|ist|haben wir)(?: alles| noch| gerade)* auf |(?:lies|lese|zeig|zeige|sag|nenn)(?: mir| uns)*(?: mal)? |wie (?:lang|voll) ist )?"
+    rf"^(?:was (?:steht|ist|haben wir|fehlt|fehlt uns|brauchen wir)(?: alles| noch| gerade| denn)* (?:auf|von) |(?:lies|lese|zeig|zeige|sag|nenn)(?: mir| uns)*(?: mal)? |wie (?:lang|voll) ist )?"
     rf"(?:{_ARTICLE} )?{_LIST}(?: drauf| stehen| vor| auf| an| vorlesen)?$")
+_SHOPPING_SHOW = re.compile(r"^was (?:müssen|sollen|muss|soll|brauchen|brauche) (?:wir|ich)(?: noch| alles| denn| heute)*(?: (?:einkaufen|kaufen|besorgen|vom (?:einkaufen|supermarkt|laden)))$|^was fehlt(?: uns| noch| alles)* (?:vom einkauf|zum einkaufen|beim einkauf)$")
 _LIST_HAS = re.compile(rf"^(?:steht|stehen|ist|sind|haben wir|brauchen wir)(?: noch| schon)* (?P<items>.+?)(?: noch| schon)* auf (?:{_ARTICLE} )?{_LIST}$")
 _LIST_REMOVE = re.compile(
     rf"^(?:streiche?|nimm|lösche?|entferne?|hake?)(?: mal)? (?P<items>.+?) (?:von|aus|auf(?= (?:der|dem|meiner|unserer) )) (?:{_ARTICLE} )?{_LIST}(?: (?:runter|herunter|raus|weg|ab))?$")
@@ -44,7 +48,7 @@ REPEAT = re.compile(
     r"^(?:(?:was|wie) (?:hast du|hattest du|haben sie)(?: gerade| eben| da)? gesagt|wie|was|was war das|hä|(?:sag|wiederhole?|wiederhol) (?:das |es )?(?:bitte )?(?:noch ?mal|noch einmal|nochmals)"
     r"|(?:noch ?mal|noch einmal) bitte|wiederhole?(?: das| dich)?|(?:ich habe? )?(?:das |dich )(?:akustisch )?nicht verstanden|kannst du das (?:bitte )?(?:wiederholen|noch ?mal sagen))$")
 UNDO = re.compile(
-    r"^(?:(?:mach|mache|nimm|kannst du)(?: bitte)? (?:das|es|das letzte|alles|die letzte änderung|den letzten befehl)(?: bitte| mal| wieder)* (?:rückgängig|zurück|ungeschehen)(?: machen)?|rückgängig(?: machen)?"
+    r"^(?:(?:mach|mache|macht|nimm|war|kannst du)(?: bitte)? (?:das|es|das letzte|alles|die letzte änderung|den letzten befehl)(?: bitte| mal| wieder)* (?:rückgängig|zurück|ungeschehen)(?: machen)?|rückgängig(?: machen)?"
     r"|(?:das )?(?:war|ist) (?:doch )?(?:falsch|nicht (?:richtig|gemeint)) (?:mach|nimm) (?:das|es) (?:wieder )?(?:rückgängig|zurück)|(?:stelle?|mache?) (?:das |alles |es |die |den )?(?:licht |rollos |rollo |heizung |lichter )?(?:wieder )?(?:so )?(?:her )?wie (?:vorher|es war|zuvor))$")
 
 _NOTE = re.compile(r"^(?:merke?|notiere?) dir (?:mal |doch )?(?:dass |folgendes )?(?P<note>.{4,})$")
@@ -126,8 +130,12 @@ class Household:
 
     # ---------------------------------------------------------------- lists
     def _lists(self, text: str, turn: Turn) -> str | None:
+        if _SHOPPING_SHOW.match(text):
+            return self.read_list(SHOPPING)
         if "liste" not in text and "zettel" not in text:
             return None
+        if gone := _LIST_GONE.match(text):
+            text = f"setz {gone['items'] or gone['items2']} auf {gone['where']}"
         lists = self.house.lists
         said = lambda items: [_as_said(turn.text, i) for i in items]  # noqa: E731
         ours = lambda name: name in lists.names()  # noqa: E731  "Schindlers Liste" is not a list of this household.

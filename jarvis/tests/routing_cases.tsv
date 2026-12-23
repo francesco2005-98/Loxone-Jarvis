@@ -387,3 +387,100 @@ offen	gemini	Was bedeutet Durchsage
 offen	gemini	Welche Räume hat ein Schloss
 offen	gemini	Ich gehe einkaufen, was brauche ich für Lasagne
 offen	gemini	Sag mir, was heute in der Welt passiert ist
+# Second round: sentences of a family, room lists without articles, accounts, pronouns, a misheard first word.
+beiläufig	do:Lichtsteuerung Flur: on	Kannst du im Flur mal kurz Licht machen, ich seh nichts
+beiläufig	do:Lichtsteuerung Kinderzimmer: dim 10	Das Licht im Kinderzimmer bitte ganz schwach, so zehn Prozent
+beiläufig	do:Lichtsteuerung Küche: off	In der Küche brennt noch Licht, mach das bitte aus
+beiläufig	do:Lichtsteuerung Bad: off	Im Bad ist noch das Licht an, schalt es aus
+beiläufig	do:Rollladen Kinderzimmer: down	Der Kleine schläft gleich, mach im Kinderzimmer das Rollo runter
+schalten	do:Rollladen Schlafzimmer: up	Zieh im Schlafzimmer das Rollo hoch
+beiläufig	do:Raffstore Büro: position 50	Die Sonne blendet im Büro, fahr das Rollo auf fünfzig Prozent
+beiläufig	do:Raumregler Bad: temperature 24	Ich will gleich duschen, stell das Bad auf 24 Grad
+schalten	do:Raumregler Kinderzimmer: temperature 19	Im Kinderzimmer reichen neunzehn Grad
+schalten	do:Raumregler Wohnzimmer: temperature 20	Stell hier zwanzig Grad ein
+beiläufig	do:Lichtsteuerung Esszimmer: on	Wir essen jetzt, mach im Esszimmer das Licht an
+schalten	do:Stehlampe: on	Mach nur die Stehlampe an
+schalten	do:Stehlampe: off	Die Stehlampe kann jetzt aus
+schalten	do:Pendelleuchte: on	Pendelleuchte an bitte
+schalten	do:Lichtsteuerung Bad: on;Lichtsteuerung Flur: on	Mach mal im Bad und im Flur Licht
+schalten	do:Raffstore Büro: down;Rollladen Schlafzimmer: down	Rollos im Büro und Schlafzimmer zu
+auskunft	say:21,	Wie viel Grad haben wir hier drin?
+auskunft	say:22,8	Wie warm ist es denn im Bad gerade?
+auskunft	say:4,5	Wie kalt ist es heute draußen?
+auskunft	say:Dachfenster	Haben wir noch irgendwo ein Fenster offen?
+auskunft	say	Ist die Garage zu?
+auskunft	say	Ist das Garagentor eigentlich noch offen?
+auskunft	say	Habe ich im Bad das Licht angelassen?
+auskunft	say:oben	Sind im Kinderzimmer die Rollos unten?
+auskunft	say	Ist gerade jemand im Bad?
+sicher	ask	Mach die Garage auf
+sicher	ask	Garagentor bitte zumachen
+auskunft	local	Stell mir einen Timer auf eine Viertelstunde
+auskunft	say	Sag mir in zwanzig Minuten Bescheid, dass die Wäsche fertig ist
+auskunft	say	Erinnere mich morgen früh um halb acht an den Zahnarzt
+auskunft	say	Weck mich morgen um Viertel nach sechs
+auskunft	say:kein Wecker	Mach den Wecker aus
+auskunft	say	Wie lange läuft der Timer noch?
+auskunft	say:Einkaufsliste	Schreib noch Klopapier und Zahnpasta auf die Einkaufsliste
+auskunft	say:Einkaufsliste	Butter ist alle, setz sie auf die Einkaufsliste
+auskunft	say:Einkaufsliste	Haben wir Milch auf der Einkaufsliste?
+auskunft	say	Streich die Milch von der Liste
+auskunft	say	Mach in einer halben Stunde das Licht im Kinderzimmer aus
+auskunft	say	Fahr heute Abend um acht alle Rollos runter
+auskunft	say	Mach jeden Morgen um sieben im Bad das Licht an
+auskunft	say	Sag mir Bescheid, wenn es anfängt zu regnen
+auskunft	say	Welche Regeln hast du gespeichert?
+auskunft	say:lasse alles	Lass das Licht im Flur bitte an
+auskunft	say	Mach das Licht im Flur heute mal nicht aus
+beiläufig	do:Lichtsteuerung Wohnzimmer: on	Ist ganz schön dunkel hier, mach mal an
+schalten	do:Lichtsteuerung Küche: dim 100	In der Küche volles Licht bitte
+schalten	do:Lichtsteuerung Schlafzimmer: off;Rollladen Schlafzimmer: down	Im Schlafzimmer Licht aus und Rollo runter
+beiläufig	do:Rollladen Schlafzimmer: position 80	Rollo im Schlafzimmer fast zu, so achtzig Prozent
+auskunft	local	Mir ist im Büro zu kalt
+auskunft	local	Ich bin wieder zu Hause
+auskunft	local	Danke, das wars
+auskunft	local	Welche Lampen kann ich im Büro schalten?
+offen	gemini	Was könnten wir am Wochenende mit den Kindern unternehmen?
+offen	gemini	Warum schläft unser Baby so schlecht?
+offen	gemini	Lohnt sich eine Wärmepumpe im Altbau?
+auskunft	say	Ist oben noch irgendwo Licht an?
+heizung	say:zwischen 5 und 30 Grad	Stell die Temperatur im Bad auf hundert Grad
+heizung	say:zwischen 5 und 30 Grad	Stell morgen um sieben die Heizung im Bad auf hundert Grad
+dimmen	say:Mehr als 100 Prozent	Licht im Bad auf 200 Prozent
+raumliste	do:Lichtsteuerung Küche: dim 20;Lichtsteuerung Esszimmer: dim 20	Licht in Küche und Esszimmer auf 20 Prozent
+raumliste	do:Lichtsteuerung Küche: off;Lichtsteuerung Bad: off;Lichtsteuerung Flur: off	Mach das Licht in Küche, Bad und Flur aus
+raumliste	do:Raffstore Küche: down;Raffstore Büro: down	Rollos in Küche und Büro runter
+raumliste	do:Raumregler Bad: temperature 21;Raumregler Büro: temperature 21	Heizung in Bad und Büro auf 21 Grad
+raumliste	do:Raumregler Büro: temperature 21;Raumregler Bad: temperature 21	Büro und Bad auf 21 Grad
+raumliste	do:Lichtsteuerung Bad: on;Lichtsteuerung Flur: on;Raffstore Büro: down	Licht in Bad und Flur an und Rollos in Büro runter
+raumliste	do:Lichtsteuerung Küche: off;Lichtsteuerung Bad: off	Küche und Bad Licht aus
+rechenschaft	do:Lichtsteuerung Bad: off	Licht im Bad aus
+rechenschaft	say:das Licht im Bad ausgeschaltet	+ Was hast du gerade gemacht?
+rechenschaft	say:Der Auftrag lautete	+ Warum hast du das Licht ausgemacht?
+rechenschaft	say:nicht offen	Warum ist das Garagentor offen?
+rechenschaft	gemini	Warum ist das Licht im Kühlschrank an?
+rechenschaft	gemini	Wer hat das Rad erfunden?
+timer	local	Stell den Wecker auf sieben Uhr
+timer	say:7 Uhr	+ Wann klingelt der Wecker?
+timer	say:kein Timer	+ Hab ich noch einen Timer laufen?
+liste	local	Setz Eier auf die Einkaufsliste
+liste	say:Eier	+ Was fehlt noch auf der Einkaufsliste?
+strom	say:Zählerstand	Wie viel Strom haben wir heute verbraucht?
+strom	gemini	Wie viel Strom verbraucht ein Kühlschrank?
+bezug	say:Licht brennt	Welche Lichter sind an?
+bezug	do:Lichtsteuerung Büro: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Küche: off	+ Mach sie aus
+bezug	ask	Mach sie aus
+bezug	do:Lichtsteuerung Küche: off	+ Das Licht in der Küche
+bezug	ask	Fahr sie runter
+schon	do:Lichtsteuerung Küche: off	Licht in der Küche aus
+schon	say:schon aus	+ Küche dunkler
+schon	say:schon aus	+ noch dunkler
+verhört	do:Lichtsteuerung Bad: off	Scheiterte das Licht im Bad aus
+verhört	do:Lichtsteuerung Wohnzimmer: dim 50	Nimme das Licht auf fünfzig Prozent
+verhört	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Fardi Jalousien im Wohnzimmer runter
+verhört	do:Raumregler Schlafzimmer: temperature 19	Stelle dir Heizung im Schlafzimmer auf neunzehn Grad
+verhört	do:Raumregler Schlafzimmer: temperature 19	Stelle die Heizung ins Schlafzimmer auf neunzehn Grad
+verhört	say:offen	Welche Fenster sind offener?
+verhört	ask	Anna machte das Licht aus
+verhört	gemini	Papa hat das Licht im Bad ausgemacht
+verhört	do:Lichtsteuerung Küche: dim 50	Dimmte das Licht in der Küche auf 50 Prozent

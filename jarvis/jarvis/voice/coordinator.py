@@ -19,11 +19,12 @@ from ..brain import confirm, fallback, quick, when
 from .. import undo
 from ..brain.household import REPEAT
 from ..brain.orders import words_of
-from ..brain import affair, block_voice, dialog, normalize, saying, slots
+from ..brain import affair, block_voice, dialog, misheard, normalize, saying, slots
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.comfort import FADE, Comfort
 from ..brain.scenes import SceneNames
 from ..brain.messages import Messages
+from ..brain.account import Account
 from ..brain.survey import Survey
 from ..brain.timekeeping import Timekeeping
 from ..brain.routines import SPLIT, Routines
@@ -97,8 +98,9 @@ _GREETED = re.compile(rf"^(?:guten (?:morgen|tag|abend)|morgen|hallo|hi)[,.!]? (
 # "Nein, mach das Licht aus" after nothing that could be corrected is simply the order.
 _NO_LEAD = re.compile(r"^(?:(?:nein|nee|nö|falsch|quatsch|ach)[,.!]? )+", re.I)
 _UNSPECIFIED_DEVICE = re.compile(
-    r"(?:jarvis[, ]+)?(?:mach|mache|schalte|schalt|stell|stelle) (?:bitte )?(?:das|es|das da|die|den)"
-    r" (?:bitte )?(?:an|aus|ein|auf|zu|höher|niedriger)[.!?]?", re.I,
+    r"(?:jarvis[, ]+)?(?:und )?(?P<verb>mache?|schalte?|stelle?|fahre?|drehe?|dimme?|ziehe?|lasse?) (?:bitte )?"
+    r"(?:das da|die da|das|es|die|den|sie|ihn|diese|dieses|diesen|beide|welche)(?: (?:bitte|mal|doch|jetzt|wieder|alle|beide|auch))*"
+    r" (?P<state>an|aus|ein|auf|zu|hoch|rauf|runter|herunter|höher|niedriger|auf [\wäöüß]+ ?(?:prozent|%))[.!?]*", re.I,
 )
 
 _HUSH = re.compile(
@@ -170,6 +172,7 @@ class Coordinator:
         self.routines = Routines(house)
         self.comfort = Comfort(house)
         self.survey = Survey(house)
+        self.account = Account(house)
         self.timekeeping = Timekeeping(house)
         self.messages = Messages(house)
         self.switches = deque(maxlen=50)
@@ -599,6 +602,62 @@ class Coordinator:
     def normalized(self, text: str) -> str:
         """The order in its normal form: see brain/normalize.py."""
         return normalize.rooms(normalize.basic(text), self.room_names(), saying.room_phrase, self._own_words())
+
+    def spell_rooms(self, text: str) -> str:
+        """ "Licht in Küche, Bad und Flur aus" -> "Licht in der Küche, im Bad und im Flur aus": only a list of known rooms."""
+        rooms = self.room_names()
+        if not re.search(r",| und ", text) or not rooms:
+            return text
+        name = "|".join(re.escape(spoken) for spoken in sorted(rooms, key=len, reverse=True))
+        place = rf"(?:(?:im|in|in der|in dem|in den|auf der|auf dem|am|vom|der|dem|die|das|den) )?(?:{name})"
+        found = re.compile(rf"(?<![\w-]){place}(?:(?:, und |, | und (?:auch )?){place})+(?![\w-])", re.I)
+        one = re.compile(rf"{place}(?![\w-])", re.I)
+        return found.sub(lambda run: one.sub(lambda m: saying.room_phrase(next(
+            rooms[spoken] for spoken in sorted(rooms, key=len, reverse=True) if m[0].lower().endswith(spoken))), run[0]), text)
+
+    def _per_room(self, text: str) -> list[str] | None:
+        """ "Im Bad und im Büro auf 21 Grad und das Licht aus": one sentence per room of a list, the other parts as they are."""
+        runs: list[list[str]] = []
+        phrases = "|".join(re.escape(saying.room_phrase(room)) for room in sorted(set(self.room_names().values()), key=len, reverse=True))
+
+        def note(run: re.Match) -> str:
+            runs.append(re.findall(rf"(?:{phrases})(?![\w-])", run[0]))
+            return f"§{len(runs) - 1}§"
+
+        if not phrases:
+            return None
+        marked = re.sub(rf"(?<![\w-])(?:{phrases})(?:(?:, | und )(?:{phrases}))+(?![\w-])", note, text)
+        if not runs:
+            return None
+        parts = []
+        for part in (p.strip() for p in SPLIT.split(marked) if p and p.strip()):
+            mark = re.search(r"§(\d+)§", part)
+            parts += [part.replace(mark[0], place) for place in runs[int(mark[1])]] if mark else [part]
+        return parts
+
+    def _main_clause(self, area: Area, text: str) -> str | None:
+        """ "Wir essen jetzt, mach im Esszimmer das Licht an": the one complete order beside a remark without any condition."""
+        clauses = [c.strip() for c in re.split(r"[,.;!]+\s+", text.strip(" .!")) if c.strip()]
+        if not 2 <= len(clauses) <= 3 or len(text.split()) > 24:
+            return None
+        orders = [c for c in clauses if dialog.ORDER_START.match(c)]
+        remarks = [c for c in clauses if c not in orders]
+        if len(orders) != 1 or any(len(r.split()) < 2 or dialog.MEANS_MORE.search(r) or dialog.ASKS.match(r) or dialog.MORE_TO_DO.search(r) and not dialog.TOLD.search(r)
+                                   for r in remarks) or dialog.MEANS_MORE.search(orders[0]):
+            return None
+        if "?" in text and not re.match(r"(?:kannst|könntest|würdest)\b", orders[0], re.I):
+            return None
+        order = orders[0].strip(" ?")
+        if dialog.DARK.search(" ".join(remarks)) and re.fullmatch(r"(?:mache?|schalte?)(?: (?:bitte|mal|doch|was|etwas))* an", order, re.I):
+            order = "mach das Licht an"
+        rooms = {real for real, spoken in ((r, s) for s, r in self.room_names().items()) if re.search(rf"\b{re.escape(spoken)}\b", " ".join(remarks), re.I)}
+        norm = self.normalized(order)
+        if rooms and not any(re.search(rf"\b{re.escape(spoken)}\b", norm) for spoken in self.room_names()):
+            if len(rooms) > 1:
+                return None
+            # "Die Sonne blendet im Büro, fahr das Rollo auf 50 Prozent": the blind over there, not the one here.
+            norm = self.normalized(f"{saying.room_phrase(rooms.pop())} {norm}")
+        return norm if self._resolve_part(area, None, norm) is not None else None
 
     def _own_words(self) -> frozenset[str]:
         """Compounds that name a device and not a room: "Außenlicht" on the terrace, while the room "Außen" has no light."""
@@ -1231,10 +1290,12 @@ class Coordinator:
             self._routed(session, "lokal", "Ja ohne offene Frage")
             return ("Im Moment ist nichts offen, das ich bestätigen könnte." if lang == "de"
                     else "There is nothing waiting for a yes at the moment."), []
-        began = time.monotonic()
+        began, clock = time.monotonic(), time.time()
         result = await self._route_text(session, area, text, lang, person_id, origin, followup, hold)
         if result[1] and session.undo is not None and session.undo.at < began:
             session.undo = None  # Something else was changed since: "rückgängig" must not reach past it.
+        if result[1]:
+            self.account.note(clock, text, area.id)
         if result[1] and session.last_order is None:
             session.last_order = dialog.LastOrder(None, person_id, area.id)
         if "stage" not in session.route:
@@ -1270,6 +1331,8 @@ class Coordinator:
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
         text = _POLITE_IF.sub("", text).strip(" ,") or text
         text = _GREETED.sub("", text)
+        if lang == "de":
+            text = misheard.as_order(text)
         if lang == "de" and REPEAT.match(words_of(text)) and (said := session.last_spoken or self._recent_said(area.id)):
             # A question that is still open stays open.
             self._routed(session, "lokal", "letzten Satz wiederholt")
@@ -1323,7 +1386,7 @@ class Coordinator:
             taught = (area.id, text.strip(" .!?").casefold()) in self.scene_names.names or any(
                 op == "bound" for _, op, *_ in getattr(block_voice.resolve(self.house.catalog, area, text), "actions", ()))
             # A sentence bound to a block or taught as a scene keeps its meaning.
-            for part, why in () if taught else ((self.messages, "Durchsage oder Höflichkeit"), (self.timekeeping, "Timer, Wecker oder Erinnerung"), (self.survey, "Auskunft über das Haus"),
+            for part, why in () if taught else ((self.messages, "Durchsage oder Höflichkeit"), (self.timekeeping, "Timer, Wecker oder Erinnerung"), (self.account, "Auskunft über das eigene Tun"), (self.survey, "Auskunft über das Haus"),
                               (self.comfort, "mehrere Geräte oder Ablauf im Haus")):
                 reply = await part.handle(turn)
                 if reply is not None:
@@ -1331,6 +1394,15 @@ class Coordinator:
                     session.pending = turn.pending
                     _remember(session, text, reply)
                     return reply, turn.done
+            if lang == "de" and not taught and (bare := misheard.without_lead(text, self.house, area)):
+                self._routed(session, "lokal", "erstes Wort verhört, der Rest ist ein vollständiger Auftrag")
+                text = bare
+            elif lang == "de" and not taught and (order := self._main_clause(area, text)):
+                self._routed(session, "lokal", "Nebenbemerkung überhört, der Auftrag ist vollständig")
+                text = order
+            if lang == "de" and not taught and misheard.reports(text) and self._resolve_part(area, None, self.normalized(text)) is not None:
+                self._routed(session, "lokal", "Vergangenheit oder Bericht, nichts geschaltet")
+                return "Das klang nach einem Bericht, nicht nach einem Auftrag. Ich habe nichts geschaltet.", []
             planned = self._schedule(area, text, lang, person_id, origin, session)
             if planned is not None:
                 self._routed(session, "lokal", "Schaltung zum Vormerken")
@@ -1458,8 +1530,12 @@ class Coordinator:
                 return ("Abgebrochen." if lang == "de" else "Cancelled."), []
             # An intervening utterance consumes the pending decision.
         session.suggestion = None
-        if _UNSPECIFIED_DEVICE.fullmatch(text.strip()) and not (previous_targets and self._followup(previous_targets, text)):
-            return "Welches Gerät ist gemeint, und in welchem Raum?", []
+        if (vague := _UNSPECIFIED_DEVICE.fullmatch(text.strip())) and not (previous_targets and self._followup(previous_targets, text)):
+            question = "Was genau meinen Sie?" if lang == "de" else "What exactly do you mean?"
+            self._routed(session, "lokal", "Fürwort ohne Bezug, nichts geschaltet")
+            session.pending = Pending("gap", question, person_id=person_id, lang=lang,
+                                      state={"wants": "device", "text": f"{vague['verb']} {{}} {vague['state']}".lower()})
+            return question, []
         lesson = self.scene_names.lesson(text, area, person_id)
         if lesson:
             reply, session.pending = lesson
@@ -1472,7 +1548,7 @@ class Coordinator:
                 return "Diese Szene ist nicht mehr verfügbar.", []
             command = quick.QuickCommand("scene", selected.room, "im", "mood", scene=learned["scene"])
             command_text = "Szene " + learned["scene"] + (" im " + selected.room if selected.room else "")
-        resolved_text = quick.carry_noun(text) if lang == "de" else text
+        resolved_text = quick.carry_noun(self.spell_rooms(text)) if lang == "de" else text
         if previous_room:
             resolved_text = re.sub(r"\b(?:dort|da drüben)\b", lambda _: "im " + previous_room, resolved_text, flags=re.I)
             if not learned:
@@ -2208,6 +2284,8 @@ class Coordinator:
         planned = []
         last_room = None
         for part in parts:
+            if len(parts) > 1 and dialog.TOLD.search(part):
+                return None  # "Das Licht im Bad ist an, mach das im Flur aus": the first half tells, it does not order.
             norm = self.normalized(part)
             named = [room for spoken, room in self.room_names().items() if re.search(rf"\b{re.escape(spoken)}\b", norm)]
             if named:
@@ -2229,7 +2307,8 @@ class Coordinator:
 
     async def rehearse(self, area: Area, text: str) -> list[dict] | None:
         """What this plain command would send, without sending it. None when a part is unclear, unsafe or not enabled."""
-        parts = quick.expand_rooms(text) or [p.strip() for p in SPLIT.split(text) if p and p.strip()]
+        text = self.spell_rooms(text)
+        parts = quick.expand_rooms(text) or self._per_room(text) or [p.strip() for p in SPLIT.split(text) if p and p.strip()]
         turn = Turn(area=area, lang="de", text=text, origin="scheduled", rehearsal=[])
         # An exception first of all: the block words would read past it and switch too much.
         if quick._SPARING.search(text.casefold()):
@@ -2276,14 +2355,17 @@ class Coordinator:
                 sent = {entry.uuid for entry, _, _ in turn.actions}
                 turn.failed_devices.extend(e.name for e in entries if e.uuid not in sent and e.name not in turn.failed_devices)
         if turn.failed_devices:
-            return turn.completed_reply() if turn.done else self.house.phrases.pick("failed", turn.lang, anrede=self._anrede(turn))
+            if turn.done:
+                return turn.completed_reply()
+            why = next((turn.reasons[name] for name in turn.failed_devices if name in turn.reasons), None)
+            return f"{why} {NOTHING_DONE}" if why else self.house.phrases.pick("failed", turn.lang, anrede=self._anrede(turn))
         return self.confirmation(turn, house_wide=len(planned) == 1 and planned[0][0].scope == "house")
 
     async def _combined(self, turn: Turn, text: str) -> str | None:
         """ "Licht an und Rollos runter", "Licht im Flur und in der Küche aus": nothing is sent before every part is clear."""
         woke, rest = split_wake(text)
         body = (rest if woke else text).strip(" .!?")
-        parts = quick.expand_rooms(body) or [p.strip() for p in SPLIT.split(body) if p and p.strip()]
+        parts = quick.expand_rooms(body) or self._per_room(body) or [p.strip() for p in SPLIT.split(body) if p and p.strip()]
         planned = self._plan(turn.area, parts) if len(parts) >= 2 else None
         if planned is None:
             return None
@@ -2368,7 +2450,7 @@ class Coordinator:
             return question
         results = await self.house.brain.runner.execute_all(actions, turn)
         if len(actions) == 1 and results[0].get("raised"):
-            return f"{entry.name}: {results[0]['error']}."
+            return _explain(results[0]["error"], turn.lang)
         outcomes = [bool(result.get("ok")) for result in results]
         if not all(outcomes):
             return _group_result([e for e, *_ in actions], outcomes, turn.lang)
@@ -2435,6 +2517,11 @@ class Coordinator:
             command, selected = replace(command, action="temperature", value=target), rooms
         if command.kind == "music":
             return await self._quick_music(turn, command, anrede)
+        if (command.action in ("dim", "position", "slat") and isinstance(command.value, (int, float)) and command.value > 100
+                and turn.lang == "de" and (selected is None or isinstance(selected, list))):
+            # The Miniserver would cut it to 100, and the confirmation would name a brightness that does not exist.
+            turn.reasons.update((entry.name, "Mehr als 100 Prozent geht nicht.") for entry in selected or ())
+            return f"Mehr als 100 Prozent geht nicht. {NOTHING_DONE}"
         choices = []
         prepared = self._prepared.pop(turn.area.id, None)
         if (selected is None and prepared and prepared[0] == command
@@ -2517,6 +2604,16 @@ class Coordinator:
                 action, value = "on", None
             else:
                 delta = command.value or 0
+                if not shade and delta < 0:
+                    # What is already dark stays untouched: "dunkler" for a light that is off is no order.
+                    lit = [(e, level) for e, level in zip(entries, current) if level]
+                    if not lit:
+                        return self._already(turn, entries, "aus")
+                    if all(level <= MIN_DIM for _, level in lit):
+                        return self._already(turn, [e for e, _ in lit], "so dunkel, wie es geht. Ganz aus geht es mit „Licht aus“")
+                    entries, current = [e for e, _ in lit], [level for _, level in lit]
+                elif not shade and all((level or 0) >= 100 for level in current):
+                    return self._already(turn, entries, "auf voller Helligkeit")
                 # "Dunkler" dims, it never switches off: the light stays at MIN_DIM at least. "Licht aus" switches off.
                 floor = 0 if shade else MIN_DIM
                 levels = [max(min(floor, level), min(100, int(level + delta))) for level in current if level is not None]
@@ -2538,6 +2635,8 @@ class Coordinator:
         ok = all(outcomes)
         turn.failed_devices.extend(entry.name for entry, done in zip(entries, outcomes) if not done)
         if not ok and errors and not any(outcomes):
+            reasons = [_reason(result["error"]) for result in results if result.get("said") and turn.lang == "de"]
+            turn.reasons.update((entry.name, reason) for entry, reason in zip(entries, reasons) if reason)
             return _explain(errors[0], turn.lang)
         if not ok and len(entries) > 1:
             return _group_result(entries, outcomes, turn.lang)
@@ -2546,6 +2645,18 @@ class Coordinator:
         if ok:
             return self.confirmation(turn, named_room=bool(command.room), house_wide=command.scope == "house")
         return quick.reply(command, room, turn.lang, anrede, ok, book)
+
+    @staticmethod
+    def _already(turn: Turn, entries: list, how: str) -> str:
+        """ "Das Licht in der Küche ist schon aus.": nothing to change, so nothing is sent."""
+        if turn.session is not None:
+            turn.session.last_targets, turn.session.targets_speaker = [e.short_id for e in entries], turn.person_id
+        if turn.lang != "de":
+            return "There is nothing to change, the light is already there."
+        rooms = {e.room for e in entries}
+        name = saying.thing(entries[0], "nom") if len(entries) == 1 else "das Licht"
+        place = f" {saying.room_phrase(entries[0].room)}" if len(rooms) == 1 and entries[0].room and entries[0].room.casefold() not in name.casefold() else ""
+        return f"{name[:1].upper()}{name[1:]}{place} ist schon {how}."
 
     async def _quick_music(self, turn: Turn, command: quick.QuickCommand, anrede: str | None) -> str | None:
         """Pause, volume, favourites and Spotify search, on the zone of this room."""
@@ -2927,7 +3038,31 @@ def _explain(error: str, lang: str = "de") -> str:
     if "freigabe" in text or "freigegeben" in text:
         return ("Dieses Gerät ist für Jarvis nicht mehr freigegeben." if lang == "de"
                 else "This device is no longer enabled for Jarvis.")
+    if lang == "de" and (reason := _reason(error)):
+        return f"{reason} {NOTHING_DONE}"
     return "Verzeihung, das hat gerade nicht geklappt." if lang == "de" else "I'm sorry, that didn't work."
+
+
+NOTHING_DONE = "Ich habe nichts geschaltet."
+_CHOICES = re.compile(r"(?P<what>Szene|Auswahl) nicht gefunden\. Vorhanden: (?P<names>.+)")
+# Notes for the model or for the page, not for the ear: a missing parameter, a wrong binding, a bare "nicht unterstützt".
+_NOT_SPOKEN = re.compile(r"fehlt$|sprechweise|sprachzuordnung|sequenz|unbekannte|visualisierungs|iso 8601|^nicht unterstützt", re.I)
+
+
+def _reason(error: str) -> str | None:
+    """What the catalog says against an order, as a spoken sentence. None when it helps nobody in the room."""
+    text = (error or "").strip().rstrip(".")
+    if choices := _CHOICES.fullmatch(text):
+        what = "Diese Stimmung" if choices["what"] == "Szene" else "Diese Auswahl"
+        return f"{what} gibt es hier nicht. Vorhanden sind: {choices['names']}."
+    if cannot := re.match(r"(?P<name>.+) kann '[^']*' nicht\. Möglich: ", text):
+        return f"{cannot['name']} kann das nicht."
+    if text.startswith("Wert außerhalb"):
+        return "Dieser Wert liegt außerhalb des Bereichs, den das Gerät zulässt."
+    if text.startswith("Ladeleistung außerhalb"):
+        return "Diese Ladeleistung liegt außerhalb der Grenzen, die der Lader meldet."
+    # A sentence of its own begins with a capital and has a verb; the short notes do not.
+    return f"{text}." if len(text.split()) >= 4 and text[:1].isupper() and not _NOT_SPOKEN.search(text) else None
 
 
 def _group_result(entries, outcomes, lang):

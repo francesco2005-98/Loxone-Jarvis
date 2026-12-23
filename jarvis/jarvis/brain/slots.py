@@ -278,7 +278,7 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
         # A name was said that fits no device ("Gartenstrahler" spelt differently, "Nachttischlampe"). Falling back
         # to "the light of this room" would switch something nobody named.
         name = " ".join(leftover)
-        return Understood(question=f"Ein Gerät „{name.capitalize()}“ finde ich nicht. Welches Gerät meinen Sie?",
+        return Understood(question=_unknown(name.capitalize()),
                           gap=_device_gap(text, leftover, groups), reason=f"kein Gerät für „{name}“")
     if not groups and action == "value" and unit != "grad" and rooms:
         # "Küche auf 25 Prozent": the light or the blinds? Only one of them in that room settles it.
@@ -291,7 +291,7 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
     if not groups:
         if content and action in {"on", "off"} and any(w in VERBS for w in words) and len(content) == 1 and words[-1] in ON | OFF:
             name = content[0].capitalize()
-            return Understood(question=f"Ein Gerät „{name}“ finde ich nicht. Welches Gerät meinen Sie?",
+            return Understood(question=_unknown(name),
                               gap=_device_gap(text, content, groups), reason=f"kein Gerät „{name}“")
         if content or not ({"alles"} & set(words)):
             return None
@@ -303,6 +303,22 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
 def floor_name(word: str) -> str:
     """ "oben", "Erdgeschoss", "EG"."""
     return word if word in {"oben", "unten"} else word.upper() if len(word) == 2 else word.capitalize()
+
+
+# Words that stand for something said before, or only hold a sentence together: never the name of a device.
+_NO_NAMES = frozenset(
+    "ich du er sie es wir ihr mich dich ihn uns euch mir dir ihm ihnen sich mein meine meinen dein deine ihre ihren sein seine unser unsere "
+    "der die das den dem des ein eine einen einem einer dieser diese dieses diesen diesem jener jene welche welcher welches was wer etwas "
+    "alle alles beide beides beiden davon damit dort da hier und oder aber denn dass ob wenn falls weil als wie so zu für mit ohne von vom bei "
+    "beim nach vor über unter seit bis um im in ins an am auf aus ab ist sind war waren hat haben wird werden bin sehr ganz nur auch schon noch "
+    "wieder immer nie mehr dann jetzt gleich".split())
+
+
+def _unknown(name: str) -> str:
+    """The question for a word that fits no device. A pronoun or a little word is no name to repeat."""
+    if set(name.lower().split()) & _NO_NAMES:
+        return "Was genau meinen Sie?"
+    return f"Ein Gerät „{name}“ finde ich nicht. Welches Gerät meinen Sie?"
 
 
 def _device_gap(text: str, name: list[str], groups: set[str]) -> dict | None:
