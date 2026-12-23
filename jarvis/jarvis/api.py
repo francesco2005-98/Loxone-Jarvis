@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSo
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, model_validator
 from pydantic_core import PydanticCustomError
+from starlette.websockets import WebSocketState
 
 from . import __version__, examples, location, tryout
 from .areas import Area
@@ -949,18 +950,31 @@ def build_router(house: House) -> APIRouter:
         session = LiveSession(house, ws.send_json)
         house.live_sessions.add(session)
         worker = asyncio.create_task(session.run(), name="live-voice")
+        failed_at = -60.0
         try:
             while True:
                 message = await ws.receive()
                 if message["type"] == "websocket.disconnect":
                     break
-                if message.get("bytes"):
-                    session.feed(message["bytes"])
-                elif message.get("text"):
-                    data = json.loads(message["text"])
-                    if isinstance(data, dict):
-                        await session.command(data)
-        except (WebSocketDisconnect, RuntimeError, ValueError):
+                # One broken message or one failing moment of the recognition must not cost the tablet its channel.
+                try:
+                    if message.get("bytes"):
+                        session.feed(message["bytes"])
+                    elif message.get("text"):
+                        data = json.loads(message["text"])
+                        if isinstance(data, dict):
+                            await session.command(data)
+                except WebSocketDisconnect:
+                    break
+                except (ValueError, RecursionError):
+                    log.debug("unreadable message on the live channel")
+                except Exception:  # noqa: BLE001
+                    if time.monotonic() - failed_at > 60:  # Fifty packets a second would fill the log.
+                        failed_at = time.monotonic()
+                        log.exception("live audio or command failed")
+                    if ws.application_state is not WebSocketState.CONNECTED:
+                        break
+        except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
             sockets.pop(ws, None)

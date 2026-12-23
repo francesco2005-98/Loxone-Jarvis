@@ -131,10 +131,11 @@ async def serve() -> None:
     https = _listen(config.https_port, "HTTPS") if config.https_port else None
     claim = _claim(config.data_dir)
     house = House(config)
-    app = create_app(house)
+    app, device_app = create_app(house), create_device_app(house)
+    device_app.add_middleware(BodyLimitMiddleware)
     servers = [
         (_Server(uvicorn.Config(app, proxy_headers=False, access_log=False, ws_max_size=1 << 20, timeout_graceful_shutdown=SHUTDOWN_S)), http),
-        (_Server(uvicorn.Config(create_device_app(house), proxy_headers=False, access_log=False, timeout_graceful_shutdown=SHUTDOWN_S)), boards),
+        (_Server(uvicorn.Config(device_app, proxy_headers=False, access_log=False, timeout_graceful_shutdown=SHUTDOWN_S)), boards),
     ]
     log.info("Weboberfläche erreichbar auf Port %s", config.http_port)
     secure = _secure_server(app, house) if https is not None else None
