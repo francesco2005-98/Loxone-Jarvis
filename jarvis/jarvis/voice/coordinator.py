@@ -59,7 +59,20 @@ GATHER_S = 0.35
 MIN_COMMAND_MS = 380
 SAID_MEMORY_S = 20.0
 # Recognition normally answers within a second. Past this the turn is given up, said and logged.
-STT_TIMEOUT = 30
+STT_TIMEOUT = 15
+NO_RECOGNITION = "Verzeihung, die Spracherkennung antwortet gerade nicht. Bitte gleich noch einmal."
+# Knowing the voice is a help, not a condition: past this the sentence goes on without a name.
+SPEAKER_TIMEOUT = 3.0
+# Every step of an answer has a limit of its own. This one is for the step that forgot it.
+TURN_TIMEOUT = 90.0
+# "Jarvis" at a second board this long after the first is a new call, not the same word heard late.
+LATE_WAKE_S = 1.5
+# The echo of an announcement comes at once. Words that begin later in the stream are somebody's own.
+ECHO_WITHIN_MS = 1500
+# "Kein Ton vom Mikrofon" is said once in this time per board, so a broken board does not nag.
+NO_SOUND_EVERY_S = 60.0
+# An enrolment nobody spoke for this long is over. Its board belongs to the conversation again.
+ENROLL_IDLE_S = 60.0
 _EARLY_READINGS = {"time", "date", "timer_left", "status", "temp"}
 # The lowest level "dunkler" dims a light to; switching off is "Licht aus".
 MIN_DIM = 5
@@ -91,6 +104,10 @@ _HUSH = re.compile(
 
 # A board sends audio every few hundredths of a second. Silent for this long means it is gone.
 STALL_S = 2.5
+# A board that still sends this long after the end of its run missed it, and would never hear "Jarvis" again.
+STRAY_S = 1.0
+# No sentence takes longer, not even a late start in a follow-up window. A stream that trickles in ends here.
+MAX_RUN_S = 40.0
 
 
 @dataclass
@@ -110,6 +127,14 @@ class Run:
     heard_at: float = field(default_factory=time.monotonic)
     # The prepared transcript at spec_anchor is a complete local order: a short pause is enough.
     fast: bool = False
+    # Where the wake word fell: "" in a quiet room, "over" his own voice, "tail" right after it.
+    echo: str = ""
+    # This wake replaced a sentence that was still being answered.
+    cut_off: bool = False
+    # Another board of the Bereich heard "Jarvis" in this follow-up: the sentence is his, whatever the words say.
+    named: bool = False
+    # No voice stood out from the room. Only a plain order counts, everything else is noise.
+    faint: bool = False
 
 
 @dataclass
@@ -119,6 +144,7 @@ class EnrollJob:
     step: int = 0
     retries: int = 0
     embeddings: list = field(default_factory=list)
+    touched: float = field(default_factory=time.monotonic)
 
 
 class Coordinator:
@@ -145,6 +171,9 @@ class Coordinator:
         self._streams: dict[str, SentenceOutput] = {}
         self._quiet_until: dict[str, float] = {}
         self._said: dict[str, tuple[float, str]] = {}
+        self._no_sound_at: dict[str, float] = {}
+        # Board -> (since when it sends without a run, last packet).
+        self._stray: dict[str, tuple[float, float]] = {}
 
     # ------------------------------------------------------------ helpers
     def quiet_for(self) -> float:
@@ -167,6 +196,24 @@ class Coordinator:
         self.house.voicelog.add(voicelog.dropped(
             source="Mikrofon", area=area.name if area else mic.label, reason=reason, notes=list(notes),
             text=text, pause_ms=pause_ms, stt_ms=stt_ms))
+
+    def _tell(self, area_id: str | None, line: str) -> None:
+        """Explain a sentence that got lost before it could be answered. The Bereich is free again meanwhile."""
+        area = self.house.areas.get(area_id) if area_id else None
+        if area is None:
+            return
+        self._note_said(area.id, line)
+        self.house.background(self.house.speech.say(line, "de", [area]), "voice explanation")
+
+    async def clear_to_speak(self, areas: list[Area], limit: float = 20.0) -> None:
+        """Before an announcement nobody asked for: let the sentence being spoken, thought about or answered there
+        finish. Otherwise a timer talks into the microphone, or into the middle of an answer."""
+        deadline = time.monotonic() + limit
+        while time.monotonic() < deadline and any(
+            session is not None and (session.busy or (session.phase == Phase.FOLLOWUP and session.expects_reply()))
+            for session in (self.sessions.get(area.id) for area in areas)
+        ):
+            await asyncio.sleep(0.2)
 
     def new_trace(self, source, area_id, station):
         trace = VoiceTrace(source, area_id, station)
@@ -203,9 +250,10 @@ class Coordinator:
         if active:
             self.speaking.add(area_id)
             self._quiet_until.pop(area_id, None)
-        else:
+        elif area_id in self.speaking:
             self.speaking.discard(area_id)
-            # The tail of the announcement still reaches the microphone.
+            # The tail of the announcement still reaches the microphone. Not after an interruption: that one
+            # already removed the Bereich, and the "Jarvis" at the other boards there is the speaker's.
             self._quiet_until[area_id] = time.monotonic() + QUIET_AFTER_SPEECH
         self.house.mics.speaking(area_id, active, mute=active and bool(WAKE.search(text)))
         self._phase(area_id)
@@ -229,7 +277,14 @@ class Coordinator:
             self.house.events.publish({"type": "board_wake", "mic": mic.id})
             mic.diag["wakes"] = int(mic.diag.get("wakes") or 0) + 1
             mic.diag["wake_at"] = time.time()
-        if mic.id in self.enroll and wake_word is None:
+        job = self.enroll.get(mic.id)
+        if job is not None and time.monotonic() - job.touched > ENROLL_IDLE_S:
+            # Nobody is reading sentences any more. A follow-up must not end up in a voice profile.
+            self._end_enroll(job)
+            job = None
+        if job is not None and wake_word is None:
+            job.touched = time.monotonic()
+            self._replace_run(mic.id)
             run = Run(mic, None, "enroll", Endpointer(VadConfig(no_speech_timeout_ms=8000)), state="listening")
             self.runs[mic.id] = run
             self._watch(run)
@@ -248,16 +303,16 @@ class Coordinator:
             self.house.events.log("mic", f"{mic.label} hat keinen Bereich", "Auf der Mikrofonseite zuordnen")
             self._nothing(mic, f"{mic.label} ist keinem Bereich zugeordnet", "Auf der Mikrofonseite einen Bereich wählen.")
             return None
-        if wake_word and mic.area_id not in self.speaking and time.monotonic() < self._quiet_until.get(mic.area_id, 0.0):
-            trace.mark("rejected", "echo")
-            self.house.events.log("mic", f"{mic.label} hat den Nachhall gehört", "kein neuer Befehl")
-            self._nothing(mic, "Weckwort im Nachhall der letzten Ansage, kein neuer Befehl")
-            return None
+        # A wake right after his own sentence may be the room ringing, or somebody who answers quickly. Turning it
+        # away lost whole orders, so it is heard out: only an echo or nothing at all is dropped, silently.
+        echo = ("over" if mic.area_id in self.speaking
+                else "tail" if time.monotonic() < self._quiet_until.get(mic.area_id, 0.0) else "") if wake_word else ""
         previous = self.runs.get(mic.id)
         if previous is not None and previous.state in ("collecting", "listening"):
             # The same board begins again: whatever it was streaming before is over.
             await self.on_stop(mic, True)
         session = self.session(mic.area_id)
+        cut_off = session.phase == Phase.THINKING and wake_word is not None
         busy = mic.area_id in self.speaking or session.phase in (Phase.THINKING, Phase.SPEAKING)
         if busy:
             if wake_word is None:
@@ -265,10 +320,14 @@ class Coordinator:
                 return None
             self.supersede(mic.area_id, keep=mic.id)
         self._unstick(session)
+        if wake_word:
+            self._hand_over(session, mic)
         offer = session.offer(mic.id, wake_word is not None)
         if offer == Offer.REJECT:
             trace.mark("rejected", "arbitration")
             if wake_word:
+                for run in self.runs.values():
+                    run.named = run.named or (run.area_id == mic.area_id and run.kind == "followup" and run.state == "listening")
                 self._nothing(mic, "Weckwort abgelehnt, der Bereich war noch mit einem anderen Satz beschäftigt",
                               f"Zustand des Bereichs: {session.phase.value}")
             return None
@@ -287,14 +346,14 @@ class Coordinator:
             mics.send(mic, "RUN_START")
             mics.send(mic, "STT_START")
         else:
-            self.runs[mic.id] = Run(mic, mic.area_id, "command", Endpointer(self._vad(noise)), gen=self._generation(mic.area_id), trace=trace)
+            self.runs[mic.id] = Run(mic, mic.area_id, "command", Endpointer(self._vad(noise)), gen=self._generation(mic.area_id), trace=trace,
+                                    echo=echo, cut_off=cut_off)
             mics.send(mic, "RUN_START")
-            if len(mics.in_area(mic.area_id)) <= 1:
+            if not any(other.connected for other in mics.in_area(mic.area_id) if other is not mic):
                 # Nothing to compare. Waiting out the arbitration window only delays the sentence.
                 self._decide(mic.area_id)
             elif len(session.candidates) == 1:
-                area_id = mic.area_id
-                asyncio.get_running_loop().call_later(ARBITRATION_WINDOW, self._decide, area_id)
+                asyncio.get_running_loop().call_later(ARBITRATION_WINDOW, self._decide, mic.area_id, session.window_started)
         self._watch(self.runs.get(mic.id))
         self._phase(mic.area_id)
         self._board(mic, "Weckwort angenommen, hört zu" if wake_word else "Hört ohne Weckwort zu (Nachfrage)")
@@ -310,10 +369,13 @@ class Coordinator:
         if run.state not in ("collecting", "listening"):
             return
         left = STALL_S - (time.monotonic() - run.heard_at)
-        if left > 0.05:
+        if time.monotonic() - run.started > MAX_RUN_S:
+            self.house.events.log("mic", f"{run.mic.label} hört zu lange zu", "Aufnahme beendet")
+        elif left > 0.05:
             asyncio.get_running_loop().call_later(left, self._stalled, run)
             return
-        self.house.events.log("mic", f"{run.mic.label} sendet keinen Ton mehr", "Aufnahme beendet")
+        else:
+            self.house.events.log("mic", f"{run.mic.label} sendet keinen Ton mehr", "Aufnahme beendet")
         if run.state == "collecting":
             self.runs.pop(run.mic.id, None)
             run.state = "done"
@@ -376,6 +438,22 @@ class Coordinator:
         """ "Jarvis" while he talks: drop the rest of the answer and listen to the new sentence."""
         self.supersede(area_id)
 
+    def _hand_over(self, session: AreaSession, mic: "Mic") -> None:
+        """Another board of the Bereich listens and has not heard a word yet, a false wake or an open follow-up
+        window. Whoever says "Jarvis" now stands at this board: it takes over instead of being turned away."""
+        if session.phase != Phase.LISTENING:
+            return
+        for run in list(self.runs.values()):
+            if run.area_id != session.area_id or run.mic is mic or run.state != "listening" or run.kind == "enroll":
+                continue
+            if run.endpointer.speech_started or (run.kind == "command" and time.monotonic() - run.started < LATE_WAKE_S):
+                return
+            if run.trace:
+                run.trace.mark("cancelled", "other_microphone")
+            self._replace_run(run.mic.id)
+            self.house.mics.send(run.mic, "RUN_END")
+            session.release()
+
     def _unstick(self, session: AreaSession) -> None:
         """A Bereich still collecting or listening without a live run (board gone mid-sentence) starts over."""
         if session.phase not in (Phase.COLLECTING, Phase.LISTENING):
@@ -386,13 +464,50 @@ class Coordinator:
 
     async def drop_mic(self, mic: "Mic") -> None:
         """The board lost its connection: finish or forget what it was streaming."""
-        if mic.id in self.runs:
+        run = self.runs.get(mic.id)
+        if run is None:
+            return
+        if run.kind != "enroll" and run.state == "listening" and run.endpointer.speech_started:
+            if run.endpointer.silence_ms >= SPECULATE_MS:
+                self._finish(run, "end")  # The last word was already spoken.
+                return
+            # Half an order is not carried out, but the speaker hears why nothing happens.
             await self.on_stop(mic, True)
+            self._nothing(mic, "Verbindung zum Mikrofon mitten im Satz verloren")
+            self._tell(run.area_id, "Verzeihung, die Verbindung zum Mikrofon ist abgerissen. Bitte sagen Sie es noch einmal.")
+            return
+        await self.on_stop(mic, True)
+
+    def broken_run(self, mic: "Mic", exc: Exception) -> None:
+        """Handling the audio of this board failed. Left alone, it would stream for good and never hear "Jarvis"."""
+        run = self.runs.get(mic.id)
+        if run is None or run.state == "done":
+            return
+        self._replace_run(mic.id)
+        self.house.mics.send(mic, "RUN_END")
+        self._nothing(mic, f"Fehler bei der Aufnahme: {type(exc).__name__}: {exc}")
+        if run.kind == "enroll":
+            if job := self.enroll.get(mic.id):
+                self._end_enroll(job)
+        elif run.area_id:
+            self.session(run.area_id).reset()
+            self._phase(run.area_id)
+            self._tell(run.area_id, _failed("de"))
 
     def on_audio(self, mic: "Mic", data: bytes) -> None:
         run = self.runs.get(mic.id)
         if run is None or run.state == "done":
+            now = time.monotonic()
+            since, last = self._stray.get(mic.id, (now, now))
+            if now - last > STRAY_S:
+                since = now
+            elif now - since >= STRAY_S:
+                # A RUN_END that arrives while the board is still opening its microphone is ignored there.
+                self.house.mics.send(mic, "RUN_END")
+                since = now
+            self._stray[mic.id] = (since, now)
             return
+        self._stray.pop(mic.id, None)
         run.heard_at = time.monotonic()
         self._level(mic, data)
         if run.state == "collecting":
@@ -545,20 +660,26 @@ class Coordinator:
                 self._phase(run.area_id)
         elif run.state == "listening" and abort:
             self._replace_run(mic.id)
+            if run.kind == "enroll" and (job := self.enroll.get(mic.id)):
+                self._end_enroll(job)
             if run.area_id:
                 self.session(run.area_id).reset()
                 self._phase(run.area_id)
         elif run.state == "listening":
             self._finish(run, "end" if run.endpointer.speech_started else "timeout")
 
-    def _decide(self, area_id: str) -> None:
+    def _decide(self, area_id: str, window: float | None = None) -> None:
         session = self.sessions.get(area_id)
         if session is None or session.phase != Phase.COLLECTING:
             return
+        if window is not None and session.window_started != window:
+            return  # The timer of a wake that is over. The new one has its own.
         winner, losers = session.decide()
         for loser in losers:
             run = self.runs.pop(loser, None)
             if run:
+                # Over for good: its watchdog would otherwise end the next sentence at this board two seconds later.
+                run.state = "done"
                 if run.trace:
                     run.trace.mark("rejected", "other_microphone")
                 self.house.mics.send(run.mic, "RUN_END")
@@ -599,19 +720,39 @@ class Coordinator:
                 run.trace.mark("speech_end", moment=time.monotonic() - run.endpointer.silence_ms / 1000)
             run.trace.mark(result)
         if result == "timeout":
-            seconds = len(audio) / 32000
-            level = int(rms(audio)) if audio else 0
-            self._nothing(
-                run.mic, "Nach dem Weckwort wurde keine Sprache erkannt",
-                f"{seconds:.1f} s Ton vom Board empfangen, mittlerer Pegel {level}" if audio
-                else "Vom Board kam kein Ton an. Verbindung und Firmware des Mikrofons prüfen.",
-            )
-            self.runs.pop(run.mic.id, None)
-            if run.area_id:
-                self.session(run.area_id).reset()
-                self._phase(run.area_id)
+            if run.kind == "command" and len(audio) >= 32000:
+                # Someone may have spoken too softly to stand out from the room. The recognition hears more than the level.
+                run.faint = True
+                self.house.background(self._process(run, audio), "voice")
+                return
+            self._unheard(run, audio)
             return
         self.house.background(self._process(run, audio), "voice")
+
+    def _unheard(self, run: Run, audio: bytes, text: str = "") -> None:
+        """The board listened and no sentence came."""
+        self._nothing(
+            run.mic, "Nach dem Weckwort wurde keine Sprache erkannt" if run.kind == "command" or not audio
+            else "Auf die Nachfrage kam keine Antwort",
+            f"{len(audio) / 32000:.1f} s Ton vom Board empfangen, mittlerer Pegel {int(rms(audio))}" if audio
+            else "Vom Board kam kein Ton an. Verbindung und Firmware des Mikrofons prüfen.", text=text,
+        )
+        if self.runs.get(run.mic.id) is run:
+            self.runs.pop(run.mic.id, None)
+        session = self.session(run.area_id)
+        # Open questions end here. What was talked about stays for the next "Jarvis", as after any other answer.
+        session.wait_for_name(float(self.house.settings.get("voice.conversation_s")))
+        self._phase(run.area_id)
+        now = time.monotonic()
+        if run.kind == "command" and not audio and now - self._no_sound_at.get(run.mic.id, float("-inf")) >= NO_SOUND_EVERY_S:
+            self._no_sound_at[run.mic.id] = now
+            self._tell(run.area_id, "Verzeihung, vom Mikrofon kommt gerade kein Ton bei mir an.")
+        elif run.cut_off:
+            self._interrupted(run)
+
+    def _interrupted(self, run: Run) -> None:
+        """A wake cut off a sentence that was still being answered, and then nobody spoke."""
+        self._tell(run.area_id, "Verzeihung, ich wurde unterbrochen. Bitte sagen Sie es noch einmal.")
 
     # ------------------------------------------------------------ process
     def _stt_prompt(self, area_id: str | None = None) -> str:
@@ -668,6 +809,14 @@ class Coordinator:
             return None
         return identify(embedding, profiles).person_id
 
+    async def who(self, pcm: bytes) -> str | None:
+        """The person speaking, or None when that is unknown, takes too long or fails. Never costs the sentence."""
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(self._identify, pcm), SPEAKER_TIMEOUT)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("speaker not identified: %s", type(exc).__name__, exc_info=not isinstance(exc, TimeoutError))
+            return None
+
     async def _process(self, run: Run, audio: bytes) -> None:
         token = voice_trace.set(run.trace)
         try:
@@ -688,18 +837,7 @@ class Coordinator:
         stats: dict = {}
         stats_token = turn_stats.set(stats)
         try:
-            found: dict[str, str | None] = {}
-
-            def _keep(task: asyncio.Task, found: dict = found) -> None:
-                try:
-                    found["id"] = task.result()
-                except Exception:  # noqa: BLE001
-                    found["id"] = None
-
-            who = asyncio.ensure_future(
-                asyncio.to_thread(self._identify, high_pass(audio, int(house.settings.get("mic.noise_filter"))))
-            )
-            who.add_done_callback(_keep)
+            who = asyncio.ensure_future(self.who(audio))
             try:
                 if run.spec is not None and run.spec_anchor == run.endpointer.last_speech_ms:
                     pcm, transcript = await asyncio.wait_for(asyncio.shield(run.spec), STT_TIMEOUT)
@@ -713,7 +851,8 @@ class Coordinator:
                               "Der Server ist überlastet oder die Erkennung hängt. Hält das an, den Dienst neu starten.",
                               pause_ms=run.endpointer.silence_ms, stt_ms=STT_TIMEOUT * 1000)
                 if self._fresh(run.area_id, run.gen) and area is not None:
-                    await house.speech.say(_failed("de"), "de", [area])
+                    await house.speech.say(NO_RECOGNITION, "de", [area])
+                if self._fresh(run.area_id, run.gen):
                     session.reset()
                     self._phase(run.area_id)
                 return
@@ -731,8 +870,13 @@ class Coordinator:
                 self._phase(run.area_id)
                 return
             said = self._recent_said(area.id)
+            # Never as the answer to an open question: a gate needs a yes that was really spoken.
+            if run.faint and (session.pending is not None or not transcript.usable
+                              or quick.parse(split_wake(transcript.text)[1] or transcript.text) is None):
+                self._unheard(run, audio, transcript.text)
+                return
             if not transcript.usable:
-                if run.kind == "followup" or self._blip(run, session) or not run.endpointer.speech_started:
+                if not self._owed(run, session):
                     # Room noise, or a wake the model invented. Stay quiet, but say so in the log.
                     await self._drop(area, run, "Kein verwertbarer Satz erkannt")
                     return
@@ -740,13 +884,14 @@ class Coordinator:
                 await self._say_line(area, run, _missed(transcript.lang or "de"), transcript.lang or "de",
                                      transcript.text, stt_ms, started)
                 return
+            session.missed = 0
             woke, rest = split_wake(transcript.text)
             spoken = rest if woke else transcript.text
             if woke and not has_words(rest):
                 # Just "Jarvis": keep the conversation and listen for the command.
                 await self._listen_for_command(area, run)
                 return
-            if _echo(spoken or transcript.text, said):
+            if self._own_voice(run, spoken or transcript.text, said):
                 await self._drop(area, run, "Nachhall der letzten Ansage")
                 return
             if self._blip(run, session) and session.pending is None and quick.parse(spoken) is None:
@@ -762,8 +907,7 @@ class Coordinator:
             # Recognition runs alongside transcription. A pending decision belongs
             # to its speaker, so use the actual recognition result for that turn.
             known_only = house.settings.get("voice.known_speakers_only")
-            await asyncio.gather(who, return_exceptions=True)
-            person_id = found.get("id")
+            person_id = await who
             if not self._fresh(run.area_id, run.gen):
                 return
             if known_only and person_id is None:
@@ -772,7 +916,7 @@ class Coordinator:
             house.sample.capture(area.id, "esp", audio, run.trace)
             brain_started = time.monotonic()
             # A follow-up that starts with "Jarvis" is a new command, not room talk.
-            followup = run.kind == "followup" and not woke
+            followup = run.kind == "followup" and not woke and not run.named
             if not self._fresh(run.area_id, run.gen):
                 return
             anrede = self._anrede(Turn(area=area, lang=transcript.lang, text=spoken, person_id=person_id))
@@ -808,9 +952,11 @@ class Coordinator:
                 self._streams[area.id] = output
                 with measure_switch(transcribed, started - run.endpointer.silence_ms / 1000) as trace:
                     trace.station = run.mic.id
-                    reply, done = await self.handle_text(
-                        session, area, spoken, transcript.lang, person_id, followup=followup and not session.awaiting_command, hold=hold
-                    )
+                    async with asyncio.timeout(TURN_TIMEOUT):
+                        reply, done = await self.handle_text(
+                            session, area, spoken, transcript.lang, person_id,
+                            followup=followup and not session.awaiting_command, hold=hold
+                        )
                 resolved = time.monotonic()
                 brain_ms = int((resolved - brain_started) * 1000)
             switching = trace.measurements()
@@ -909,7 +1055,7 @@ class Coordinator:
                           text=getattr(run, "heard", ""), pause_ms=run.endpointer.silence_ms, stt_ms=getattr(run, "stt_ms", 0))
             if self._fresh(run.area_id, run.gen) and area is not None:
                 try:
-                    await house.speech.say(_failed("de"), "de", [area])
+                    await house.speech.say(_too_long("de") if isinstance(exc, TimeoutError) else _failed("de"), "de", [area])
                 except Exception:  # noqa: BLE001
                     log.debug("failure line was not spoken", exc_info=True)
             if self._fresh(run.area_id, run.gen):
@@ -929,6 +1075,7 @@ class Coordinator:
             return
         house = self.house
         session = self.session(run.area_id)
+        session.missed += 1
         self.last = {
             "ts": time.time(),
             "area": area.name,
@@ -959,6 +1106,29 @@ class Coordinator:
         if noted is None or time.monotonic() - noted[0] > SAID_MEMORY_S:
             return ""
         return noted[1]
+
+    def _owed(self, run: Run, session: AreaSession) -> bool:
+        """Someone spoke to Jarvis and it was not understood: say so. Noise gets no answer.
+
+        After "Jarvis" that holds for the sentence and, once, for its repetition. In a follow-up window it holds
+        while Jarvis waits for a command or for the answer to his own question.
+        """
+        ep = run.endpointer
+        if not ep.speech_started or run.echo == "tail" or session.missed >= 2:
+            return False
+        if run.kind != "followup":
+            return not self._blip(run, session)
+        return ep.speech_ms >= MIN_COMMAND_MS and (
+            run.named or session.awaiting_command or session.missed == 1 or (session.missed == 0 and session.expects_reply()))
+
+    def _own_voice(self, run: Run, heard: str, said: str) -> bool:
+        """The microphone picked up Jarvis himself. Never after a wake word in a quiet room: "Licht aus" right after
+        "Ich schalte das Licht aus" is an order, however much it sounds like the last answer."""
+        if run.kind == "command" and not run.echo:
+            return False
+        if run.kind == "followup" and run.endpointer._speech_from > ECHO_WITHIN_MS:
+            return False
+        return _echo(heard, said, shortest=1 if run.echo == "tail" else 8)
 
     def _blip(self, run: Run, session: AreaSession) -> bool:
         """A wake with almost no voice behind it. A yes to an open question is still a sentence."""
@@ -999,13 +1169,15 @@ class Coordinator:
             self._phase(area.id)
             await self.house.mics.listen(run.mic)
             return
-        session.reset()
+        session.wait_for_name(float(self.house.settings.get("voice.conversation_s")))
         self._phase(area.id)
+        if run.cut_off:
+            self._interrupted(run)
 
     def _expire(self, area_id: str, until: float) -> None:
         session = self.sessions.get(area_id)
         if session and session.phase == Phase.FOLLOWUP and session.followup_until == until:
-            session.reset()
+            session.wait_for_name(float(self.house.settings.get("voice.conversation_s")))
             self._phase(area_id)
 
     async def handle_text(
@@ -2330,6 +2502,11 @@ class Coordinator:
         if job:
             self._enroll_publish(job, "cancelled")
 
+    def _end_enroll(self, job: EnrollJob) -> None:
+        if self.enroll.get(job.mic_id) is job:
+            del self.enroll[job.mic_id]
+            self._enroll_publish(job, "failed")
+
     def _enroll_publish(self, job: EnrollJob, state: str) -> None:
         sentence = ENROLL_SENTENCES[job.step] if job.step < len(ENROLL_SENTENCES) else ""
         self.house.events.publish(
@@ -2346,13 +2523,23 @@ class Coordinator:
 
     async def _enroll_step(self, run: Run, audio: bytes, result: str) -> None:
         mics = self.house.mics
-        self.runs.pop(run.mic.id, None)
+        if self.runs.get(run.mic.id) is run:
+            self.runs.pop(run.mic.id)
         job = self.enroll.get(run.mic.id)
         if job is None:
             return
+        job.touched = time.monotonic()
         embedding = None
         if result != "timeout":
-            embedding = await asyncio.to_thread(self.house.speaker.embed, audio)
+            try:
+                embedding = await asyncio.to_thread(self.house.speaker.embed, audio)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("voice profile failed")
+                self.house.events.log("people", "Stimmprofil fehlgeschlagen", str(exc)[:200])
+                self._end_enroll(job)
+                return
+            if self.enroll.get(run.mic.id) is not job:
+                return  # Cancelled meanwhile.
         if embedding is None:
             job.retries += 1
             if job.retries > 2:
@@ -2371,7 +2558,8 @@ class Coordinator:
                 return
             self._enroll_publish(job, "listening")
         await asyncio.sleep(0.8)
-        await mics.listen(run.mic)
+        if self.enroll.get(run.mic.id) is job and not await mics.listen(run.mic):
+            self._end_enroll(job)
 
 
 def _remember(session: AreaSession, text: str, reply: str) -> None:
@@ -2405,6 +2593,11 @@ def _failed(lang: str) -> str:
     return "I'm sorry, that didn't work." if lang == "en" else "Verzeihung, das hat gerade nicht geklappt."
 
 
+def _too_long(lang: str) -> str:
+    return ("I'm sorry, that took too long. I stopped waiting." if lang == "en"
+            else "Verzeihung, das hat zu lange gedauert. Ich habe abgebrochen.")
+
+
 def hold_line(lang: str, anrede: str | None) -> str:
     """One short sentence, always the same words, so the voice is already on disk."""
     if lang == "en":
@@ -2412,13 +2605,13 @@ def hold_line(lang: str, anrede: str | None) -> str:
     return f"Einen Moment{', ' + anrede if anrede else ''}. Ich schaue das nach."
 
 
-def _echo(heard: str, spoken: str) -> bool:
+def _echo(heard: str, spoken: str, shortest: int = 8) -> bool:
     """True when the microphone picked up a stretch of the sentence Jarvis just said."""
     heard_words = " ".join(re.findall(r"[a-zäöüß0-9]+", WAKE.sub(" ", heard or "").lower()))
     spoken_words = " ".join(re.findall(r"[a-zäöüß0-9]+", (spoken or "").lower()))
-    if len(heard_words) < 8 or len(spoken_words) < 8:
+    if len(heard_words) < shortest or len(spoken_words) < 8:
         return False
-    return heard_words in spoken_words
+    return f" {heard_words} " in f" {spoken_words} " if shortest < 8 else heard_words in spoken_words
 
 
 def _hush(text: str) -> bool:
