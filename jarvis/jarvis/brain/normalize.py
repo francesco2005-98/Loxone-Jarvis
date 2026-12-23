@@ -75,7 +75,7 @@ def basic(text: str) -> str:
             break
         text = stripped
     text = re.sub(rf"\b(?:{_FILLERS})\b", " ", text)
-    if "markise" in text:
+    if "markise" in text and not re.search(r"licht|lampe|leuchte|strahler|beleuchtung|heizung|musik|\b(?:schalt|stell)", text):
         # An awning goes out and in. For Loxone out is down, like a blind.
         text = re.sub(r"\b(?:ausfahren|rausfahren|herausfahren|raus|öffnen|auf|aus|runter|herunter)$", "runter", text)
         text = re.sub(r"\b(?:einfahren|reinfahren|hereinfahren|rein|schließen|zu|ein|hoch)$", "hoch", text)

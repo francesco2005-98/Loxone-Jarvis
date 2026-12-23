@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from .. import undo
-from ..agenda import DAYS, MONTHS, RuleError, conditions, date_text
+from ..agenda import DAYS, MONTHS, RuleError, conditions, date_text, limit_text, value_unit
 from ..voice.wake import split_wake
 from ..loxone.catalog import ACTIONS
 from . import quick, saying, when
@@ -34,12 +34,14 @@ _AM = {"früh", "morgen", "vormittag"}
 _HOUR = (r"(?:\d{1,2}|ein|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|dreizehn|vierzehn|fünfzehn|sechzehn|"
          r"siebzehn|achtzehn|neunzehn|zwanzig|einundzwanzig|zweiundzwanzig|dreiundzwanzig)")
 _MINUTE = r"(?:\d{1,2}|fünf|zehn|fünfzehn|zwanzig|fünfundzwanzig|dreißig|fünfunddreißig|vierzig|fünfundvierzig|fünfzig|fünfundfünfzig)"
+# "um zwei Grad wärmer" is an amount, not a time.
+_AMOUNT = r"(?:ein(?:en|e)? )?(?:halbe[ns]? )?(?:grad|prozent|minuten?|stunden?|sekunden?|stufen?|punkte?|höher|tiefer|wärmer|kälter|kühler|heller|dunkler|lauter|leiser)\b"
 _CLOCK = re.compile(
     rf"\b(?:(?:um|gegen|ab) )?(?:"
-    rf"(?P<quarter>halb|viertel vor|viertel nach|{_MINUTE} (?:minuten )?(?:vor|nach)) (?P<qhour>{_HOUR})(?: uhr)?"
+    rf"(?P<quarter>halb|viertel vor|viertel nach|{_MINUTE} (?:minuten )?(?:vor|nach)(?: halb)?) (?P<qhour>{_HOUR})(?: uhr)?"
     rf"|(?P<hour>\d{{1,2}})[:.](?P<minute>\d{{2}})(?: uhr)?"
     rf"|(?P<oclock>{_HOUR}) uhr(?: (?P<past>{_MINUTE}))?"
-    rf"|(?<=um )(?P<bare>{_HOUR})"
+    rf"|(?<=um )(?P<bare>{_HOUR})(?! (?:(?:minuten )?(?:vor|nach) (?:halb|{_HOUR})\b|{_AMOUNT}))"
     rf"|(?P<name>mitternacht)|(?<=um )(?P<noon>zwölf uhr mittags|mittag))"
     rf"(?: (?P<part>(?:in der |am )?(?:{_PART}))\b(?! um))?(?= |$)")
 _CLOCK_WORDS = rf"(?:halb |viertel vor |viertel nach )?(?:\d{{1,2}}[:.]\d{{2}}|{_HOUR})(?: uhr)?(?: {_MINUTE})?(?: (?:{_PART}))?"
@@ -60,11 +62,12 @@ _ONCE = re.compile(
 _DUSK = r"(?:einbruch der )?(?:dunkelheit|dämmerung)"
 _SUN = re.compile(
     rf"\b(?:(?P<ahead>[\wäöüß ]{{3,30}}?(?:minuten?|stunden?|viertelstunde)) (?P<side>vor|nach) (?:dem )?(?P<event>sonnenaufgang|sonnenuntergang)"
-    rf"|(?P<near>bei|zum|zu|mit|ab|nach|vor) (?:dem )?(?P<event2>sonnenaufgang|sonnenuntergang)"
+    rf"|(?P<near>(?:kurz )?(?:nach|vor)|bei|zum|zu|mit|ab) (?:dem )?(?P<event2>sonnenaufgang|sonnenuntergang)"
     rf"|(?P<when>(?:immer )?(?:wenn|sobald)) (?:die )?sonne (?P<moves>untergeht|untergegangen ist|aufgeht|aufgegangen ist)"
     rf"|(?P<when2>(?:immer )?(?:wenn|sobald)) es (?P<gets>dunkel|hell|dämmert)(?: (?:wird|ist|draußen))*"
     rf"|bei {_DUSK})\b")
 _DARK_AFTER_MIN = 30
+_SHORTLY_MIN = 15  # "(kurz) vor Sonnenuntergang"
 
 _TELL = re.compile(
     r"^(?:(?:bitte )?(?:sage?|gib|gebe|melde?(?: dich)?|informiere?|benachrichtige?|warne?|erinnere?)(?: (?:mir|mich|uns|bitte|dann|kurz|doch|mal|sofort|gleich|immer|jedes mal))*"
@@ -72,6 +75,8 @@ _TELL = re.compile(
 _REMIND = re.compile(r"^(?:bitte )?(?:erinnere?|erinner) (?:mich|uns)(?: bitte)? (?P<rest>.+)$")
 _WAKE_UP = re.compile(r"^(?:bitte )?(?:wecke?) (?:mich|uns)(?: bitte)? (?P<rest>.+)$")
 
+_LEFT_LEAD = re.compile(rf"\b(?:(?:{_DAY})s?|{_PART}|uhr|um|wochen?|monate?|jede[nrs]?|alle|täglich|werktags|wochenende|bis|ab)\b")
+_LEFT_OVER = re.compile(rf"\bund (?:um|ab|am|jede[nrs]?|(?:{_DAY})s?|werktags|mach|schalt|fahr|stell|öffne|spiel)\w*\b|\b(?:nächster|übernächster|jeder|jede) (?:\w+ )?woche\b|\balle \w+ (?:tage|wochen|monate)\b|\bjeden \w+ tag\b")
 _GET_UP = "Guten Morgen. Es ist Zeit aufzustehen."
 _ALARM_CLOCK = re.compile(r"^(?:(?:stelle?|mache?|setze?|richte?)(?: mir| uns)? )?(?:(?:den|einen|meinen) )?wecker(?: (?:für|auf|an|am|um|ein|stellen))*$")
 _FOR_A_WHILE = re.compile(rf"\b(?:für (?P<span>(?:die nächsten? )?(?:[\wäöüß]+ ){{1,3}}?(?:sekunden?|minuten?|stunden?|viertelstunde))|(?P<long>(?:\d+|\w+)(?: halbe)? (?:sekunden?|minuten?|stunden?|viertelstunde)) lang|bis (?:um )?(?P<until>{_CLOCK_WORDS}))\b")
@@ -79,8 +84,8 @@ _ORDER = re.compile(r"^(?:bitte )?(?:mach|schalt|stell|fahr|dreh|dimm|spiel|star
                     r"|\b(?:an|aus|ein|hoch|runter|herunter|heller|dunkler)$")
 _QUESTION = re.compile(r"^(?:wie|was|wann|warum|wieso|weshalb|wer|wo|welche\w*|ist|sind|hat|haben|gibt|war|wird|werden)\b")
 
-_FOR = r"(?:(?:seit |schon |für )?(?:länger als |mehr als |mindestens |seit )(?P<for>(?:[\wäöüß]+ ){1,3}?(?:sekunden?|minuten?|stunden?|viertelstunde)) )?"
-_VALUE = r"(?P<value>(?:minus )?[\wäöüß.]+?)(?: ?(?:grad|prozent|kilowatt|watt|kw|lux|°|%))?"
+_FOR = r"(?:(?:seit |schon |für )?(?:länger als |mehr als |mindestens |seit )(?P<for>(?:[\wäöüß.]+ ){1,3}?(?:sekunden?|minuten?|stunden?|viertelstunde)) )?"
+_VALUE = r"(?P<value>(?:minus )?[\wäöüß.]+?)(?: ?(?P<unit>grad|prozent|kilowatt|watt|kw|lux|°|%))?"
 _PREDICATES = (
     ("open", rf"(?:noch )?(?:offen|auf|geöffnet|aufgemacht|offen steht)(?: (?:ist|steht|sind|wird|werden|bleibt|gemacht wird))?|aufgeht|aufgehen|(?:sich )?öffnet|offensteht|aufmacht"),
     ("closed", rf"(?:wieder )?(?:zu|geschlossen|zugemacht)(?: (?:ist|sind|wird|werden))|zugeht|zugehen|(?:sich )?schließt"),
@@ -104,10 +109,14 @@ _KINDS = {
     "verbrauch": {"Meter"}, "stromverbrauch": {"Meter"}, "bewegung": {"PresenceDetector"},
 }
 
-_THING = r"(?:regeln?|abläufe?n?|ablauf|automationen|automation|automatisierung(?:en)?|automatik(?:en)?|zeitpläne?|zeitplan|zeitschaltungen|dauerauftr[aä]ge?)"
+_CALLED = {"shading": "rollo rollos rollladen rollläden rolladen rolläden jalousie jalousien raffstore beschattung",
+           "light": "licht lichter lampe lampen beleuchtung", "climate": "heizung heizungen temperatur", "music": "musik"}
+
+_THING = r"(?:regeln?|abläufe?n?|ablauf|automationen|automation|automatisierung(?:en)?|zeitpläne?|zeitplan|zeitschaltungen|dauerauftr[aä]ge?)"
 _LIST = re.compile(
-    rf"(?:(?:welche|was für|nenn(?:e)?(?: mir)?|zeig(?:e)?(?: mir)?|lies(?: mir)?|sag(?:e)?(?: mir)?)(?: (?:alle|die|meine|unsere|aktiven?|eingerichteten?))* {_THING}(?: .*)?"
-    rf"|was (?:ist|hast du|haben wir)(?: \w+){{0,3}} (?:geplant|vorgemerkt|eingeplant|eingerichtet))")
+    rf"(?:(?:welche|was für|nenn(?:e)?(?: mir)?|zeig(?:e)?(?: mir)?|lies(?: mir)?|sag(?:e)?(?: mir)?)(?: (?:alle|die|meine|unsere|aktiven?|eingerichteten?))* {_THING}(?: (?:auf|vor|an))?"
+    rf"(?: (?:gibt es|sind|laufen|existieren|habe ich|haben wir|hast du)(?: (?:gerade|aktuell|zurzeit|momentan|schon|denn|alles|noch|hier|im haus|bei uns))*(?: (?:eingerichtet|aktiv|gespeichert|angelegt|eingestellt|vorgemerkt))?)?"
+    rf"|was (?:ist|hast du|haben wir)(?: (?:alles|denn|gerade|schon|so|noch|im haus|für heute|für morgen|heute|morgen))* (?:geplant|vorgemerkt|eingeplant|eingerichtet))")
 _CHANGE = re.compile(
     rf"(?P<verb>lösch\w*|entfern\w*|streich\w*|vergiss|vergesse|beend\w*|deaktivier\w*|pausier\w*|stopp?\w*|aktivier\w*|schalte?)(?: bitte)?"
     rf"(?: (?P<which>alle|die letzte|den letzten|die|den|das|meine|unsere))* ?(?P<thing>{_THING})"
@@ -131,6 +140,8 @@ class Moment:
 def words_of(text: str) -> str:
     woke, rest = split_wake(text or "")
     said = (rest if woke else text or "").lower()
+    said = re.sub(r"(?<=\d),(?=\d)", ".", said)  # "21,5 Grad" stays one number.
+    said = re.sub(rf"\b((?:{_DAY})s?),\s*(?=(?:{_DAY})s?\b)", r"\1 und ", said)
     said = re.sub(r"[!?;„“”\"()]|,|(?<!\d)[.:]|[.:](?!\d| ?(?:" + _MONTH + r"))", " ", said)
     said = re.sub(r"\b(?:bitte|jarvis)\b", " ", said)
     return re.sub(r"\s+", " ", said).strip()
@@ -151,17 +162,18 @@ def _clock(match: re.Match, part: str) -> tuple[int, int] | None:
         hour, lead = _number(match["qhour"]), match["quarter"]
         if hour is None:
             return None
-        if lead == "halb":
-            shift = -30
-        else:
+        shift = 0
+        if lead != "halb":
             size = 15 if lead.startswith("viertel") else _number(lead.split()[0]) or 0
-            shift = -size if lead.endswith("vor") else size
+            shift = -size if re.search(r"\bvor\b", lead) else size
+        if lead.endswith("halb"):
+            shift -= 30
     else:
         hour = _number(match["hour"] or match["oclock"] or match["bare"])
         shift = _number(match["minute"] or match["past"]) or 0
     if hour is None or hour > 24 or shift > 59:
         return None
-    total = hour * 60 + shift
+    total = (hour * 60 + shift) % (24 * 60)
     if part in {"nachmittag", "abend"} and total <= 12 * 60:
         total += 12 * 60
     elif part == "mittag" and total < 6 * 60:
@@ -169,6 +181,12 @@ def _clock(match: re.Match, part: str) -> tuple[int, int] | None:
     elif part == "nacht" and 8 * 60 <= total <= 12 * 60:
         total += 12 * 60
     return (total // 60) % 24, total % 60
+
+
+def _scale(said: str | None, reported: str) -> float:
+    """3000 Watt are 3 on a meter that reports kilowatts."""
+    spoken, reported = {"kilowatt": "kw", "watt": "w"}.get(said or "", said or ""), reported.lower()
+    return 0.001 if (spoken, reported) == ("w", "kw") else 1000.0 if (spoken, reported) == ("kw", "w") else 1.0
 
 
 def _cut(text: str, match: re.Match) -> str:
@@ -188,6 +206,18 @@ def _plain(order: str) -> str:
     order = re.sub(r"\b(?:soll|sollen)\b ?", "", order)
     order = re.sub(r"\b(an|aus|hoch|runter|herunter|auf|zu)(?:gehen|geht|geschaltet werden|gemacht werden|fahren|gefahren werden)$", r"\1", order)
     return order.strip()
+
+
+def _partly(word: str, token: str, tokens: set[str], room: str | None) -> bool:
+    """ "Garagentor" in "Garage Tor". A "Kellerfenster" is not just any "Fenster"."""
+    if len(token) < 4 or len(word) < 4:
+        return False
+    if word in token:
+        return True
+    if token not in word:
+        return False
+    rest = word.replace(token, "", 1).strip("s")
+    return token not in _KINDS or not rest or any(rest in t for t in {*tokens, (room or "").lower()} - {token})
 
 
 def _reminding(text: str) -> str:
@@ -247,6 +277,9 @@ class Orders:
         if days is not None:
             return Moment({"kind": "time", "at": f"{clock[0]:02d}:{clock[1]:02d}", "days": days}, rest)
         named = day is not None
+        if day is not None and clock == (0, 0) and (day == now.date() or match["name"] or (match["oclock"] or "") == "24"):
+            day += timedelta(days=1)  # "heute um Mitternacht" is the end of the day.
+            part = ""
         if day is None:
             if not part:
                 return None  # "um acht" alone: the next eight o'clock, which the plain timer already knows.
@@ -254,9 +287,9 @@ class Orders:
             if datetime(day.year, day.month, day.day, *clock, tzinfo=now.tzinfo) <= now:
                 day += timedelta(days=1)
         at = datetime(day.year, day.month, day.day, *clock, tzinfo=now.tzinfo)
-        if at.hour < 4 and part in {"nacht", "abend"} and named and (at <= now or day != now.date()):
+        if at.hour < (8 if part == "nacht" else 4) and part in {"nacht", "abend"} and named and (at <= now or day != now.date()):
             at += timedelta(days=1)  # "heute Nacht um eins" is after midnight.
-        if at <= now and not part and clock[0] < 12 and at + timedelta(hours=12) > now:
+        if at <= now and not part and 0 < clock[0] < 12 and at + timedelta(hours=12) > now:
             at += timedelta(hours=12)  # "heute um acht", said in the afternoon
         if at <= now:
             return Moment(None, rest, error="Dieser Zeitpunkt ist schon vorbei. Ich habe nichts vorgemerkt.")
@@ -285,13 +318,15 @@ class Orders:
         if event:
             up = event == "sonnenaufgang"
             if match["ahead"]:
-                ahead = re.sub(r"^.*?\b(?=(?:eine|einer|\d|zwei|drei|vier|fünf|zehn|zwanzig|dreißig|anderthalb|halbe|dreiviertel|viertel)\b)", "", match["ahead"])
+                ahead = re.sub(rf"^.*?\b(?=(?:eine|einer|ein|\d+|{_MINUTE}|{_HOUR}|anderthalb|halbe|dreiviertel\w*|viertel\w*)\b)", "", match["ahead"])
                 seconds = when.parse_duration(ahead)
                 if not seconds:
                     return Moment(None, rest, error="Wie lange vor oder nach dem Sonnenstand? Das habe ich nicht verstanden.")
                 rest = re.sub(r"\s+", " ", match["ahead"][: len(match["ahead"]) - len(ahead)] + " " + rest).strip() if not rest else \
                     self._rejoin(match, ahead, rest)
                 offset = round(seconds / 60) * (-1 if match["side"] == "vor" else 1)
+            elif match["near"].endswith(("vor", "nach")):
+                offset = _SHORTLY_MIN * (-1 if match["near"].endswith("vor") else 1)
         elif match["moves"]:
             up, standing = match["moves"].startswith("auf"), True
         elif match["gets"]:
@@ -357,6 +392,8 @@ class Orders:
             entry = self._watchable(subject, what, area)
             if entry is not None:
                 trigger["uuid"] = entry.uuid
+                if "value" in trigger:
+                    trigger["value"] *= _scale(groups.get("unit"), value_unit(self.house, entry))
                 return trigger, subject, text[match.end():].strip()
         return None
 
@@ -376,11 +413,12 @@ class Orders:
             if room is not None and not in_room:
                 continue
             score = 0.0
+            generic = entry.type == "WindowMonitor"  # It speaks for all windows, never for one that is named.
             for word in words:
                 kinds = next((k for name, k in _KINDS.items() if word == name or word == name + "en" or word == name + "s"), None)
                 if word in tokens or word in names:
                     score += 3
-                elif any(len(t) >= 4 and len(word) >= 4 and (t in word or word in t) for t in tokens):
+                elif not generic and any(_partly(word, t, tokens, entry.room) for t in tokens):
                     score += 2
                 elif kinds and kinds & {entry.group, entry.type}:
                     score += 1
@@ -422,12 +460,26 @@ class Orders:
 
     async def later(self, turn: Turn) -> str | None:
         """ "Um 22 Uhr alle Lichter aus und die Rollos runter": more than one plain order for a single moment."""
-        found = quick.split_delay(turn.text)
-        if turn.lang != "de" or found is None:
-            return None
-        rest, seconds, clock = found
         now = datetime.now(self.house.settings.tz)
-        at = when.parse_clock(clock, now) if clock else now + timedelta(seconds=int(seconds or 0))
+        text, found = words_of(turn.text), quick.split_delay(turn.text)
+        if turn.lang != "de":
+            return None
+        if found is not None:
+            rest, seconds, clock = found
+            at = when.parse_clock(clock, now) if clock else now + timedelta(seconds=int(seconds or 0))
+        else:
+            # "um acht", "um zehn vor halb acht": clocks the simple pattern does not know.
+            match = _CLOCK.search(text)
+            if match is None or not match[0].startswith(("um ", "gegen ")) and text[max(0, match.start() - 3):match.start()] != "um ":
+                return None
+            if not _ORDER.search(text) or _QUESTION.match(text) or (at_clock := _clock(match, "")) is None:
+                return None
+            rest = re.sub(r"\bum$|\bum (?=\S)", "", _cut(text, match)).strip() if not match[0].startswith(("um ", "gegen ")) else _cut(text, match)
+            at = now.replace(hour=at_clock[0], minute=at_clock[1], second=0, microsecond=0)
+            if at <= now and 0 < at_clock[0] < 12 and at + timedelta(hours=12) > now:
+                at += timedelta(hours=12)
+            elif at <= now:
+                at += timedelta(days=1)
         if at is None or re.search(r"\b(?:wenn|falls|sobald|nicht|außer|oder|kein\w*)\b", rest):
             return None
         actions = await self._actions(_plain(words_of(rest)), turn)
@@ -490,7 +542,7 @@ class Orders:
         return quick.split_delay(turn.text) is not None or (_CLOCK.search(text) is not None and not re.search(r"\b(?:timer|minuten?|stunden?)\b", text))
 
     async def _timed(self, moment: Moment, turn: Turn) -> str | None:
-        if not moment.rest or re.search(r"\b(?:wenn|falls|sobald|nicht|außer|oder|kein\w*)\b", moment.rest):
+        if not moment.rest or _LEFT_OVER.search(moment.rest) or re.search(r"\b(?:wenn|falls|sobald|nicht|außer|oder|kein\w*)\b", moment.rest):
             return None
         rest = _plain(re.sub(r"\s+", " ", re.sub(r"\b(?:dann|einmal|immer)\b", "", moment.rest)).strip())
         actions = await self._actions(rest, turn)
@@ -559,8 +611,7 @@ class Orders:
             reply += " Im Moment ist das schon so, ich achte auf das nächste Mal."
         return reply
 
-    @staticmethod
-    def _report(trigger: dict, subject: str) -> str:
+    def _report(self, trigger: dict, subject: str) -> str:
         """The sentence that is spoken later: "Das Garagentor ist seit mehr als zehn Minuten offen."""
         what, limit = trigger["is"], f"{trigger.get('value', 0):g}".replace(".", ",")
         since = f"seit mehr als {when.in_duration(trigger['for']).removeprefix('in ')} " if trigger.get("for") else ""
@@ -572,8 +623,8 @@ class Orders:
             place = subject[3:].replace(" temperatur", "").strip()
             place = re.sub(r"(?<= )(\w)(?=\w+$)", lambda m: m[1].upper(), place)
             return f"Hinweis: {(place or 'es')[:1].upper()}{(place or 'es')[1:]} ist es {'wärmer' if what == 'above' else 'kälter'} als {limit} Grad."
-        if "temperatur" in subject.lower():
-            limit += " Grad"
+        entry = self.house.catalog.find(trigger["uuid"])
+        limit = limit_text(self.house, entry, trigger.get("value", 0)) if entry else limit
         name = subject[:1].upper() + subject[1:]
         subject = subject.lower()
         plural = bool(re.match(r"^die (?:\w+(?:en|er|s|tore|türen)|fenster)$", subject)) and not re.search(r"(?:maschine|heizung|lüftung)$", subject)
@@ -593,6 +644,8 @@ class Orders:
             return None
         if moment.trigger is None:
             return moment.error
+        if _LEFT_OVER.search(reason) or (wake and " und " in reason) or _LEFT_LEAD.search(re.split(r"\b(?:ans?|daran|dass)\b", reason, maxsplit=1)[0]):
+            return None  # Part of the time was not understood. Half a rule would be wrong without anyone noticing.
         text = quick.reminder_text(turn.text, reason) if reason else ""
         if re.search(r"\b(?:außer|wenn|falls|sobald|aber)\b", reason):
             return None
@@ -623,7 +676,8 @@ class Orders:
         if match is None or (match["verb"].startswith("schalt") and match["tail"] is None):
             return None
         rules = agenda.list()
-        if not rules:
+        planned = self._planned(turn)
+        if not rules and not planned:
             return "Es ist kein Ablauf eingerichtet."
         verb, tail = match["verb"], match["tail"] or ""
         switch = None
@@ -631,14 +685,31 @@ class Orders:
             switch = False
         elif verb.startswith("aktivier") or (verb.startswith("schalt") and tail):
             switch = True
+        index = (_number(match["number"]) or 0) - 1 - len(rules) if match["number"] else -1
+        if switch is None and 0 <= index < len(planned):
+            timer = planned[index]
+            self.house.timers.cancel(bereich_id=None, timer_id=timer["id"])
+            turn.done.append(f"Vorgemerktes gestrichen: {timer['label']}")
+            return f"Gestrichen. {timer['label']}."
+        if not rules:
+            return "Diesen Ablauf finde ich nicht. " + self.overview(turn)
         if re.search(r"\balle\b", text[: match.end("thing")]):
+            named = bool(self._about(match))
+            if named:
+                rules = self._pick(match, rules, text)
+                if not rules:
+                    return "Dazu finde ich keinen Ablauf. " + self.overview(turn)
             if switch is None:
-                question = f"Soll ich wirklich alle {len(rules)} Abläufe löschen?" if len(rules) > 1 else "Soll ich den einen Ablauf löschen?"
+                question = (f"Soll ich wirklich {'diese' if named else 'alle'} {len(rules)} Abläufe löschen?" if len(rules) > 1
+                            else f"Soll ich diesen Ablauf löschen: {agenda.describe(rules[0])}?")
                 turn.pending = Pending("clear_rules", question, state={"ids": [r.id for r in rules]}, person_id=turn.person_id)
                 return question
             for rule in rules:
                 agenda.set_enabled(rule.id, switch)
-            return "Alle Abläufe sind wieder aktiv." if switch else "Alle Abläufe ruhen, bis Sie sie wieder aktivieren."
+            turn.done.append("Abläufe aktiviert" if switch else "Abläufe angehalten")
+            which = "Alle Abläufe" if not named else f"{len(rules)} Abläufe" if len(rules) > 1 else f"„{agenda.describe(rules[0])}“"
+            is_one = named and len(rules) == 1
+            return f"{which} {'ist' if is_one else 'sind'} wieder aktiv." if switch else f"{which} {'ruht' if is_one else 'ruhen'}, bis Sie {'ihn' if is_one else 'sie'} wieder aktivieren."
         chosen = self._pick(match, rules, text)
         if not chosen:
             return "Diesen Ablauf finde ich nicht. " + self.overview(turn)
@@ -649,9 +720,11 @@ class Orders:
         title = agenda.describe(rule)
         if switch is None:
             agenda.remove(rule.id)
+            undo.also(turn, lambda: agenda.restore(rule))
             turn.done.append(f"Ablauf gelöscht: {title}")
             return f"Gelöscht. {title}."
         agenda.set_enabled(rule.id, switch)
+        undo.also(turn, lambda: agenda.get(rule.id) is not None and bool(agenda.set_enabled(rule.id, not switch)))
         turn.done.append(f"Ablauf {'aktiviert' if switch else 'angehalten'}: {title}")
         return f"{'Wieder aktiv' if switch else 'Angehalten'}. {title}."
 
@@ -687,28 +760,43 @@ class Orders:
             return [rules[index]] if 0 <= index < len(rules) else []
         if re.search(r"\bletzte", text):
             return [rules[-1]]
-        about = [w for w in re.findall(r"[\wäöüß]+", match["about"] or "") if len(w) > 2 and w not in _SKIP | {"für", "mit", "zum", "zur", "bei", "um", "wieder", "uhr"}]
+        about = self._about(match)
         if not about:
             return rules if len(rules) > 1 else list(rules)
-        scored = [(sum(w.rstrip("se") in self.house.agenda.describe(r).lower() for w in about), r) for r in rules]
+        scored = [(sum(w.rstrip("se") in self._words_for(r) for w in about), r) for r in rules]
         top = max(s for s, _ in scored)
         return [r for s, r in scored if s == top] if top else []
 
+    @staticmethod
+    def _about(match: re.Match) -> list[str]:
+        return [w for w in re.findall(r"[\wäöüß]+", match["about"] or "")
+                if len(w) > 2 and w not in _SKIP | {"für", "mit", "zum", "zur", "bei", "um", "wieder", "uhr"}]
+
+    def _words_for(self, rule) -> str:
+        """Everything a rule may be called by: what it says, its devices, their rooms and kinds."""
+        words = [self.house.agenda.describe(rule).lower()]
+        for uuid in [rule.trigger.get("uuid"), *(a["uuid"] for a in rule.actions)]:
+            if entry := self.house.catalog.find(uuid):
+                words += [entry.name.lower(), (entry.room or "").lower(), _CALLED.get(entry.group, "")]
+        return " ".join(words)
+
+    def _planned(self, turn: Turn) -> list[dict]:
+        return [t for t in self.house.timers.list(turn.area.id) if t["kind"] == "action"]
+
     def confirm(self, state: dict) -> str:
         gone = sum(self.house.agenda.remove(rule_id) for rule_id in state["ids"])
-        return "Alle Abläufe sind gelöscht." if gone else "Es war nichts mehr zu löschen."
+        return ("Der Ablauf ist gelöscht." if gone == 1 else "Die Abläufe sind gelöscht.") if gone else "Es war nichts mehr zu löschen."
 
     def overview(self, turn: Turn) -> str:
         """Everything that will happen on its own, short enough to listen to."""
         house = self.house
         rules = house.agenda.list()
-        planned = [t for t in house.timers.list(turn.area.id) if t["kind"] == "action"]
+        planned = self._planned(turn)
         if not rules and not planned:
             return "Im Moment ist nichts eingerichtet und nichts vorgemerkt."
         now = datetime.now(house.settings.tz)
-        lines = [f"{date_text(datetime.fromtimestamp(t['due_at'], now.tzinfo), now)}: {t['label']}" for t in planned]
-        lines = [line[:1].upper() + line[1:] for line in lines]
-        lines += [house.agenda.describe(r) + ("" if r.enabled else ", zurzeit angehalten") for r in rules]
+        lines = [house.agenda.describe(r) + ("" if r.enabled else ", zurzeit angehalten") for r in rules]
+        lines += [(at := date_text(datetime.fromtimestamp(t["due_at"], now.tzinfo), now))[:1].upper() + f"{at[1:]}: {t['label']}" for t in planned]
         lead = "Ein Ablauf ist eingerichtet. " if len(lines) == 1 else f"{len(lines)} Abläufe sind eingerichtet. "
         more = f" Dazu {len(lines) - 5} weitere, alle stehen auf der Seite Abläufe." if len(lines) > 5 else ""
         shown = [f"{i}. {line}" if len(lines) > 1 else line for i, line in enumerate(lines[:5], start=1)]

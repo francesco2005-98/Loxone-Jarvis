@@ -88,6 +88,8 @@ class Understood:
 
 def _types(words: list[str], house: "House") -> set[str]:
     found = set()
+    if "markise" in words and any("licht" in w or "lampe" in w for w in words):
+        words = [w for w in words if w != "markise"]  # The light at the awning: here the awning is a place.
     for group, base in TYPE_WORDS.items():
         known = base | house.aliases.type_words(group)
         for word in words:
@@ -163,8 +165,20 @@ def understand(text: str, house: "House", area: "Area", room_names: dict[str, st
         return None
     if re.search(r"\b(?:und|oder|aber|sondern|dann)\b", text):
         return None  # several orders are split by the caller; what is left is for Gemini
-    rooms, unknown_places, room_words = _rooms(text, room_names, area)
     groups = _types(words, house)
+    if by := re.search(r"\bum (?:etwa |ca )?(?=\d)", text):
+        # "um 20 Prozent heller", "um 2 Grad hoch": a change, never a target.
+        if "shade" in groups or not re.search(r"\d(?: grad| prozent)? (?:wärmer|kälter|kühler|heller|dunkler|hoch|höher|runter|niedriger|tiefer|rauf)\b", text):
+            return None
+        text = text[:by.start()] + text[by.end():]
+        up = "wärmer" if "climate" in groups else "heller"
+        down = "kälter" if "climate" in groups else "dunkler"
+        text = re.sub(r"(?<=\d)( grad| prozent)? (?:hoch|höher|rauf)\b", rf"\1 {up}", text)
+        text = re.sub(r"(?<=\d)( grad| prozent)? (?:runter|niedriger|tiefer)\b", rf"\1 {down}", text)
+        if "climate" in groups:
+            text = re.sub(r"(\d)(?! grad| prozent|[\d.])", r"\1 grad", text)
+        words = text.split()
+    rooms, unknown_places, room_words = _rooms(text, room_names, area)
     content = [w for w in _content(words, rooms) if w not in room_words]
     if STATUS_START.match(text):
         return _status(text, words, house, area, rooms, groups, content)
@@ -176,6 +190,8 @@ def understand(text: str, house: "House", area: "Area", room_names: dict[str, st
 # ----------------------------------------------------------------------------- orders
 def _action(words: list[str], groups: set[str], value, unit) -> tuple[str | None, object]:
     word_set = set(words)
+    if value is not None and unit == "prozent" and word_set & {"heller", "dunkler"}:
+        return "brighter", value if "heller" in word_set else -value
     step = quick.BIG_STEP if word_set & {"viel", "deutlich", "wesentlich", "viel zu"} else quick.STEP
     if word_set & {"heller", "mehr"} and "licht" in " ".join(words) or "heller" in word_set:
         return "brighter", step
@@ -251,7 +267,7 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
     if found:
         return _for_devices(found, action, detail, unit, rooms)
     # Only a bare type word is no name. "Wandstrahler" names something ("Wand"), even though it ends in "Strahler".
-    plain_types = {w for group in TYPE_WORDS for w in TYPE_WORDS[group] | house.aliases.type_words(group)}
+    plain_types = {w for group in (groups or TYPE_WORDS) if group in TYPE_WORDS for w in TYPE_WORDS[group] | house.aliases.type_words(group)}
     leftover = [w for w in content if w not in plain_types]
     fits = any(_command_for(g, action, detail, unit, None) is not None for g in groups)
     if leftover and groups and fits:

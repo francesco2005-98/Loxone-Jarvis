@@ -84,6 +84,8 @@ class History:
             if truth is None:
                 return
             value = (what if truth else {"open": "closed", "on": "off"}[what])
+            if entry.type == "Jalousie" and not truth and holds(self.house, entry, "closed") is False:
+                value = "partly"  # Halfway is neither open nor closed.
             late = entry.uuid in self._settling
             self._settling.discard(entry.uuid)
             if self._last.get(entry.uuid) != value:
@@ -119,6 +121,14 @@ class History:
             log.exception("state history could not be written")
 
     # -------------------------------------------------------------- reading
+    @staticmethod
+    def follows(entry: "Entry", what: str) -> bool:
+        """Whether this kind of change is written down for this device at all."""
+        kinds = conditions(entry)
+        if entry.type == "WindowMonitor" or what not in kinds:
+            return False
+        return what in ("open", "closed") if "open" in kinds else "above" not in kinds
+
     def changes(self, uuid: str, since: float = 0.0) -> list[Change]:
         """Oldest first."""
         if self._buffer:

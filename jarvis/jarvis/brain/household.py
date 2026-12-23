@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import re
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from .. import overview
+from .. import overview, undo
 from ..agenda import DAYS, MONTHS, date_text, holds
 from ..lists import SHOPPING, list_name
 from . import quick, saying, when
@@ -34,9 +35,9 @@ _LIST_ADD = (
 _LIST_SHOW = re.compile(
     rf"^(?:was (?:steht|ist|haben wir)(?: alles| noch| gerade)* auf |(?:lies|lese|zeig|zeige|sag|nenn)(?: mir| uns)*(?: mal)? |wie (?:lang|voll) ist )?"
     rf"(?:{_ARTICLE} )?{_LIST}(?: drauf| stehen| vor| auf| an| vorlesen)?$")
-_LIST_HAS = re.compile(rf"^(?:steht|stehen|ist|sind|haben wir)(?: noch| schon)* (?P<items>.+?)(?: noch| schon)* auf (?:{_ARTICLE} )?{_LIST}$")
+_LIST_HAS = re.compile(rf"^(?:steht|stehen|ist|sind|haben wir|brauchen wir)(?: noch| schon)* (?P<items>.+?)(?: noch| schon)* auf (?:{_ARTICLE} )?{_LIST}$")
 _LIST_REMOVE = re.compile(
-    rf"^(?:streiche?|nimm|lösche?|entferne?|hake?)(?: mal)? (?P<items>.+?) (?:von|aus|auf) (?:{_ARTICLE} )?{_LIST}(?: (?:runter|herunter|raus|weg|ab))?$")
+    rf"^(?:streiche?|nimm|lösche?|entferne?|hake?)(?: mal)? (?P<items>.+?) (?:von|aus|auf(?= (?:der|dem|meiner|unserer) )) (?:{_ARTICLE} )?{_LIST}(?: (?:runter|herunter|raus|weg|ab))?$")
 _LIST_CLEAR = re.compile(rf"^(?:lösche?|leere?|streiche?)(?: bitte| mal)? (?:{_ARTICLE} |die ganze |die komplette )?{_LIST}(?: (?:leeren|komplett|ganz))?$|^(?:{_ARTICLE} )?(?P<list2>\w*liste) (?:leeren|löschen)$")
 
 REPEAT = re.compile(
@@ -68,7 +69,7 @@ _WHEN_LAST = re.compile(rf"^wann (?:wurden?|war|waren|ist|sind|ging|gingen|hat|h
 _WHO_LAST = re.compile(r"^wann war (?:das letzte mal |zuletzt )?(?:jemand|wer) (?:das letzte mal |zuletzt )?(?P<sub>(?:im|in der|in dem|auf der|auf dem) .+?)(?: zuletzt)?$")
 _SINCE = re.compile(rf"^(?:seit wann|wie lange|wie lang) (?:ist|sind|steht|stehen|brennt|brennen|läuft|laufen)(?P<sub>(?: [\wäöüß-]+?)+?)(?: (?:{_VERB}))?$")
 _HOW_OFTEN = re.compile(rf"^wie oft (?:wurde|war|ist|ging)(?P<sub>(?: [\wäöüß-]+?)+?) (?:{_VERB})(?: worden)?$")
-_WAS_WARM = re.compile(r"^wie (?P<kind>warm|kalt|heiß) (?:war|wurde|ist) es (?P<sub>.+?)(?: geworden| gewesen)?$")
+_WAS_WARM = re.compile(r"^wie (?P<kind>warm|kalt|heiß) (?:(?:war|wurde) es (?P<sub>.+?)(?: geworden| gewesen)?|ist es (?P<sub2>.+?) (?:geworden|gewesen))$")
 _FILLER = re.compile(r"\b(?:zuletzt|das letzte mal|letztes mal|schon|eigentlich|denn|jetzt|gerade|noch|heute|gestern|wieder|heute nacht|letzte nacht|in der nacht)\b")
 
 
@@ -90,6 +91,11 @@ def past_text(ts: float, now: datetime) -> str:
     return f"am {moment.day}. {MONTHS[moment.month - 1]} {clock}"
 
 
+def _as_said(sentence: str, words: str) -> str:
+    """The words with the capitals and the decimal comma of the sentence."""
+    return re.sub(r"(?<=\d)\.(?=\d)", ",", quick.original_words(re.sub(r"(?<=\d),(?=\d)", ".", sentence), words))
+
+
 def _items(text: str) -> list[str]:
     parts = [re.sub(r"^(?:noch|auch|bitte|und|etwas|ein paar)\s+(?=\S)", "", p.strip()) for p in SPLIT.split(text) if p and p.strip()]
     return [p for p in parts if p]
@@ -106,6 +112,8 @@ class Household:
         text = re.sub(r"^(?:(?:kannst|könntest|würdest|magst) du |ich möchte |wir brauchen )(?:(?:bitte|mal|mir|uns|noch) )*", "", words_of(said))
         if turn.lang != "de" or len(text) < 5:
             return None
+        if re.match(r"(?:wer|was für|warum|wieso|weshalb|woher|wozu)\b", text):
+            return None
         if UNDO.match(text):
             return await self.undo(turn)
         for part in (self._lists, self._notes, self._report, self._past):
@@ -118,25 +126,28 @@ class Household:
         if "liste" not in text and "zettel" not in text:
             return None
         lists = self.house.lists
-        said = lambda items: [quick.original_words(turn.text, i) for i in items]  # noqa: E731
+        said = lambda items: [_as_said(turn.text, i) for i in items]  # noqa: E731
+        ours = lambda name: name in lists.names()  # noqa: E731  "Schindlers Liste" is not a list of this household.
         if match := _LIST_CLEAR.match(text):
             name = list_name(match["list"] or match["list2"])
+            if not ours(name):
+                return None
             count = len(lists.items(name))
             if not count:
                 return f"Die {name} ist schon leer."
             question = f"Soll ich die {name} wirklich leeren? Es {'steht' if count == 1 else 'stehen'} {count} {'Eintrag' if count == 1 else 'Einträge'} darauf."
             turn.pending = Pending("clear_list", question, state={"list": name}, person_id=turn.person_id)
             return question
-        if match := _LIST_SHOW.match(text):
+        if (match := _LIST_SHOW.match(text)) and ours(list_name(match["list"])):
             return self.read_list(list_name(match["list"]))
-        if match := _LIST_HAS.match(text):
+        if (match := _LIST_HAS.match(text)) and ours(list_name(match["list"])):
             name = list_name(match["list"])
             wanted = said(_items(match["items"]))
             missing = [w for w in wanted if lists.find(name, w) is None]
             if not missing:
                 return f"Ja, auf der {name}: {overview.joined(wanted, 9)}."
             return f"Nein, auf der {name} fehlt: {overview.joined(missing, 9)}."
-        if match := _LIST_REMOVE.match(text):
+        if (match := _LIST_REMOVE.match(text)) and ours(list_name(match["list"])):
             name = list_name(match["list"])
             gone, missing = [], []
             for wanted in said(_items(match["items"])):
@@ -145,6 +156,7 @@ class Household:
                     missing.append(wanted)
                 else:
                     lists.remove(row["id"])
+                    undo.also(turn, lambda text=row["text"]: lists.add(name, [text]))
                     gone.append(row["text"])
             self._changed(turn, f"{name}: {', '.join(gone)} gestrichen" if gone else "")
             if not gone:
@@ -154,6 +166,8 @@ class Household:
             if match := pattern.match(text):
                 if re.search(r"\b(?:nicht|kein\w*|wenn|warum|wieso|welche\w*|ich|du|er|wir|mich|dich|uns|ihn|stehe|steht|stehen)\b", match["items"]):
                     return None
+                if re.search(r"(?:^|\bund )(?:setz|schreib|pack|notier|mach|schalt|stell|fahr|spiel|dreh|dimm|öffne|schließ|erinner|streich|lösch)\w*\b", match["items"]):
+                    return None  # Two orders in one sentence.
                 if pattern is not _LIST_ADD[0] and list_name(match["list"]) not in lists.names():
                     return None  # "Der Film auf der Bestenliste" is not an entry.
                 return self.add_items(turn, list_name(match["list"]), said(_items(match["items"])))
@@ -161,7 +175,10 @@ class Household:
 
     def add_items(self, turn: Turn, name: str, items: list[str]) -> str | None:
         items = [i[:1].upper() + i[1:] for i in items]
-        added, known = self.house.lists.add(name, items)
+        lists = self.house.lists
+        added, known = lists.add(name, items)
+        for text in added:
+            undo.also(turn, lambda text=text: (row := lists.find(name, text)) is not None and lists.remove(row["id"]))
         if not added and not known:
             return None
         self._changed(turn, f"{name}: {', '.join(added)}" if added else "")
@@ -180,8 +197,12 @@ class Household:
             turn.done.append(label)
             self.house.events.publish({"type": "lists"})
 
-    def confirm(self, state: dict) -> str:
-        self.house.lists.clear(state["list"])
+    def confirm(self, state: dict, turn: Turn) -> str:
+        lists, name = self.house.lists, state["list"]
+        texts = [row["text"] for row in lists.items(name)]
+        lists.clear(name)
+        undo.also(turn, lambda: lists.add(name, texts))
+        turn.done.append(f"{name} geleert")
         self.house.events.publish({"type": "lists"})
         return f"Die {state['list']} ist leer."
 
@@ -203,7 +224,7 @@ class Household:
             note = ("dass " if re.match(r"^\S+ dir (?:mal |doch )?dass ", text) else "") + match["note"]
             if re.search(r"\b(?:bedeutet|heißt|soll heißen)\b|^(?:den|das|die) (?:satz|befehl)\b", note):
                 return None  # A name or a sentence of their own is taught elsewhere.
-            note = quick.original_words(turn.text, note)
+            note = _as_said(turn.text, note)
             stored = self.remember(turn, note[:1].upper() + note[1:], personal=bool(re.match(r"(?:ich|mein\w*|mir|mich)\b", note, re.I)))
             if not stored:
                 return "Mein Notizbuch ist voll. Bitte löschen Sie erst alte Notizen auf der KI-Seite."
@@ -221,7 +242,11 @@ class Household:
         """False when there is no room left. Older notes are never dropped for a new one."""
         note = re.sub(r"\s+", " ", note).strip()[:300]
         if personal and turn.person_id:
-            return self.house.people.append_note(turn.person_id, note)
+            before = self.house.people.address(turn.person_id)[2]
+            stored = self.house.people.append_note(turn.person_id, note)
+            if stored and self.house.people.address(turn.person_id)[2] != before:
+                undo.also(turn, lambda: self._drop("person", turn.person_id, note))
+            return stored
         old = self.house.settings.get("house.notes")
         if note.casefold() in (line.strip().casefold() for line in old.splitlines()):
             return True
@@ -229,6 +254,22 @@ class Household:
         if len(new) > NOTES_LIMIT:
             return False
         self.house.settings.update({"house.notes": new})
+        undo.also(turn, lambda: self._drop("house", None, note))
+        return True
+
+    def _drop(self, where: str, person_id: str | None, line: str) -> bool:
+        """Take one line out of the notes. False when it is no longer there."""
+        if where == "person":
+            person = self.house.people.get(person_id)
+            notes = self.house.people.address(person_id)[2] if person else ""
+            if line not in notes.splitlines():
+                return False
+            self.house.people.update(person_id, person["name"], person["anrede"], _without(notes, line))
+        else:
+            notes = self.house.settings.get("house.notes")
+            if line not in notes.splitlines():
+                return False
+            self.house.settings.update({"house.notes": _without(notes, line)})
         return True
 
     def forget(self, turn: Turn, about: str) -> str | None:
@@ -247,21 +288,22 @@ class Household:
         if not best or best[0][0] < 0.6 or (len(best) > 1 and best[1][0] == best[0][0]):
             return None
         _, where, gone = best[0]
-        if where == "person":
-            person = self.house.people.get(turn.person_id)
-            self.house.people.update(turn.person_id, person["name"], person["anrede"], _without(own, gone))
-        else:
-            self.house.settings.update({"house.notes": _without(self.house.settings.get("house.notes"), gone)})
+        self._drop(where, turn.person_id, gone)
+        silent = replace(turn, session=None)  # Bringing it back is not a new change to take back.
+        undo.also(turn, lambda: self.remember(silent, gone, personal=where == "person"))
         return gone.strip()
 
     # ----------------------------------------------------------------- undo
     async def undo(self, turn: Turn) -> str:
         house = self.house
         last = turn.session.undo if turn.session is not None else None
-        if last is None or not last.valid or not (last.devices or last.rules or last.timers):
+        if last is None or not last.valid or not (last.devices or last.rules or last.timers or last.others):
             return "Es gibt gerade nichts, was ich zurücknehmen könnte."
         turn.session.undo = None
         gone = sum(house.agenda.remove(r) for r in last.rules) + sum(house.timers.cancel(bereich_id=None, timer_id=t) for t in last.timers)
+        others = sum(bool(back()) for back in reversed(last.others))
+        if last.others:
+            house.events.publish({"type": "lists"})
         orders, stuck = [], []
         for (short_id, uuid), order in reversed(last.devices.items()):
             entry = house.catalog.get(short_id)
@@ -278,12 +320,16 @@ class Household:
         said = []
         if orders:
             said.append("Ich stelle den vorherigen Zustand wieder her.")
+            if any(op == "position" and entry.type == "Jalousie" and house.catalog.has_slats(entry) for entry, op, *_ in orders):
+                said.append("Nur die Lamellen lasse ich, wie sie sind.")
+        if others:
+            said.append("Die letzte Änderung ist zurückgenommen.")
         if gone:
             said.append("Das Vorgemerkte ist wieder gestrichen.")
         if stuck or failed:
             names = overview.joined(list(dict.fromkeys(stuck + failed)))
             said.append(f"{'Nur ' if said else ''}{names} kann ich nicht zurücksetzen, der vorherige Zustand ist nicht bekannt.")
-        return " ".join(said)
+        return " ".join(said) or "Das ist schon ausgeführt und lässt sich so nicht mehr zurücknehmen."
 
     # --------------------------------------------------------------- report
     def _report(self, text: str, turn: Turn) -> str | None:
@@ -342,6 +388,8 @@ class Household:
         if entry.room and entry.room.casefold() not in name.casefold():
             name += f" {saying.room_phrase(entry.room)}"
         done = {"open": "geöffnet", "closed": "geschlossen", "on": "eingeschaltet", "off": "ausgeschaltet"}[what]
+        if (match.re is not _SINCE or holds(house, entry, what) is True) and not house.history.follows(entry, what):
+            return f"Das zeichne ich nicht auf: {name}."
         if match.re is _HOW_OFTEN:
             return self._how_often(entry, what, text, name, done, now)
         if match.re is _SINCE:
@@ -357,6 +405,13 @@ class Household:
             took = now.timestamp() - change.ts
             since = when.in_duration(max(60, int(took / 60) * 60)).removeprefix("in ")
             return f"{name} ist seit {since} {state}." if took < 5400 else f"{name} ist {state}, und zwar seit {past_text(change.ts, now)}."
+        if day := re.search(r"\b(?:heute|gestern)\b(?! nacht)", match["sub"]):
+            start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=day[0] == "gestern")
+            until = start + timedelta(days=1)
+            seen = [c for c in house.history.changes(entry.uuid, start.timestamp()) if c.value == what and not c.late and c.ts < until.timestamp()]
+            if not seen:
+                return f"Dass {name[:1].lower() + name[1:]} {day[0]} {done} wurde, habe ich nicht aufgezeichnet."
+            return f"{name} wurde {past_text(seen[-1].ts, now)} {done}."
         return self._last(entry, what, now, f"{name} wurde zuletzt {{when}} {done}.", None)
 
     def _last(self, entry, what: str, now: datetime, sentence: str, current: str | None) -> str:
@@ -386,7 +441,7 @@ class Household:
         return f"{name} wurde {day} {times} {done}."
 
     def _was_warm(self, match: re.Match, turn: Turn, now: datetime) -> str | None:
-        said = match["sub"]
+        said = match["sub"] or match["sub2"]
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         if re.search(r"\b(?:heute|letzte|in der|vergangene) nacht\b", said):
             start, end, span = midnight - timedelta(hours=2), midnight + timedelta(hours=7), "In der Nacht"

@@ -205,7 +205,11 @@ def build_router(house: House) -> APIRouter:
             raise HTTPException(400, "Erst einen Bereich anlegen.")
         count = lambda: len(house.agenda.list()) + len(house.timers.list())  # noqa: E731
         before = count()
-        reply = await house.orders.handle(Turn(area=area, lang="de", text=body.text))
+        turn = Turn(area=area, lang="de", text=body.text)
+        reply = await house.orders.handle(turn)
+        if turn.pending is not None:
+            # There is nobody to answer the question here.
+            return {"reply": "Zum Löschen bitte die Schaltflächen in der Liste darunter benutzen.", "created": False}
         if reply is None:
             planned = house.coordinator._schedule(area, body.text, "de", None, "")
             reply = planned[0] if planned else None

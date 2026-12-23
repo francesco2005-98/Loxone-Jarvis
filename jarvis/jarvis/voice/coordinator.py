@@ -1040,7 +1040,10 @@ class Coordinator:
             self._routed(session, "lokal", "Ja ohne offene Frage")
             return ("Im Moment ist nichts offen, das ich bestätigen könnte." if lang == "de"
                     else "There is nothing waiting for a yes at the moment."), []
+        began = time.monotonic()
         result = await self._route_text(session, area, text, lang, person_id, origin, followup, hold)
+        if result[1] and session.undo is not None and session.undo.at < began:
+            session.undo = None  # Something else was changed since: "rückgängig" must not reach past it.
         if "stage" not in session.route:
             self._routed(session, "lokal", "Gesprächsablauf: Rückfrage, Bestätigung oder Hinweis")
         if session.pending is not None:
@@ -1119,7 +1122,7 @@ class Coordinator:
                 _remember(session, text, reply)
                 return reply, turn.done
             known = quick.parse(text)
-            if (known is None or known.kind == "music") and self.house.orders.not_now(turn):
+            if (known is None or known.kind in quick.SCHEDULABLE | {"music", "gate", "alarm"}) and self.house.orders.not_now(turn):
                 restriction = "Die Zeitangabe habe ich so nicht verstanden. Ich habe nichts geschaltet."
                 if self.house.secrets.has("gemini.api_key"):
                     return await self._plan_with_gemini(session, area, text, lang, person_id, origin, restriction)
@@ -1169,8 +1172,10 @@ class Coordinator:
                 answer = _offer_answer(text)
             if pending.kind in ("learn_scene", "learn_routine", "clear_rules", "clear_list"):
                 if answer == confirm.Answer.YES:
-                    teacher = {"learn_scene": self.scene_names, "learn_routine": self.routines,
-                               "clear_list": self.house.household}.get(pending.kind, self.house.orders)
+                    if pending.kind == "clear_list":
+                        turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin, session=session)
+                        return self.house.household.confirm(pending.state, turn), turn.done
+                    teacher = {"learn_scene": self.scene_names, "learn_routine": self.routines}.get(pending.kind, self.house.orders)
                     return teacher.confirm(pending.state), []
                 if answer == confirm.Answer.NO:
                     return "Abgebrochen.", []
@@ -1329,6 +1334,7 @@ class Coordinator:
             return instant, turn.done
         self._routed(session, "gemini", turn.miss or ("kein lokales Muster passt" if command is None
                                                       else "lokal erkannt, aber nicht ausführbar"), command)
+        turn.later = turn.later or self.house.orders.not_now(turn)
         try:
             reply, history = await self.house.brain.answer(turn, session.history)
             session.history = history

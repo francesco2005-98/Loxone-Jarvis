@@ -676,7 +676,7 @@ def followup(text: str, groups: set[str]) -> QuickCommand | None:
 
 _DELAY_IN = re.compile(r"\b(?:erst )?in ((?:[\wäöüß.]+ ){0,3}?(?:sekunden?|minuten?|stunden?|viertelstunde|dreiviertelstunde))\b")
 _DELAY_AT = re.compile(
-    r"\b(?:erst )?um ((?:halb|viertel (?:nach|vor)) [a-zäöüß]+|\d{1,2}(?:[:.]\d{2})?(?: uhr(?: \d{1,2})?)?|mitternacht|[a-zäöüß]+ uhr(?: (?:fünf|zehn|fünfzehn|zwanzig|dreißig|vierzig|fünfundvierzig|fünfzig))?)(?= |$)")
+    r"\b(?:erst )?um ((?:halb|viertel (?:nach|vor)) [a-zäöüß]+|\d{1,2}(?! ?(?:(?:minuten )?(?:vor|nach) |grad|prozent|%|°|minute|stunde|sekunde|stufe|punkte?\b|höher|tiefer|wärmer|kälter|kühler|heller|dunkler|lauter|leiser|\d))(?:[:.]\d{2})?(?: uhr(?: \d{1,2})?)?|mitternacht|[a-zäöüß]+ uhr(?: (?:fünf|zehn|fünfzehn|zwanzig|dreißig|vierzig|fünfundvierzig|fünfzig))?)(?= |$)")
 SCHEDULABLE = {"light", "dim", "shade", "kind", "named", "mood", "climate", "slat", "color", "white"}
 
 
@@ -1022,7 +1022,7 @@ def original_words(original: str, reason: str | None) -> str:
     """The reason as the speaker said it, with capitals, e.g. 'da ist das Essen fertig'."""
     if not reason:
         return ""
-    words = re.findall(r"[\wäöüßÄÖÜ'-]+", original)
+    words = re.findall(r"\d+[.,]\d+|[\wäöüßÄÖÜ'-]+", original)
     lower = [w.lower() for w in words]
     wanted = reason.split()
     for i in range(len(lower) - len(wanted) + 1):

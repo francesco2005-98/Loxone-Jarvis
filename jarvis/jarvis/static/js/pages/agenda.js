@@ -41,50 +41,57 @@ export default function agendaPage(view, ctx) {
       card("Listen", h("p", { class: "hint" }, "Am Mikrofon: „Setz Milch und Brot auf die Einkaufsliste“, „Was steht auf der Einkaufsliste?“"), listsBox)),
   );
 
-  function listBlock(list) {
-    const input = h("input", { class: "input", placeholder: "Neuer Eintrag", maxlength: "100", "aria-label": `Neuer Eintrag: ${list.name}` });
+  // One block per list. It stays in the page, only its entries are redrawn, so nothing typed is ever lost.
+  const listBlocks = new Map();
+
+  function listBlock(name) {
+    const input = h("input", { class: "input", placeholder: "Neuer Eintrag", maxlength: "100", "aria-label": `Neuer Eintrag: ${name}` });
+    const items = h("div", {});
     const submit = async (e) => {
       e.preventDefault();
       const text = input.value.trim();
       if (!text) return;
       try {
-        await ctx.api("/lists", { method: "POST", body: { list: list.name, text } });
-        input.value = "";
-        await loadLists(true);
+        await ctx.api("/lists", { method: "POST", body: { list: name, text } });
+        if (input.value.trim() === text) input.value = "";
+        await loadLists();
       } catch (err) {
         toast(err.message, "bad");
       }
     };
-    const strike = async (item) => {
-      try {
-        await ctx.api(`/lists/${item.id}`, { method: "DELETE" });
-      } catch (err) {
-        toast(err.message, "bad");
-      }
-      loadLists();
-    };
-    return h("div", { dataset: { list: list.name } },
-      h("b", {}, list.name),
-      list.items.length
-        ? h("div", { class: "chips agenda-items" }, list.items.map((item) =>
-          h("span", { class: "chip" }, item.text, h("button", { type: "button", "aria-label": `${item.text} streichen`, on: { click: () => strike(item) } }, "×"))))
-        : h("p", { class: "hint agenda-items" }, "Leer."),
+    const el = h("div", { dataset: { list: name } }, h("b", {}, name), items,
       h("form", { class: "agenda-new", on: { submit } }, input, h("button", { class: "btn small", type: "submit" }, "Dazu")));
+    return { el, items, input };
   }
 
-  async function loadLists(focus = false) {
+  async function strike(item) {
+    try {
+      await ctx.api(`/lists/${item.id}`, { method: "DELETE" });
+    } catch (err) {
+      toast(err.message, "bad");
+    }
+    loadLists();
+  }
+
+  async function loadLists() {
     try {
       const { lists } = await ctx.api("/lists");
       if (!root.isConnected) return;
-      const active = focus && document.activeElement ? document.activeElement.closest("[data-list]") : null;
-      const name = active && active.dataset.list;
-      const draw = () => clear(listsBox).append(...lists.map(listBlock));
-      if (focus) {
-        draw();
-        const again = name && [...listsBox.children].find((el) => el.dataset.list === name);
-        if (again) again.querySelector("input").focus();
-      } else {
-        redraw(listsBox, draw);
+      for (const [name, block] of listBlocks) {
+        if (!lists.some((l) => l.name === name) && !block.input.value) {
+          block.el.remove();
+          listBlocks.delete(name);
+        }
+      }
+      for (const list of lists) {
+        if (!listBlocks.has(list.name)) {
+          listBlocks.set(list.name, listBlock(list.name));
+          listsBox.append(listBlocks.get(list.name).el);
+        }
+        clear(listBlocks.get(list.name).items).append(list.items.length
+          ? h("div", { class: "chips agenda-items" }, list.items.map((item) =>
+            h("span", { class: "chip" }, item.text, h("button", { type: "button", "aria-label": `${item.text} streichen`, on: { click: () => strike(item) } }, "×"))))
+          : h("p", { class: "hint agenda-items" }, "Leer."));
       }
     } catch { /* The next message tries again. */ }
   }

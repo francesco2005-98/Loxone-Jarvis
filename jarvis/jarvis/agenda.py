@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 from .brain import saying, when
 from .db import dumps, loads
 from .location import sun_times
-from .loxone.catalog import ACTIONS, MOOD_OFF, ActionError
+from .loxone.catalog import ACTIONS, MOOD_OFF, ActionError, _unit
 
 if TYPE_CHECKING:
     from .house import House
@@ -70,6 +70,8 @@ class Rule:
     fired_at: float | None = None
     # A "longer than" rule already ran and its condition has been true ever since.
     holding: bool = False
+    # Switched on again at this moment: what was due before does not count as missed.
+    since: float = 0.0
 
 
 # --------------------------------------------------------------- conditions
@@ -150,6 +152,31 @@ def _lit(entry: "Entry", state) -> bool | None:
     return None if value is None else value > 0.01
 
 
+def value_unit(house: "House", entry: "Entry") -> str:
+    """ "kW", "°C", "%" or "" as Loxone Config shows this reading."""
+    if entry.type == "IRoomControllerV2":
+        return "°"
+    control = house.miniserver.structure.controls.get(entry.uuid)
+    details = (control.details if control else None) or {}
+    return _unit(details.get("actualFormat" if entry.type == "Meter" else "format"))
+
+
+def limit_text(house: "House", entry: "Entry", value: float) -> str:
+    """ "21,5 Grad", "3 Kilowatt": a limit with its unit, to be spoken."""
+    unit = value_unit(house, entry)
+    if "°" in unit or "temperatur" in entry.name.casefold():
+        unit = "Grad"
+    unit = {"kw": "Kilowatt", "w": "Watt", "%": "Prozent", "lx": "Lux"}.get(unit.lower(), unit)
+    return f"{value:g} {unit}".strip().replace(".", ",")
+
+
+def _margin(house: "House", entry: "Entry", limit: float) -> float:
+    """How far a value has to move back before it counts again: 0.3 degrees, otherwise a twentieth of the limit."""
+    if limit_text(house, entry, 0).endswith("Grad"):
+        return HYSTERESIS
+    return max(0.01, abs(limit) * 0.05)
+
+
 def _float(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
@@ -188,7 +215,11 @@ class Agenda:
             if rule.trigger.get("kind") != "state" or not rule.enabled:
                 continue
             control = self.house.miniserver.structure.controls.get(rule.trigger.get("uuid", ""))
-            for state_id in (control.states.values() if control else ()):
+            entry = self._entry(rule.trigger.get("uuid"))
+            states = control.states if control else {}
+            if entry is not None and entry.type == "Jalousie":
+                states = {"position": states.get("position")}  # Slats turning say nothing about open or closed.
+            for state_id in states.values():
                 if isinstance(state_id, str):
                     self._watched.setdefault(state_id, set()).add(rule.id)
 
@@ -231,9 +262,26 @@ class Agenda:
         self._publish()
         return rule is not None
 
+    def restore(self, rule: Rule) -> bool:
+        """Put a removed rule back, as it was."""
+        if rule.id in self._rules or (rule.trigger["kind"] == "date" and rule.trigger["ts"] <= time.time()):
+            return False
+        self._db.execute(
+            "INSERT INTO rules(id, area, title, spec, actions, say, once, enabled, origin, lang, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (rule.id, rule.area, rule.title, dumps(rule.trigger), dumps(rule.actions), rule.say, int(rule.once), int(rule.enabled),
+             rule.origin, rule.lang, rule.created_at))
+        rule.since = time.time()
+        self._rules[rule.id] = rule
+        self._index()
+        self._watch_from_now(rule)
+        self._wake.set()
+        self._publish()
+        return True
+
     def set_enabled(self, rule_id: str, enabled: bool) -> Rule:
         rule = self._rules[rule_id]
         rule.enabled = enabled
+        rule.since = time.time()
         self._db.execute("UPDATE rules SET enabled = ? WHERE id = ?", (int(enabled), rule_id))
         self._forget(rule_id)
         self._hold(rule, False)
@@ -342,11 +390,11 @@ class Agenda:
         """The next moment this rule runs: at most GRACE_S in the past, and never one it already ran at."""
         if not rule.enabled:
             return None
-        after = max(now - GRACE_S, rule.fired_at or 0.0, rule.created_at)
+        after = max(now - GRACE_S, rule.fired_at or 0.0, rule.created_at, rule.since)
         spec = rule.trigger
         if spec["kind"] == "date":
-            if spec["ts"] <= now - GRACE_S:
-                self.house.events.log("agenda", f"Ablauf verpasst: {rule.title}", "Jarvis war zum Zeitpunkt nicht in Betrieb")
+            if spec["ts"] <= max(now - GRACE_S, rule.since):
+                self.house.events.log("agenda", f"Ablauf verpasst: {rule.title}", "Jarvis war nicht in Betrieb oder der Ablauf angehalten")
                 self.remove(rule.id)
                 return None
             return spec["ts"]
@@ -387,7 +435,7 @@ class Agenda:
             return None
         what, limit = rule.trigger["is"], rule.trigger.get("value")
         if limit is not None and self._truth.get(rule.id):
-            limit += -HYSTERESIS if what == "above" else HYSTERESIS
+            limit += -_margin(self.house, entry, limit) if what == "above" else _margin(self.house, entry, limit)
         return holds(self.house, entry, what, limit)
 
     def changed(self, state_ids: set[str]) -> None:
@@ -544,9 +592,7 @@ class Agenda:
                 name = f"{name} {where}"
             elif where and entry.name.casefold().endswith(" " + entry.room.casefold()):
                 name = f"{name} {where}"
-        limit = f"{spec['value']:g}".replace(".", ",") if "value" in spec else ""
-        if limit and (entry.type == "IRoomControllerV2" or "temperatur" in entry.name.casefold()):
-            limit += " Grad"
+        limit = limit_text(self.house, entry, spec["value"]) if "value" in spec else ""
         if spec["for"]:
             held = {"open": "offen ist", "closed": "geschlossen ist", "on": "an ist", "off": "aus ist",
                     "above": f"über {limit} liegt", "below": f"unter {limit} liegt"}[spec["is"]]

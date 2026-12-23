@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from .agenda import _float
 from .loxone.catalog import MOOD_OFF, _hsv, _white
@@ -27,6 +27,8 @@ class Undo:
     devices: dict[tuple[str, str], tuple | None] = field(default_factory=dict)
     rules: list[str] = field(default_factory=list)
     timers: list[str] = field(default_factory=list)
+    # Lists, notes and removed rules: each call takes one change back and says whether that worked.
+    others: list[Callable[[], object]] = field(default_factory=list)
 
     @property
     def valid(self) -> bool:
@@ -41,6 +43,11 @@ def record(turn) -> Undo | None:
     if session.undo is None or session.undo.turn is not turn:
         session.undo = Undo(turn)
     return session.undo
+
+
+def also(turn, back: Callable[[], object]) -> None:
+    if (last := record(turn)) is not None:
+        last.others.append(back)
 
 
 def former(house: "House", entry: "Entry", action: str) -> tuple | None:
@@ -63,10 +70,13 @@ def former(house: "House", entry: "Entry", action: str) -> tuple | None:
             return None
         if not isinstance(moods, list):
             return None
-        if not moods or moods == [MOOD_OFF]:
+        if moods == [MOOD_OFF]:
             return ("off", None, None)
         master = house.miniserver.structure.child(entry.uuid, "/masterValue")
         level = _float(house.miniserver.state(master.uuid, "position")) if master else None
+        if not moods:
+            # No mood is active: dark, or set by hand to some level.
+            return None if level is None else ("dim", f"{level:.0f}", None) if level > 0 else ("off", None, None)
         if action == "dim" and level:
             return ("dim", f"{level:.0f}", None)
         known = {m.get("id") for m in house.catalog.moods(entry.uuid, house.miniserver.state)}
@@ -77,8 +87,8 @@ def former(house: "House", entry: "Entry", action: str) -> tuple | None:
             return ("white", str(white[1]), white[0]) if white[0] else ("off", None, None)
         if not str(color or "").startswith("hsv"):
             return None
-        hue, _, level = _hsv(color)
-        return ("color", str(hue), level) if level else ("off", None, None)
+        hue, saturation, level = _hsv(color)
+        return ("color", f"hsv({hue},{saturation},{level})", level) if level else ("off", None, None)
     if kind in ("Jalousie", "Window"):
         if action == "slat":
             slat = _float(state("shadePosition"))

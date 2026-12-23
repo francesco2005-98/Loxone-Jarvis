@@ -638,6 +638,9 @@ class Catalog:
             return ""
         return ""
 
+    def has_slats(self, entry: Entry) -> bool:
+        return entry.type == "Jalousie" and str(self._details(entry).get("animation", "")) in {"0", "5"}
+
     def is_awning(self, entry: Entry) -> bool:
         """An awning is out when a blind would be down, and nobody means it with "alle Rollos"."""
         return entry.type == "Jalousie" and (str(self._details(entry).get("animation")) == "6" or "markise" in entry.name.casefold())
@@ -804,6 +807,8 @@ class Catalog:
                 return [(uuid, f"hsv({h},{s},0)")]
             if action == "dim":
                 return [(uuid, f"hsv({h},{s},{number(0, 100):.0f})")]
+            if action == "color" and isinstance(value, str) and value.startswith("hsv("):
+                return [(uuid, "hsv({},{},{})".format(*_hsv(value)))]  # Exactly this colour, used to bring one back.
             if action == "color":
                 hue = number(0, 360, value, "Farbton")
                 bri = number(1, 100, value2 if value2 is not None else (v or 100), "Helligkeit")
