@@ -2,7 +2,7 @@
 import { h } from "../dom.js";
 
 const PLACES = [
-  { id: "overview", name: "Kern", at: "Übersicht" },
+  { id: "overview", name: "Übersicht" },
   { id: "ai", name: "KI" },
   { id: "mics", name: "Mikrofone" },
   { id: "loxone", name: "Loxone" },
@@ -52,7 +52,7 @@ export default function mind(view, ctx) {
       }
       const near = Math.min(1, Math.max(0, (scene.far + 2.7 - p.w) / 5.4));
       // The name stands right under the figure, the space above it takes the tap.
-      const under = spot.id === "overview" ? 0 : (0.56 * lens) / p.w;
+      const under = spot.id === "overview" ? 0 : (0.36 * lens) / p.w;
       const at = `translate3d(${p.x.toFixed(1)}px, ${(p.y + under).toFixed(1)}px, 0) translate(-50%, ${under ? "-104px" : "-50%"}) scale(${(0.78 + near * 0.3).toFixed(3)})`;
       if (at === spot.shown) continue;
       spot.shown = at;
@@ -173,7 +173,7 @@ export default function mind(view, ctx) {
   }
   function showPhase() {
     const [, phase] = Object.entries(ctx.phases).find(([, p]) => p !== "idle") || [];
-    say("overview", PHASES[phase] || "Übersicht");
+    say("overview", PHASES[phase] || "");
   }
   async function lookAtHouse() {
     if (document.hidden) return;

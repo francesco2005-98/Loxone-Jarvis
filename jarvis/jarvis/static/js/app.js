@@ -12,15 +12,15 @@ import agenda from "./pages/agenda.js";
 import help from "./pages/help.js";
 
 const PAGES = {
-  mind: { module: mind, hash: "jarvis", footer: "00 / INSIDE JARVIS" },
-  overview: { module: overview, hash: "uebersicht", footer: "01 / NEURAL COMMAND CENTER" },
-  ai: { module: ai, hash: "ki", footer: "02 / INTELLIGENCE ENGINE" },
-  mics: { module: mics, hash: "mikrofone", footer: "03 / VOICE IS THE INTERFACE" },
-  loxone: { module: loxone, hash: "loxone", footer: "04 / CONNECTED TO YOUR WORLD" },
-  agenda: { module: agenda, hash: "ablaeufe", footer: "05 / EVERYTHING IN ITS TIME" },
-  help: { module: help, hash: "sagen", footer: "06 / JUST SAY IT" },
-  live: { module: livePage, hash: "live", footer: "07 / LIVE" },
-  logs: { module: logs, hash: "logs", footer: "08 / WHERE THE TIME GOES" },
+  mind: { module: mind, hash: "jarvis", footer: "01 / INSIDE JARVIS" },
+  overview: { module: overview, hash: "uebersicht", footer: "02 / NEURAL COMMAND CENTER" },
+  ai: { module: ai, hash: "ki", footer: "03 / INTELLIGENCE ENGINE" },
+  mics: { module: mics, hash: "mikrofone", footer: "04 / VOICE IS THE INTERFACE" },
+  loxone: { module: loxone, hash: "loxone", footer: "05 / CONNECTED TO YOUR WORLD" },
+  agenda: { module: agenda, hash: "ablaeufe", footer: "06 / EVERYTHING IN ITS TIME" },
+  help: { module: help, hash: "sagen", footer: "07 / JUST SAY IT" },
+  live: { module: livePage, hash: "live", footer: "08 / LIVE" },
+  logs: { module: logs, hash: "logs", footer: "09 / WHERE THE TIME GOES" },
 };
 const ORDER = ["mind", "overview", "ai", "mics", "loxone", "agenda", "help", "live", "logs"];
 const GATE_TITLE = "Dein Zuhause denkt mit.";

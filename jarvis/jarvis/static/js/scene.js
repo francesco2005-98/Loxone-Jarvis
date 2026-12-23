@@ -1,12 +1,12 @@
-// The world behind the interface: Jarvis as a place. His core floats in the middle, every part of him (KI, Mikrofone,
+// The world behind the interface: Jarvis as a place. He is a ball of glowing threads, every part of him (KI, Mikrofone,
 // Loxone ...) is a station around it, and changing the page means flying there, through the core.
 // Plain WebGL 1, no libraries. Nothing is computed per point on the processor: the figures lie on the graphics chip
-// and a dozen draw calls make a picture. How much is drawn follows from how fast the device really is (see TIERS).
+// and seven draw calls make a picture. How much is drawn follows from how fast the device really is (see TIERS).
 
-import { STATIONS, armour, bands, dust, floor, globe, outlines, rings, skin, solids, stationAt, wires } from "./shapes.js";
+import { STATIONS, dust, outlines, skin, stationAt, strokes, threads, wires } from "./shapes.js";
 
 const HIGH = "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n";
-const GOLD = "vec3(0.95, 0.69, 0.13)";
+const GOLD = "vec3(1.0, 0.52, 0.14)";
 // View and lens. uLens is how many pixels one unit is wide at distance one.
 // SAME: a value both shaders read must have one precision, and old chips have no high one for pixels.
 const WORLD = `#ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -17,13 +17,14 @@ const WORLD = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 uniform mat4 uView; uniform vec3 uEye; uniform float uLens; uniform SAME float uTime; uniform SAME float uDim; uniform SAME float uEnergy;
 float nearby(float w) { return smoothstep(0.12, 0.7, w); }
 `;
-// Light for everything solid: one lamp up on the left of the camera, one gold one from the core, a bright rim.
-const METAL = `const vec3 NIGHT = vec3(0.024, 0.031, 0.039);
-vec3 metal(vec3 base, vec3 n, vec3 toEye, vec3 lamp, float shine) {
-  float lit = max(dot(n, lamp), 0.0);
-  float spot = pow(max(dot(n, normalize(lamp + toEye)), 0.0), 26.0);
-  float rim = pow(1.0 - max(dot(n, toEye), 0.0), 3.0);
-  return base * (0.3 + lit * 1.15) + vec3(1.0, 0.9, 0.68) * spot * shine + ${GOLD} * rim * 0.5;
+// Embers: dark orange where it is weak, yellow and nearly white where much comes together.
+const HEAT = `vec3 ember(float h) { return mix(vec3(0.85, 0.26, 0.03), vec3(1.0, 0.68, 0.24), h) + vec3(0.0, 0.18, 0.2) * h * h; }
+`;
+// A thread as wide as its light reaches: a thin hot line in a soft skirt.
+const ACROSS = `uniform vec2 uRes;
+vec2 aside(vec4 p, vec4 q) {
+  vec2 along = (q.xy / max(q.w, 0.05) - p.xy / max(p.w, 0.05)) * uRes;
+  return normalize(vec2(-along.y, along.x) + vec2(0.0001));
 }
 `;
 
@@ -66,128 +67,66 @@ void main() {
   gl_FragColor = vec4(${GOLD}, vA * (0.13 + 0.8 * spark));
 }`],
 
-  rings: [`${WORLD}
-attribute vec2 aAt; attribute vec4 aRing; attribute vec4 aArc;
-uniform vec2 uRes; uniform float uDpr; uniform float uSpread;
-varying float vT; varying float vA; varying float vArc;
-vec4 on(float a) {
-  vec3 p = vec3(cos(a), 0.0, sin(a)) * mix(1.0, aRing.x, uSpread);
-  float c = cos(aRing.y), s = sin(aRing.y); p = vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);
-  c = cos(aRing.z); s = sin(aRing.z); p = vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
-  return uView * vec4(p, 1.0);
+  threads: [`${WORLD}${ACROSS}
+attribute vec2 aAt; attribute vec4 aOne; attribute vec4 aTwo; attribute vec4 aThree;
+uniform float uOpen; uniform float uShare;
+varying vec2 vAt; varying float vA; varying float vHeat; varying float vThin;
+vec3 on(float t) {
+  float a = aOne.w + aTwo.x * t + uTime * aTwo.y;
+  float r = aOne.x + aOne.y * t;
+  vec3 p = vec3(cos(a) * r, aOne.z, sin(a) * r);
+  float tx = aTwo.z + 0.12 * sin(uTime * 0.11 + aTwo.w * 5.0) * (1.0 - aThree.w);
+  float c = cos(tx), s = sin(tx); p = vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);
+  c = cos(aTwo.w); s = sin(aTwo.w); p = vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
+  // The voice runs through the ball as waves, and in flight it opens.
+  float wave = sin(p.y * 7.0 - uTime * 7.0 + p.x * 3.0);
+  return p * (1.0 + uEnergy * 0.07 * wave + 0.012 * sin(uTime * 1.3 + aThree.z * 40.0) + uOpen * (0.25 + aThree.z * 0.9));
 }
 void main() {
-  float a = aArc.x + aAt.x * aArc.y + uTime * aRing.w * 1.6;
-  vec4 p = on(a), q = on(a + 0.02);
-  vec2 along = (q.xy / max(q.w, 0.05) - p.xy / max(p.w, 0.05)) * uRes;
-  vec2 across = normalize(vec2(-along.y, along.x) + vec2(0.0001));
-  p.xy += across * aAt.y * aArc.z * uDpr * (1.0 + uEnergy * 0.5) / uRes * p.w;
+  vec3 at = on(aAt.x);
+  vec4 p = uView * vec4(at, 1.0), q = uView * vec4(on(aAt.x + 0.05), 1.0);
+  float wide = aThree.x * (1.0 + uEnergy * 0.4) * uLens / max(p.w, 0.3);
+  float pixels = max(wide, 0.55);
+  p.xy += aside(p, q) * aAt.y * pixels * 3.6 * 2.0 / uRes * p.w;
   gl_Position = p;
-  vT = aAt.x; vArc = step(0.001, abs(aRing.w));
-  vA = aArc.w * (0.75 + uEnergy * 0.5) * nearby(p.w) * uDim;
-}`, `${HIGH}varying float vT; varying float vA; varying float vArc;
-void main() { gl_FragColor = vec4(${GOLD}, vA * mix(1.0, smoothstep(0.0, 0.5, vT) * smoothstep(1.0, 0.94, vT), vArc)); }`],
-
-  // The plates of the core. Each one moves for itself: with the voice, and out of the way when the camera comes through.
-  armour: [`${WORLD}
-attribute vec3 aPos; attribute vec3 aMid; attribute vec4 aPlate;
-uniform float uRot; uniform float uOpen;
-varying vec3 vN; varying vec3 vTo; varying vec3 vPlate; varying float vEdge; varying float vFade; varying float vLift;
+  vAt = aAt;
+  float seen = abs(dot(normalize(at), normalize(uEye - at)));
+  float rim = mix(uShare, mix(1.7, 0.16, smoothstep(0.1, 0.7, seen)) * sqrt(uShare), aThree.w * (1.0 - uOpen));
+  float flicker = 0.6 + 0.4 * sin(uTime * (1.5 + aThree.z * 5.0) + aThree.z * 60.0);
+  vHeat = clamp(aThree.y * (0.75 + uEnergy * 0.7), 0.0, 1.0);
+  vA = min(1.0, wide / 0.55) * rim * flicker * (0.35 + 0.75 * aThree.y) * (0.75 + uEnergy) * smoothstep(0.15, 0.8, p.w) * uDim;
+  vThin = aThree.z;
+}`, `${HIGH}${HEAT}varying vec2 vAt; varying float vA; varying float vHeat; varying float vThin;
 void main() {
-  float c = cos(uRot), s = sin(uRot);
-  float wave = sin(aMid.y * 6.0 - uTime * 6.0 + aMid.x * 4.0);
-  float lift = 0.012 * aPlate.z + uEnergy * 0.045 * max(0.0, wave) + 0.05 * smoothstep(0.75, 1.0, sin(uTime * 0.7 + aPlate.z * 61.0)) * step(0.7, aPlate.z);
-  lift += uOpen * (0.5 + 0.9 * aPlate.z);
-  float inside = step(0.5, mod(aPlate.w, 2.0));
-  vec3 p = (aMid + (aPos - aMid) * (1.0 - uOpen * 0.45)) * (1.0 - inside * 0.055) + aMid * lift;
-  p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
-  vN = vec3(c * aPos.x + s * aPos.z, aPos.y, -s * aPos.x + c * aPos.z);
-  vTo = uEye - p; vPlate = aPlate.xyz; vEdge = step(1.5, aPlate.w); vLift = lift * 9.0;
-  gl_Position = uView * vec4(p, 1.0);
-  vFade = uDim * smoothstep(0.1, 0.5, gl_Position.w);
-}`, `${HIGH}${METAL}varying vec3 vN; varying vec3 vTo; varying vec3 vPlate; varying float vEdge; varying float vFade; varying float vLift;
-uniform vec3 uLamp; uniform float uTime; uniform float uEnergy;
-void main() {
-  vec3 to = normalize(vTo), n = normalize(vN);
-  float outside = step(0.0, dot(n, to));
-  vec2 at = vPlate.xy, off = min(at, 1.0 - at);
-  float rim = min(off.x * 1.45, off.y), kind = vPlate.z;
-  // Bevelled edge, then a face that differs from plate to plate: bare, slotted, dotted or with a lit frame.
-  n = normalize(n + (1.0 - smoothstep(0.03, 0.1, rim)) * 0.35 * vec3(at.x - 0.5, at.y - 0.5, 0.0));
-  float frame = smoothstep(0.13, 0.145, rim) * smoothstep(0.185, 0.17, rim);
-  float slots = step(0.3, kind) * step(kind, 0.5) * step(0.25, rim) * step(0.5, fract(at.y * 7.0));
-  float dots = step(0.62, kind) * smoothstep(0.32, 0.2, length(fract(at * vec2(8.0, 5.0)) - 0.5)) * step(0.22, rim);
-  float beat = 0.55 + 0.45 * sin(uTime * (0.8 + kind * 2.0) + kind * 50.0);
-  vec3 base = mix(vec3(0.085, 0.09, 0.1), vec3(0.2, 0.16, 0.085), step(0.55, fract(kind * 9.0)));
-  vec3 color = metal(base * (1.0 - 0.6 * slots), n, to, uLamp, 0.55);
-  float light = frame * step(0.45, fract(kind * 5.0)) * beat * 0.8 + dots * beat * 0.8 + slots * 0.12;
-  color += ${GOLD} * light * (0.8 + uEnergy * 1.3);
-  // The inner side and the edges catch the glow of the reactor.
-  vec3 within = ${GOLD} * (0.16 + 0.3 * uEnergy + 0.3 * frame);
-  color = mix(within, color, outside);
-  color = mix(color, ${GOLD} * (0.42 + uEnergy * 0.8 + min(vLift, 0.6)), vEdge);
-  gl_FragColor = vec4(mix(NIGHT, color, vFade), 1.0);
+  float d = abs(vAt.y);
+  float skirt = (1.0 - d) * (1.0 - d), line = smoothstep(0.34, 0.1, d);
+  float ends = smoothstep(0.0, 0.12, vAt.x) * smoothstep(1.0, 0.8, vAt.x);
+  float torn = 0.45 + 0.55 * step(0.32, fract(vAt.x * (2.0 + 5.0 * vThin) + vThin * 9.0));
+  gl_FragColor = vec4(ember(vHeat * (0.35 + 0.65 * line)), vA * ends * (skirt * 0.2 + line * torn * 0.85));
 }`],
 
-  // The reactor behind the plates.
-  heart: [`${WORLD}
-attribute vec3 aPos; varying vec3 vAt; varying vec3 vTo; varying float vFade;
-void main() {
-  vec3 p = aPos * (0.7 + 0.02 * uEnergy * sin(uTime * 5.0));
-  vAt = aPos; vTo = uEye - p; gl_Position = uView * vec4(p, 1.0); vFade = uDim * smoothstep(0.1, 0.5, gl_Position.w);
-}`, `${HIGH}varying vec3 vAt; varying vec3 vTo; varying float vFade; uniform float uTime; uniform float uEnergy;
-void main() {
-  vec3 p = vAt * 3.2; float t = uTime * 0.9;
-  p += sin(p.yzx * 1.7 + t); p += 0.5 * sin(p.zxy * 2.9 - t * 1.3);
-  float flow = 0.5 + 0.5 * sin(p.x + p.y + p.z);
-  float veins = pow(1.0 - abs(2.0 * flow - 1.0), 5.0);
-  float face = max(dot(normalize(vAt), normalize(vTo)), 0.0);
-  float heat = 0.18 + 0.4 * flow * face + veins * 0.75 + face * face * face * (0.35 + uEnergy * 0.9);
-  vec3 color = mix(vec3(0.35, 0.14, 0.01), vec3(1.0, 0.74, 0.2), heat) * heat + vec3(1.0, 0.95, 0.75) * max(0.0, heat - 0.95) * 0.8;
-  gl_FragColor = vec4(mix(vec3(0.024, 0.031, 0.039), color, vFade), 1.0);
-}`],
-
-  bands: [`${WORLD}
-attribute vec3 aPos; attribute vec3 aNormal; attribute vec4 aTurn; uniform float uOpen;
-varying vec3 vN; varying vec3 vTo; varying float vGlow; varying float vFade;
-vec3 lean(vec3 p) {
-  float a = uTime * aTurn.z, c = cos(a), s = sin(a); p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
-  float tx = aTurn.x + sin(uTime * 0.13 + aTurn.y) * 0.25; c = cos(tx); s = sin(tx); p = vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);
-  c = cos(aTurn.y); s = sin(aTurn.y); return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
-}
-void main() {
-  vec3 p = lean(aPos) * (1.0 + uOpen * 0.9);
-  vN = lean(aNormal); vTo = uEye - p; vGlow = aTurn.w;
-  gl_Position = uView * vec4(p, 1.0); vFade = uDim * smoothstep(0.15, 0.8, gl_Position.w);
-}`, `${HIGH}${METAL}varying vec3 vN; varying vec3 vTo; varying float vGlow; varying float vFade; uniform vec3 uLamp; uniform float uEnergy;
-void main() {
-  vec3 color = metal(vec3(0.24, 0.18, 0.08), normalize(vN), normalize(vTo), uLamp, 0.8);
-  color = mix(color, vec3(1.0, 0.71, 0.17) * (0.8 + uEnergy * 0.4), vGlow * 0.85);
-  gl_FragColor = vec4(mix(NIGHT, color, vFade), 1.0);
-}`],
-
-  solids: [`${WORLD}
-attribute vec3 aPos; attribute vec3 aNormal; attribute vec2 aIs;
+  strokes: [`${WORLD}${ACROSS}
+attribute vec3 aFrom; attribute vec3 aTo; attribute vec3 aIs;
 uniform float uState[7]; uniform vec3 uAt[7]; uniform float uStations;
-varying vec3 vN; varying vec3 vTo; varying float vGlow; varying float vFade; varying float vState;
+varying float vD; varying float vA; varying float vHeat;
 void main() {
-  int i = int(aIs.x + 0.5);
-  float base = step(aPos.y, -0.38);
-  float a = uTime * 0.5 * (1.0 - 1.4 * base) + aIs.x * 2.1, c = cos(a), s = sin(a);
-  vState = uState[i];
-  vec3 p = aPos * (0.92 + 0.12 * min(vState, 2.0));
-  p = vec3(c * p.x + s * p.z, p.y + (1.0 - base) * sin(uTime * 0.9 + aIs.x * 1.7) * 0.03, -s * p.x + c * p.z);
-  p *= smoothstep(0.0, 0.9, uStations); p += uAt[i];
-  vN = vec3(c * aNormal.x + s * aNormal.z, aNormal.y, -s * aNormal.x + c * aNormal.z);
-  vTo = uEye - p; vGlow = aIs.y;
-  gl_Position = uView * vec4(p, 1.0);
-  vFade = uDim * smoothstep(0.15, 0.9, gl_Position.w) * mix(0.45, 1.0, smoothstep(12.0, 5.0, gl_Position.w));
-}`, `${HIGH}${METAL}varying vec3 vN; varying vec3 vTo; varying float vGlow; varying float vFade; varying float vState; uniform vec3 uLamp;
+  int i = int(aIs.z + 0.5); float state = uState[i];
+  float a = uTime * 0.5 + aIs.z * 2.1, c = cos(a), s = sin(a);
+  vec3 u = aFrom * (0.92 + 0.12 * min(state, 2.0)), v = aTo * (0.92 + 0.12 * min(state, 2.0));
+  float bob = sin(uTime * 0.9 + aIs.z * 1.7) * 0.04;
+  u = vec3(c * u.x + s * u.z, u.y + bob, -s * u.x + c * u.z) + uAt[i];
+  v = vec3(c * v.x + s * v.z, v.y + bob, -s * v.x + c * v.z) + uAt[i];
+  vec4 p = uView * vec4(u, 1.0), q = uView * vec4(v, 1.0);
+  vec2 side = aside(p, q);
+  p = mix(p, q, aIs.x);
+  p.xy += side * aIs.y * max(0.0032 * uLens / max(p.w, 0.3), 0.6) * 3.6 * 2.0 / uRes * p.w;
+  gl_Position = p; vD = aIs.y; vHeat = min(1.0, state * 0.45);
+  float shimmer = 0.8 + 0.2 * sin(uTime * 3.0 + (aFrom.y + aFrom.x) * 30.0);
+  vA = min(1.0, state * 0.6) * shimmer * uStations * smoothstep(0.2, 0.9, p.w) * mix(0.35, 1.0, smoothstep(12.0, 5.0, p.w)) * uDim;
+}`, `${HIGH}${HEAT}varying float vD; varying float vA; varying float vHeat;
 void main() {
-  vec3 color = metal(mix(vec3(0.1, 0.105, 0.115), vec3(0.3, 0.22, 0.08), step(0.2, vGlow)), normalize(vN), normalize(vTo), uLamp, 0.6);
-  color = mix(color, vec3(1.0, 0.71, 0.17) * min(1.15, 0.35 + vState * 0.6), smoothstep(0.25, 1.0, vGlow) * 0.9);
-  color += ${GOLD} * step(0.2, vGlow) * max(0.0, vState - 1.0) * 0.35;
-  gl_FragColor = vec4(mix(NIGHT, color, vFade), 1.0);
+  float d = abs(vD);
+  gl_FragColor = vec4(ember(vHeat), vA * ((1.0 - d) * (1.0 - d) * 0.22 + smoothstep(0.34, 0.1, d) * 0.7));
 }`],
 
   rooms: [`${WORLD}
@@ -198,18 +137,12 @@ void main() {
   vec3 p = uHome + vec3(cos(a) * aRoom.y, sin(a * 2.0 + aRoom.x) * 0.1, sin(a) * aRoom.y);
   gl_Position = uView * vec4(p, 1.0);
   gl_PointSize = min(uMost * 3.0, (0.022 + 0.07 * aRoom.z) * uLens / max(gl_Position.w, 0.2));
-  vA = (0.4 + 0.6 * aRoom.z) * uStations * nearby(gl_Position.w) * uDim;
+  vA = (0.25 + 0.75 * aRoom.z) * uStations * nearby(gl_Position.w) * uDim;
 }`, `${HIGH}varying float vA;
 void main() {
   vec2 d = gl_PointCoord - 0.5; float r = dot(d, d);
   gl_FragColor = vec4(mix(${GOLD}, vec3(1.0, 0.95, 0.8), smoothstep(0.05, 0.0, r)), vA * smoothstep(0.25, 0.0, r));
 }`],
-
-  floor: [`${WORLD}
-attribute vec2 aPos; varying vec2 vAt;
-void main() { gl_Position = uView * vec4(aPos.x, -2.1, aPos.y, 1.0); vAt = aPos; }`,
-  `${HIGH}varying vec2 vAt; uniform float uDim;
-void main() { gl_FragColor = vec4(${GOLD}, 0.26 * uDim * smoothstep(13.0, 1.0, length(vAt))); }`],
 
   dust: [`${WORLD}
 attribute vec4 aPos; uniform vec3 uStreak; varying float vA;
@@ -232,16 +165,20 @@ void main() {
   gl_Position.xy += aPos * uSize * uLens * 2.0 / uRes;
 }`, `${HIGH}varying vec2 vAt; varying float vA; uniform float uEnergy;
 void main() {
-  float r = 1.0 - min(1.0, length(vAt));
-  gl_FragColor = vec4(${GOLD}, vA * r * r * (0.3 + uEnergy * 0.55));
+  float l = length(vAt), r = 1.0 - min(1.0, l);
+  float r2 = r * r, r6 = r2 * r2 * r2, r18 = r6 * r6 * r6;
+  // The knot, its light in the ball, and a thin veil outside of which only two pieces show.
+  float veil = smoothstep(0.735, 0.76, l) * smoothstep(0.9, 0.87, l) * smoothstep(0.35, 0.95, abs(dot(vAt / max(l, 0.01), vec2(0.72, -0.69))));
+  vec3 color = vec3(1.0, 0.36, 0.05) * (r2 * 0.1 + veil * 0.05) + vec3(1.0, 0.55, 0.14) * r6 * (0.35 + uEnergy * 0.8) + vec3(1.0, 0.85, 0.5) * r18 * (0.75 + uEnergy);
+  gl_FragColor = vec4(color, vA);
 }`],
 };
 
 // What a device is given. It starts by its data and moves down when pictures take too long; the result is remembered.
 const TIERS = [
-  { name: "sparsam", dpr: 0.85, skin: 500, nodes: 40, plates: 11, fine: 1, round: 10, parts: 48, globe: 10, dust: 110, segments: 40, restMs: 62 },
-  { name: "mittel", dpr: 1.25, skin: 1200, nodes: 80, plates: 14, fine: 2, round: 16, parts: 72, globe: 16, dust: 220, segments: 64, restMs: 40 },
-  { name: "voll", dpr: 2, skin: 2600, nodes: 130, plates: 18, fine: 3, round: 28, parts: 120, globe: 26, dust: 420, segments: 96, restMs: 30 },
+  { name: "sparsam", dpr: 0.85, threads: 1000, segments: 3, skin: 250, dust: 80, restMs: 62 },
+  { name: "mittel", dpr: 1.25, threads: 2200, segments: 5, skin: 600, dust: 160, restMs: 40 },
+  { name: "voll", dpr: 2, threads: 4200, segments: 7, skin: 1200, dust: 300, restMs: 30 },
 ];
 const STATIONS_AT = new Float32Array(STATIONS.flatMap((_, i) => stationAt(i).pos));
 const TIER_KEY = "jarvis.scene";
@@ -255,9 +192,6 @@ const IDLE_ENERGY = 0.15;
 const RESTING = { attention: 0.3, listening: 0.45, collecting: 0.45, followup: 0.32, thinking: 0.36, speaking: 0.5 };
 const FLIGHT_S = 1.15;
 export const LANDING_MS = 620; // From here on the page may appear: the camera is only settling.
-
-const NEAR = 0.08, FAR = 40;
-const DEEP = [(FAR + NEAR) / (NEAR - FAR), (2 * FAR * NEAR) / (NEAR - FAR)];
 
 const still = window.matchMedia("(prefers-reduced-motion: reduce)");
 const mix = (a, b, t) => a + (b - a) * t;
@@ -374,7 +308,7 @@ export class Scene {
 
   // ------------------------------------------------------------------ setting up
   initGl() {
-    const gl = this.canvas.getContext("webgl", { antialias: this.tier > 0, alpha: false, depth: true, powerPreference: this.tier === 2 ? "high-performance" : "default" });
+    const gl = this.canvas.getContext("webgl", { antialias: false, alpha: false, depth: false, powerPreference: this.tier === 2 ? "high-performance" : "default" });
     if (!gl) return false;
     try {
       const info = gl.getExtension("WEBGL_debug_renderer_info");
@@ -425,13 +359,9 @@ export class Scene {
       this.buffers[name] = { id, stride: stride * 4, count: data.length / stride };
     };
     put("skin", skin(t.skin), 4);
-    put("wires", wires(t.nodes), 6);
-    put("rings", rings(t.segments), 10);
-    put("armour", armour(t.plates, t.fine), 10);
-    put("heart", globe(t.globe), 3);
-    put("bands", bands(t.parts), 10);
-    put("solids", solids(t.round), 8);
-    put("floor", floor(16), 2);
+    put("wires", wires(0), 6);
+    put("threads", threads(t.threads, t.segments), 14);
+    put("strokes", strokes(), 9);
     put("dust", dust(t.dust), 4);
     put("glow", new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), 2);
     this.setRooms(this.rooms);
@@ -549,14 +479,14 @@ export class Scene {
       const o = this.orbit;
       const far = Math.max((lens * (w > h ? 3.3 : 3.8)) / (w / 2), (lens * (w > h ? 1.9 : 3)) / (h / 2)) + 1.7;
       this.far = far;
-      return { at: [0, 0, 0], yaw: o.yaw, pitch: o.pitch, d: far * o.zoom, sx: 0, sy: w > h ? 0.08 : 0.05, stations: 1, dim: 1, spread: 1 };
+      return { at: [0, 0, 0], yaw: o.yaw, pitch: o.pitch, d: far * o.zoom, sx: 0, sy: w > h ? 0.08 : 0.05, stations: 1, dim: 1 };
     }
     if (p.kind === "station") {
       const s = stationAt(p.index);
       const wide = w > 900;
-      return { at: s.pos, yaw: s.yaw + 0.42, pitch: 0.16, d: wide ? 2.1 : 2.5, sx: wide ? 0.5 : 0.3, sy: wide ? -0.02 : 0.3, stations: 1, dim: 0.62, spread: 1 };
+      return { at: s.pos, yaw: s.yaw + 0.42, pitch: 0.16, d: wide ? 2.1 : 2.5, sx: wide ? 0.5 : 0.3, sy: wide ? -0.02 : 0.3, stations: 1, dim: 0.62 };
     }
-    return { at: [0, 0, 0], yaw: this.pose ? this.pose.home ?? 0.2 : 0.2, pitch: 0.3, d: Math.sqrt((lens / Math.max(p.r, 1)) ** 2 + 1), sx: (2 * p.x) / w - 1, sy: 1 - (2 * p.y) / h, stations: 0, dim: p.alpha, spread: 1 };
+    return { at: [0, 0, 0], yaw: this.pose ? this.pose.home ?? 0.2 : 0.2, pitch: 0.3, d: Math.sqrt((lens / Math.max(p.r, 1)) ** 2 + 1), sx: (2 * p.x) / w - 1, sy: 1 - (2 * p.y) / h, stations: 0, dim: p.alpha };
   }
 
   move(dt) {
@@ -577,7 +507,7 @@ export class Scene {
     const near = (from, k) => {
       const yaw = turn(goal.yaw) + 0;
       const start = from.yaw - Math.PI * 2 * Math.round((from.yaw - yaw) / (Math.PI * 2));
-      return { at: from.at.map((v, i) => mix(v, goal.at[i], k)), yaw: mix(start, yaw, k), ...Object.fromEntries(["pitch", "d", "sx", "sy", "stations", "dim", "spread"].map((key) => [key, mix(from[key], goal[key], k)])) };
+      return { at: from.at.map((v, i) => mix(v, goal.at[i], k)), yaw: mix(start, yaw, k), ...Object.fromEntries(["pitch", "d", "sx", "sy", "stations", "dim"].map((key) => [key, mix(from[key], goal[key], k)])) };
     };
     if (this.flight) {
       const f = this.flight;
@@ -594,7 +524,7 @@ export class Scene {
         this.pose.dim = mix(this.pose.dim, 1, arc);
       }
       this.pose.wide = 1 - arc * 0.22;
-      this.pose.open = f.through ? arc : 0; // The plates make way.
+      this.pose.open = f.through ? arc : 0; // The threads make way.
       if (f.t >= 1) this.flight = null;
     } else {
       this.pose = near(this.pose, this.place.kind === "map" ? 1 - Math.exp(-dt * 14) : 1 - Math.exp(-dt * 5));
@@ -615,18 +545,17 @@ export class Scene {
     this.streak = v.map((x) => -x * pull);
     this.eye = eye;
     this.lens = lens * this.dpr;
-    this.lamp = [0, 1, 2].map((i) => (-right[i] * 0.5 + up[i] * 0.68 + back[i] * 0.54));
     const fx = (2 * lens) / w, fy = (2 * lens) / h, m = this.view;
     const dot = (a) => a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2];
     for (let i = 0; i < 3; i++) {
       m[i * 4] = right[i] * fx - back[i] * q.sx;
       m[i * 4 + 1] = up[i] * fy - back[i] * q.sy;
-      m[i * 4 + 2] = DEEP[0] * back[i];
+      m[i * 4 + 2] = 0; // No depth buffer: everything is light, nothing hides anything.
       m[i * 4 + 3] = -back[i];
     }
     m[12] = -dot(right) * fx + dot(back) * q.sx;
     m[13] = -dot(up) * fy + dot(back) * q.sy;
-    m[14] = -DEEP[0] * dot(back) + DEEP[1];
+    m[14] = 0;
     m[15] = dot(back);
   }
 
@@ -679,12 +608,10 @@ export class Scene {
   // ------------------------------------------------------------------ drawing
   draw() {
     const gl = this.gl, q = this.pose, W = this.canvas.width, H = this.canvas.height;
-    const t = TIERS[this.tier];
     const most = Math.min(this.most, 26 * this.dpr);
-    gl.clearColor(0.024, 0.031, 0.039, 1);
-    gl.depthMask(true);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
+    gl.clearColor(0.016, 0.016, 0.018, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
     const pass = (name, from, layout, mode, set, count) => {
       const pr = this.programs[name], b = this.buffers[from];
@@ -703,9 +630,7 @@ export class Scene {
       one("uStations", q.stations);
       one("uDpr", this.dpr);
       one("uMost", most);
-      one("uSpread", q.spread);
       one("uOpen", q.open || 0);
-      if (u.uLamp) gl.uniform3fv(u.uLamp, this.lamp);
       gl.bindBuffer(gl.ARRAY_BUFFER, b.id);
       let at = 0;
       const used = [];
@@ -723,38 +648,23 @@ export class Scene {
       }
       for (const loc of used) gl.disableVertexAttribArray(loc);
     };
-    // First what is solid, front things first so that hidden pixels are never painted.
-    gl.disable(gl.BLEND);
-    if (q.stations > 0.02) {
-      const pr = this.programs.solids;
-      gl.useProgram(pr.p);
-      gl.uniform1fv(pr.u.uState, this.states.map((v, i) => (i === this.hover ? 1.9 : v)));
-      gl.uniform3fv(pr.u.uAt, STATIONS_AT);
-      pass("solids", "solids", [["aPos", 3], ["aNormal", 3], ["aIs", 2]], gl.TRIANGLES, []);
-    }
-    if (q.dim > 0.02) {
-      pass("bands", "bands", [["aPos", 3], ["aNormal", 3], ["aTurn", 4]], gl.TRIANGLES, []);
-      pass("armour", "armour", [["aPos", 3], ["aMid", 3], ["aPlate", 4]], gl.TRIANGLES, []);
-      gl.enable(gl.CULL_FACE); // From within, the reactor is not in the way.
-      pass("heart", "heart", [["aPos", 3]], gl.TRIANGLES, []);
-      gl.disable(gl.CULL_FACE);
-    }
-    // Then light, which hides nothing.
-    gl.enable(gl.BLEND);
-    gl.depthMask(false);
-    pass("floor", "floor", [["aPos", 2]], gl.LINES, []);
     gl.useProgram(this.programs.dust.p);
     gl.uniform3fv(this.programs.dust.u.uStreak, this.streak);
     pass("dust", "dust", [["aPos", 4]], gl.LINES, []);
-    pass("glow", "glow", [["aPos", 2]], gl.TRIANGLE_STRIP, [{ uSize: 1.75 + this.energy * 0.35 }]);
-    pass("wires", "wires", [["aPos", 3], ["aAlong", 1], ["aSeed", 1], ["aKind", 1]], gl.LINES, []);
-    pass("rings", "rings", [["aAt", 2], ["aRing", 4], ["aArc", 4]], gl.TRIANGLES, []);
+    pass("glow", "glow", [["aPos", 2]], gl.TRIANGLE_STRIP, [{ uSize: 1.7 }]);
     if (q.stations > 0.02) {
+      const pr = this.programs.strokes;
+      pass("wires", "wires", [["aPos", 3], ["aAlong", 1], ["aSeed", 1], ["aKind", 1]], gl.LINES, []);
+      gl.useProgram(pr.p);
+      gl.uniform1fv(pr.u.uState, this.states.map((v, i) => (i === this.hover ? 2 : v)));
+      gl.uniform3fv(pr.u.uAt, STATIONS_AT);
+      pass("strokes", "strokes", [["aFrom", 3], ["aTo", 3], ["aIs", 3]], gl.TRIANGLES, []);
       gl.useProgram(this.programs.rooms.p);
       gl.uniform3fv(this.programs.rooms.u.uHome, stationAt(STATIONS.indexOf("loxone")).pos);
       pass("rooms", "rooms", [["aRoom", 3]], gl.POINTS, []);
     }
-    pass("skin", "skin", [["aPos", 3], ["aSeed", 1]], gl.POINTS, [{ uPoint: 1.3, uSoft: 1 }]);
+    pass("skin", "skin", [["aPos", 3], ["aSeed", 1]], gl.POINTS, [{ uPoint: 1.1, uSoft: 0.7 }]);
+    pass("threads", "threads", [["aAt", 2], ["aOne", 4], ["aTwo", 4], ["aThree", 4]], gl.TRIANGLES, [{ uShare: Math.min(1.1, 2200 / TIERS[this.tier].threads) }]); // Many threads must not add up to a yellow patch.
   }
 
   drawFlat() {
@@ -774,13 +684,13 @@ export class Scene {
       c.stroke();
     };
     c.lineWidth = 1;
-    c.strokeStyle = `rgba(242, 194, 27, ${0.22 * q.dim})`;
+    c.strokeStyle = `rgba(255, 140, 40, ${0.22 * q.dim})`;
     lines(this.figures.wires, 6, (d, i) => (d[i + 5] && q.stations < 0.1 ? null : turned(d[i], d[i + 1], d[i + 2], d[i + 5] ? 0 : this.rot)));
     if (q.stations > 0.1) {
-      c.strokeStyle = `rgba(242, 194, 27, ${0.7 * q.dim * q.stations})`;
+      c.strokeStyle = `rgba(255, 140, 40, ${0.7 * q.dim * q.stations})`;
       lines(this.figures.lines, 7, (d, i) => turned(d[i], d[i + 1], d[i + 2], this.time * 0.5 + d[i + 6] * 2.1, [d[i + 3], d[i + 4], d[i + 5]]));
     }
-    c.fillStyle = `rgba(242, 194, 27, ${0.7 * q.dim})`;
+    c.fillStyle = `rgba(255, 140, 40, ${0.7 * q.dim})`;
     for (let i = 0; i < this.figures.skin.length; i += 4) {
       const p = turned(this.figures.skin[i], this.figures.skin[i + 1], this.figures.skin[i + 2], this.rot);
       if (p) c.fillRect(p.x, p.y, 1.6, 1.6);

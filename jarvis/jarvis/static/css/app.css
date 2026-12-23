@@ -177,7 +177,8 @@ footer .progress { position: absolute; left: 0; bottom: 0; height: 2px; backgrou
 .sys-item.off .label::before { background: var(--dim); box-shadow: none; }
 .sys-item .big { margin-top: 6px; }
 .core-slot { position: relative; min-height: clamp(320px, 30vw, 560px); display: flex; align-items: flex-end; justify-content: center; }
-.core-center, .gate .core-text { padding: 34px 40px; background: radial-gradient(closest-side, rgba(6, 8, 10, 0.8), rgba(6, 8, 10, 0.5) 55%, transparent); }
+/* The light in the middle speaks for itself. */
+.core-center, .gate .core-text { display: none; }
 .core-center { position: absolute; left: 50%; top: calc((100% - 34px) / 2); transform: translate(-50%, -50%); text-align: center; pointer-events: none; }
 .core-center .w { font-size: clamp(20px, 1.5vw, 34px); font-weight: 600; letter-spacing: 0.34em; padding-left: 0.34em; text-shadow: 0 0 24px rgba(0, 0, 0, 0.95); }
 .core-center .s { font-family: var(--mono); font-size: 0.82em; letter-spacing: 0.12em; color: var(--gold); margin-top: 4px; }
@@ -421,9 +422,15 @@ body.mind-mode footer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 
 .mind-spot { transform-origin: 50% 104px; }
 .mind-spot .name { font-weight: 600; font-size: 1.1em; letter-spacing: 0.08em; transition: color 0.2s; white-space: nowrap; }
 .mind-spot .sub { font-family: var(--mono); font-size: 0.82em; color: var(--gold); white-space: nowrap; }
-.mind-spot.core { transform-origin: center; min-width: 150px; min-height: 150px; padding: 0; justify-content: center; border-radius: 50%; z-index: 9; background: radial-gradient(closest-side, rgba(6, 8, 10, 0.78), rgba(6, 8, 10, 0.5) 55%, transparent); }
-.mind-spot.core .name { font-size: 1.35em; letter-spacing: 0.24em; padding-left: 0.24em; text-transform: uppercase; }
+.mind-spot.core { transform-origin: center; width: 36vmin; height: 36vmin; padding: 0; justify-content: flex-end; border-radius: 50%; z-index: 9; }
 .mind-spot:hover .name, .mind-spot:focus-visible .name { color: var(--gold-hi); }
+/* A few thin lines of an instrument around the picture. */
+.mind-field { position: absolute; inset: 130px 28px 100px; pointer-events: none; opacity: 0.5;
+  background:
+    linear-gradient(90deg, #ff9a3c 0 30%, rgba(255, 120, 30, 0.25) 30%) left top / min(34vw, 420px) 2px no-repeat,
+    linear-gradient(rgba(255, 120, 30, 0.35), transparent) left top / 1px 38% no-repeat,
+    linear-gradient(transparent, rgba(255, 120, 30, 0.35) 70%, #ff9a3c 70%) right bottom / 2px 44% no-repeat,
+    linear-gradient(90deg, transparent, rgba(255, 120, 30, 0.35)) right bottom / min(26vw, 340px) 1px no-repeat; }
 .mind-line { position: absolute; left: 50%; bottom: calc(64px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(720px, 90vw); text-align: center; color: var(--text-2); font-size: 0.95em; pointer-events: none; overflow-wrap: anywhere; }
 .lite .vignette::after, .lite .card::before { animation: none; }
 @media (prefers-reduced-motion: reduce) {
