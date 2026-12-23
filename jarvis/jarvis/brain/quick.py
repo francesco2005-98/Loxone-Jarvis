@@ -875,6 +875,7 @@ def targets(house: "House", area: "Area", command: QuickCommand, *, choices: lis
         e
         for e in pool
         if e.group == group and not e.critical and action in ACTIONS.get(e.type, ())
+        and not (command.kind == "shade" and house.catalog.is_awning(e))
     ]
     if command.scope == "house" and group == "shading":
         return [e for e in candidates if not e.type.startswith("Central")], None
@@ -1124,6 +1125,8 @@ def _room_phrase(room: str | None, lang: str) -> str:
 
 def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str, anrede: str | None, book: "PhraseBook") -> str | None:
     """A reading from the Miniserver. None when the house has no such device."""
+    from ..overview import windows_of  # Late: overview reads the wording helpers of this package.
+
     catalog = house.catalog
     state = house.miniserver.state
     topic = command.device
@@ -1167,6 +1170,11 @@ def status_reply(house: "House", area: "Area", command: QuickCommand, lang: str,
         parts = [f"{e.name} {_room_phrase(e.room, lang)}".strip() for e, text in windows if text and text != "zu"]
         counted = []
         for e in monitors:
+            if named := windows_of(house, e):
+                # The monitor knows each window by name: say which, not how many.
+                parts += [f"{name} {_room_phrase(room, lang)}".strip() + (" (gekippt)" if how == "gekippt" and lang != "en" else "")
+                          for name, room, how in named if not any(name.casefold() in p.casefold() for p in parts)]
+                continue
             if any((state(e.uuid, key) or 0) > 0 for key in ("numOpen", "numTilted")):
                 counted.append(_reading(e.name, catalog.describe_state(e, state)))
         if not parts and not counted:

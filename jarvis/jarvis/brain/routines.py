@@ -46,6 +46,8 @@ class Routines:
             name = key(forget[1])
             known = self.names.pop((area.id, name), None)
             self.house.db.execute("DELETE FROM routines WHERE area=? AND name=?", (area.id, name))
+            if not known and "ablauf" in words.casefold() and self.house.agenda.list():
+                return None  # "Vergiss den Ablauf für das Büro" means a standing order, see orders.py.
             return ("Den Satz habe ich vergessen." if known else "Diesen Satz kenne ich hier nicht."), None
         teach = TEACH.fullmatch(words)
         if not teach or _SCENE.match(teach[2].strip()):

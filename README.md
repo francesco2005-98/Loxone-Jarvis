@@ -51,6 +51,16 @@ Dauerhafte Aufträge richtet man mit einem Satz ein, am Mikrofon oder auf der Se
 
 Jarvis bestätigt immer das, was gespeichert wurde, und schaltet beim Einrichten nichts. Ein Zustand löst nur aus, wenn er sich ändert, nicht beim Neustart oder wenn die Verbindung zum Miniserver wiederkommt. Löst ein Ablauf sich selbst in schneller Folge aus, wird er angehalten. War Jarvis zur vorgesehenen Zeit aus, holt er das nur wenige Minuten lang nach. Tore, Schlösser und Alarm sind beim Anlegen und beim Ausführen ausgeschlossen. Kennt kein lokales Muster die Bedingung, darf Gemini den Ablauf mit denselben Prüfungen vorschlagen, aber nichts sofort schalten.
 
+### Listen, Notizen, Verlauf und Rückgängig
+
+- **Listen:** „Setz Milch, Brot und Salz auf die Einkaufsliste“, „Was steht auf der Einkaufsliste?“, „Streich die Eier von der Einkaufsliste“, „Setz Steuererklärung auf die To-do-Liste“. Geleert wird eine Liste erst nach einem Ja. Alle Listen stehen auch auf der Seite „Abläufe“.
+- **Notizen:** „Merk dir, dass die Mülltonne donnerstags geholt wird“, „Was hast du dir gemerkt?“, „Vergiss, dass …“. Sätze über die eigene Person („Merk dir, ich trinke meinen Kaffee schwarz“) landen bei der erkannten Person. Ist das Notizbuch voll, sagt Jarvis das, statt alte Einträge zu überschreiben.
+- **Rückgängig:** „Mach das rückgängig“ stellt innerhalb einer Viertelstunde her, was der Miniserver vor dem letzten Befehl gemeldet hat, und streicht eben Vorgemerktes. Tore, Schlösser und Alarm sind ausgenommen. Meldete ein Gerät keinen Zustand, sagt Jarvis das.
+- **Noch einmal:** „Wie bitte?“ oder „Was hast du gesagt?“ wiederholt den letzten Satz; eine offene Rückfrage bleibt offen.
+- **Verlauf:** „Wann wurde das Garagentor zuletzt geöffnet?“, „Seit wann ist das Hoftor offen?“, „Wie oft ging das Garagentor heute auf?“, „Wie kalt war es heute Nacht draußen?“. Jarvis zeichnet dafür Zustandswechsel freigegebener Geräte auf, Messwerte höchstens alle zehn Minuten, und löscht sie nach 14 Tagen. Der Verlauf bleibt auf dem Server; nur bei einer freien Frage dazu erhält Gemini den Ausschnitt des einen Geräts.
+- **Hausbericht:** „Ist alles zu?“, „Ist im Haus alles zu und aus?“, „Statusbericht“. Offene Fenster nennt Jarvis beim Namen, auch die aus einem Fensterwächter-Baustein.
+- **Markisen:** „Markise ausfahren/einfahren“ geht in die richtige Richtung, und „alle Rollos runter“ fährt keine Markise aus. Ist der Windschutz aktiv, sagt Jarvis das, statt zu bestätigen.
+
 ### Was sonst noch ohne Gemini läuft
 
 - **Auskünfte:** „Welche Fenster sind offen?“, „Sind alle Fenster zu?“, „Ist das Tor offen?“, „Ist die Alarmanlage scharf?“, „Auf wie viel Grad steht die Heizung?“, „Wie hoch ist der Verbrauch?“, „Wann geht die Sonne unter?“ (aus dem Standort des Hauses). Fehlt das Gerät oder der Wert, antwortet Gemini.
@@ -161,7 +171,7 @@ Daten liegen im Volume `jarvis-data` (SQLite). Zugangsdaten sind dort mit AES-GC
 4. Deployen. Der erste Bau lädt die Erkennungsmodelle (Kroko und Whisper), das Sprechermodell und die Piper-Stimmen in die Images (einige Minuten, danach braucht der Betrieb kein Internet außer Gemini).
 5. Die Seite öffnen und das Oberflächen-Passwort festlegen (mindestens 10 Zeichen).
 
-Jarvis antwortet nur Adressen aus privaten Netzen, auch hinter dem Coolify-Proxy. Keine Portweiterleitung im Router einrichten. Wer zusätzlich sperren will: ausgehend nur `generativelanguage.googleapis.com` erlauben.
+Jarvis antwortet nur Adressen aus privaten Netzen, auch hinter dem Coolify-Proxy. Keine Portweiterleitung im Router einrichten, auch keine IPv6-Freigabe für den Server: Docker kann IPv6-Anfragen über eine interne Adresse weiterreichen, die dann wie das Hausnetz aussieht. Wer das ausschließen möchte, bindet die Ports in `docker-compose.yml` an die IPv4-Adresse des Servers, zum Beispiel `"192.168.1.10:8500:8500"`. Das Passwort lässt sich oben rechts in der Oberfläche ändern; danach sind alle anderen Sitzungen abgemeldet. Wer zusätzlich sperren will: ausgehend nur `generativelanguage.googleapis.com` erlauben.
 
 ## Einrichten in der Oberfläche
 
@@ -207,4 +217,4 @@ Der Workflow **CI** führt die Tests aus, prüft die Skripte der Oberfläche, ba
 
 - Die Ansage über den Audioserver (Upload und `playuploadedfile` mit dem Miniserver-Token) ist von Loxone nicht offiziell dokumentiert, aber auf Audioserver-Firmware 17.2/17.3 von mehreren Projekten bestätigt.
 - Speichern auf den Miniserver per MCP funktioniert nur, wenn Loxone Config dieses Werkzeug anbietet.
-- Kameras, E-Mail, Kalender, Einkauf und Türöffnung sind bewusst nicht enthalten.
+- Kameras, E-Mail, Kalender, Bestellungen und Türöffnung sind bewusst nicht enthalten.

@@ -75,6 +75,12 @@ def basic(text: str) -> str:
             break
         text = stripped
     text = re.sub(rf"\b(?:{_FILLERS})\b", " ", text)
+    if "markise" in text:
+        # An awning goes out and in. For Loxone out is down, like a blind.
+        text = re.sub(r"\b(?:ausfahren|rausfahren|herausfahren|raus|öffnen|auf|aus|runter|herunter)$", "runter", text)
+        text = re.sub(r"\b(?:einfahren|reinfahren|hereinfahren|rein|schließen|zu|ein|hoch)$", "hoch", text)
+        text = re.sub(r"^(?:öffne|fahre? aus) (.+)$", r"\1 runter", text)
+        text = re.sub(r"^schließe? (.+)$", r"\1 hoch", text)
     text = re.sub(r"\s+(?:ja|okay|ok|gell|ne|oder)$", "", re.sub(r"\s+", " ", text).strip())
     text = _numbers(re.sub(r"\s+", " ", text).strip())
     return re.sub(r"\s+", " ", text).strip()

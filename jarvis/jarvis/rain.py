@@ -3,6 +3,8 @@
 import asyncio
 import time
 
+from .overview import open_things
+
 
 class RainReminder:
     def __init__(self, house):
@@ -47,8 +49,7 @@ class RainReminder:
                 continue
             if not area.zone_uuid or house.db.one("SELECT 1 FROM rain_notices WHERE sensor=? AND area=?", (entry.uuid, area.id)):
                 continue
-            windows = [e for e in house.catalog.entries(only_allowed=True) if e.room in area.rooms and e.type == "Window"]
-            names = [e.name for e in windows if (house.miniserver.state(e.uuid, "position") or 0) > 0.02]
+            names, _, _ = open_things(house, area.rooms, gates=False)
             if not names:
                 continue
             message = "Es regnet. Noch offen: " + ", ".join(names) + "."

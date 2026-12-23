@@ -168,7 +168,7 @@ def understand(text: str, house: "House", area: "Area", room_names: dict[str, st
     content = [w for w in _content(words, rooms) if w not in room_words]
     if STATUS_START.match(text):
         return _status(text, words, house, area, rooms, groups, content)
-    if _HOW.match(text):
+    if _HOW.match(text) or re.match(r"(?:welche\w*|was|wer|wen|wem|wo|wohin|woher)\b", text):
         return None
     return _order(text, words, house, area, rooms, unknown_places, groups, content)
 

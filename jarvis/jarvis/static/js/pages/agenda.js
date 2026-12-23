@@ -18,7 +18,7 @@ function moment(ts) {
 export default function agendaPage(view, ctx) {
   const root = h("div", { class: "page" });
   view.append(root);
-  root.append(pageHead("Was Jarvis von selbst tut: zu einer Uhrzeit, mit der Sonne oder wenn sich im Haus etwas ändert."));
+  root.append(pageHead("Was Jarvis von selbst tut: zu einer Uhrzeit, mit der Sonne oder wenn sich im Haus etwas ändert. Dazu die Listen des Haushalts."));
 
   let data = null;
   const areaBox = h("span");
@@ -31,13 +31,63 @@ export default function agendaPage(view, ctx) {
   const newForm = h("form", { class: "agenda-new", on: { submit: create } }, sentence, areaBox, add);
   const rulesBox = h("div", { class: "agenda-list" });
   const timersBox = h("div", { class: "agenda-list" });
+  const listsBox = h("div", { class: "grid agenda-lists" });
 
   root.append(
     h("div", { class: "grid agenda-main" },
       card("Neuer Ablauf", h("p", { class: "hint" }, "Ein Satz genügt, genau wie am Mikrofon. Tore, Schlösser und Alarm sind ausgenommen."), newForm, answer, examples),
       card("Abläufe", rulesBox),
-      card("Einmalig vorgemerkt", timersBox)),
+      card("Einmalig vorgemerkt", timersBox),
+      card("Listen", h("p", { class: "hint" }, "Am Mikrofon: „Setz Milch und Brot auf die Einkaufsliste“, „Was steht auf der Einkaufsliste?“"), listsBox)),
   );
+
+  function listBlock(list) {
+    const input = h("input", { class: "input", placeholder: "Neuer Eintrag", maxlength: "100", "aria-label": `Neuer Eintrag: ${list.name}` });
+    const submit = async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      try {
+        await ctx.api("/lists", { method: "POST", body: { list: list.name, text } });
+        input.value = "";
+        await loadLists(true);
+      } catch (err) {
+        toast(err.message, "bad");
+      }
+    };
+    const strike = async (item) => {
+      try {
+        await ctx.api(`/lists/${item.id}`, { method: "DELETE" });
+      } catch (err) {
+        toast(err.message, "bad");
+      }
+      loadLists();
+    };
+    return h("div", { dataset: { list: list.name } },
+      h("b", {}, list.name),
+      list.items.length
+        ? h("div", { class: "chips agenda-items" }, list.items.map((item) =>
+          h("span", { class: "chip" }, item.text, h("button", { type: "button", "aria-label": `${item.text} streichen`, on: { click: () => strike(item) } }, "×"))))
+        : h("p", { class: "hint agenda-items" }, "Leer."),
+      h("form", { class: "agenda-new", on: { submit } }, input, h("button", { class: "btn small", type: "submit" }, "Dazu")));
+  }
+
+  async function loadLists(focus = false) {
+    try {
+      const { lists } = await ctx.api("/lists");
+      if (!root.isConnected) return;
+      const active = focus && document.activeElement ? document.activeElement.closest("[data-list]") : null;
+      const name = active && active.dataset.list;
+      const draw = () => clear(listsBox).append(...lists.map(listBlock));
+      if (focus) {
+        draw();
+        const again = name && [...listsBox.children].find((el) => el.dataset.list === name);
+        if (again) again.querySelector("input").focus();
+      } else {
+        redraw(listsBox, draw);
+      }
+    } catch { /* The next message tries again. */ }
+  }
 
   async function create(e) {
     e.preventDefault();
@@ -129,12 +179,14 @@ export default function agendaPage(view, ctx) {
   }
 
   load();
+  loadLists();
   loadAreas();
   const tick = setInterval(load, 30000);
   return {
     destroy: () => clearInterval(tick),
     onLive: (msg) => {
       if (msg.type === "agenda" || msg.type === "timer" || (msg.type === "connection" && msg.online)) load();
+      if (msg.type === "lists" || (msg.type === "connection" && msg.online)) loadLists();
     },
   };
 }

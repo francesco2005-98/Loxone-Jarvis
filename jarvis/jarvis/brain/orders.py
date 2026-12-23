@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from .. import undo
 from ..agenda import DAYS, MONTHS, RuleError, conditions, date_text
 from ..voice.wake import split_wake
 from . import quick, saying, when
@@ -99,7 +100,7 @@ _LIST = re.compile(
     rf"(?:(?:welche|was für|nenn(?:e)?(?: mir)?|zeig(?:e)?(?: mir)?|lies(?: mir)?|sag(?:e)?(?: mir)?)(?: (?:alle|die|meine|unsere|aktiven?|eingerichteten?))* {_THING}(?: .*)?"
     rf"|was (?:ist|hast du|haben wir)(?: \w+){{0,3}} (?:geplant|vorgemerkt|eingeplant|eingerichtet))")
 _CHANGE = re.compile(
-    rf"(?P<verb>lösch\w*|entfern\w*|streich\w*|vergiss|beend\w*|deaktivier\w*|pausier\w*|stopp?\w*|aktivier\w*|schalte?)(?: bitte)?"
+    rf"(?P<verb>lösch\w*|entfern\w*|streich\w*|vergiss|vergesse|beend\w*|deaktivier\w*|pausier\w*|stopp?\w*|aktivier\w*|schalte?)(?: bitte)?"
     rf"(?: (?P<which>alle|die letzte|den letzten|die|den|das|meine|unsere))* ?(?P<thing>{_THING})"
     rf"(?: (?:nummer )?(?P<number>\d+|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn))?"
     rf"(?: (?P<about>.+?))?(?: (?P<tail>ab|aus|ein|an|wieder ein|wieder an))?")
@@ -471,6 +472,8 @@ class Orders:
         except RuleError as exc:
             return f"{exc} Ich habe nichts eingerichtet."
         turn.done.append(f"Ablauf {rule.title}")
+        if (last := undo.record(turn)) is not None:
+            last.rules.append(rule.id)
         reply = self.house.agenda.promise(rule)
         if trigger["kind"] == "state" and not trigger.get("for") and self.house.agenda._truth.get(rule.id):
             reply += " Im Moment ist das schon so, ich achte auf das nächste Mal."
@@ -480,7 +483,7 @@ class Orders:
     def _report(trigger: dict, subject: str) -> str:
         """The sentence that is spoken later: "Das Garagentor ist seit mehr als zehn Minuten offen."""
         what, limit = trigger["is"], f"{trigger.get('value', 0):g}".replace(".", ",")
-        since = f"seit mehr als {re.sub('^eine ', 'einer ', when.human_duration(trigger['for']))} " if trigger.get("for") else ""
+        since = f"seit mehr als {when.in_duration(trigger['for']).removeprefix('in ')} " if trigger.get("for") else ""
         if not subject:
             return "Hinweis: Bewegung erkannt."
         if subject == "es":
@@ -519,9 +522,11 @@ class Orders:
         if moment.trigger["kind"] == "date":
             at = datetime.fromtimestamp(moment.trigger["ts"], now.tzinfo)
             wake_label = "Wecker" if wake else quick.timer_label(turn.text, reason) or "Erinnerung"
-            house.timers.add(kind="timer" if wake else "reminder", due_at=moment.trigger["ts"], label=wake_label, text=text,
+            timer = house.timers.add(kind="timer" if wake else "reminder", due_at=moment.trigger["ts"], label=wake_label, text=text,
                              bereich_id=area.id, lang=turn.lang, origin=turn.origin)
             turn.done.append(f"{'Wecker' if wake else 'Erinnerung'} {wake_label}")
+            if (last := undo.record(turn)) is not None:
+                last.timers.append(timer["id"])
             anrede = house.coordinator._anrede(turn)
             return house.phrases.pick("wake_set" if wake else "reminder_set", turn.lang, anrede=anrede, wert=date_text(at, now))
         say = "Guten Morgen. Es ist Zeit aufzustehen." if wake else _reminding(text)

@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Any, Coroutine
 
 from .agenda import Agenda
+from .brain.household import Household
 from .brain.orders import Orders
+from .history import History
+from .lists import Lists
 from .areas import Area, Areas
 from .audio.audioserver import Audioservers
 from .audio.speech import Speech
@@ -100,6 +103,9 @@ class House:
         self.rain = RainReminder(self)
         self.agenda = Agenda(self)
         self.orders = Orders(self)
+        self.lists = Lists(self.db)
+        self.history = History(self)
+        self.household = Household(self)
         self.started_at = time.time()
         self.settings.on_change(self._settings_changed)
 
@@ -190,6 +196,7 @@ class House:
         if getattr(self, "_trace_worker", None):
             self._trace_stop.set()
             await self._trace_worker
+        self.history.flush()
         self.db.close()
 
     async def _save_traces(self):

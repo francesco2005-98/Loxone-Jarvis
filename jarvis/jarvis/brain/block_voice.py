@@ -88,7 +88,7 @@ def resolve(catalog, area, text):
             {re.sub(r"^(?:im|in der) ", "", place)} if place else {r.casefold() for r in area.rooms})
         entries = [e for e in catalog.entries(only_allowed=True) if e.type in FAMILIES[family]
                    and (rooms is None or (e.room or "").casefold() in rooms) and op in ACTIONS.get(e.type, ())]
-        return Request([(e, op, None, None) for e in entries], group=True)
+        return Request([(e, op, None, None) for e in entries if not catalog.is_awning(e)], group=True)
     phrase = spoken if spoken in catalog.by_phrase else plain
     bound = catalog.by_phrase.get(phrase)
     if bound:

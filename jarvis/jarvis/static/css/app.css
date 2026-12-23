@@ -437,6 +437,8 @@ body.live-menu .live-panel { opacity: 1; transform: none; pointer-events: auto; 
 .agenda-answer:empty, .agenda-new span:empty { display: none; }
 .agenda-answer { color: var(--text-2); }
 .agenda-main button.chip { background: none; font: inherit; font-size: 0.82em; text-align: left; }
+.agenda-lists { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); margin-top: 14px; }
+.agenda-items { margin: 10px 0; }
 .agenda-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line-mid); }
 .agenda-row:first-child { border-top: 0; }
 .agenda-row.off .agenda-text { opacity: 0.5; }

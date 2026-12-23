@@ -89,6 +89,8 @@ class AreaSession:
     # Kennungen of the devices the last sentence switched, for "wieder aus" or "noch etwas heller".
     last_targets: list = field(default_factory=list)
     targets_speaker: str | None = None
+    # What the last sentence changed, for "mach das rückgängig". Outlives the conversation (see undo.py).
+    undo: object | None = None
     # How the last sentence was routed (local or Gemini, why, which intent): for the Logs page.
     route: dict = field(default_factory=dict)
 

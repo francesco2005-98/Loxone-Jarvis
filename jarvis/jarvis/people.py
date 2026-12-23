@@ -57,12 +57,18 @@ class People:
         )
         return self.get(person_id)
 
-    def append_note(self, person_id: str, note: str) -> None:
+    def append_note(self, person_id: str, note: str) -> bool:
+        """False when the notes are full. Older notes are never cut off for a new one."""
         person = self._db.one("SELECT notes FROM people WHERE id = ?", (person_id,))
         if person is None:
-            return
-        notes = (person["notes"] + "\n" + note.strip()).strip()[-4000:]
+            return False
+        if note.strip().casefold() in (line.strip().casefold() for line in person["notes"].splitlines()):
+            return True
+        notes = (person["notes"] + "\n" + note.strip()).strip()
+        if len(notes) > 4000:
+            return False
         self._db.execute("UPDATE people SET notes = ? WHERE id = ?", (notes, person_id))
+        return True
 
     def delete(self, person_id: str) -> None:
         self._db.execute("DELETE FROM people WHERE id = ?", (person_id,))

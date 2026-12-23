@@ -570,6 +570,8 @@ class Catalog:
                 pos = get("position")
                 if pos is None:
                     return ""
+                if self.is_awning(entry):
+                    return "eingefahren" if pos <= 0.01 else "ganz ausgefahren" if pos >= 0.99 else f"{pos * 100:.0f} % ausgefahren"
                 slat = get("shadePosition")
                 text = "ganz offen" if pos <= 0.01 else "ganz zu" if pos >= 0.99 else f"{pos * 100:.0f} % geschlossen"
                 return text + (f", Lamellen {slat * 100:.0f} %" if slat is not None else "")
@@ -622,6 +624,8 @@ class Catalog:
                 mode = get("operatingMode")
                 return text + (f", {ROOM_MODES.get(int(mode), '')}" if mode is not None and int(mode) in ROOM_MODES else "")
             if t == "Alarm":
+                if (get("level") or 0) > 0:
+                    return "ausgelöst"
                 return "scharf" if (get("armed") or 0) > 0 else "unscharf"
             if t == "Radio":
                 active = int(get("activeOutput") or 0)
@@ -633,6 +637,10 @@ class Catalog:
         except (TypeError, ValueError, KeyError):
             return ""
         return ""
+
+    def is_awning(self, entry: Entry) -> bool:
+        """An awning is out when a blind would be down, and nobody means it with "alle Rollos"."""
+        return entry.type == "Jalousie" and (str(self._details(entry).get("animation")) == "6" or "markise" in entry.name.casefold())
 
     def _details(self, entry: Entry) -> dict:
         control = self.structure.controls.get(entry.uuid)
@@ -808,6 +816,8 @@ class Catalog:
                 return [(uuid, action)]
             return [(uuid, f"{number(0, 99):.0f}")]
         if t in ("Jalousie", "CentralJalousie"):
+            if action != "stop" and (_number(state(uuid, "safetyActive")) or 0) > 0:
+                raise ActionError("Der Windschutz ist aktiv.")
             mapping = {"up": "FullUp", "down": "FullDown", "stop": "stop", "shade": "shade"}
             if action == "position":
                 return [(uuid, f"manualPosition/{number(0, 100):.0f}")]

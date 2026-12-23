@@ -16,6 +16,9 @@ from typing import TYPE_CHECKING, Any
 from ..areas import Area
 from ..loxone.catalog import ACTIONS, ActionError
 from ..brain import confirm, fallback, quick, when
+from .. import undo
+from ..brain.household import REPEAT
+from ..brain.orders import words_of
 from ..brain import affair, block_voice, normalize, saying, slots
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.scenes import SceneNames
@@ -1063,6 +1066,10 @@ class Coordinator:
             ) if value not in (None, "")}
 
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
+        if lang == "de" and REPEAT.match(words_of(text)) and (said := session.last_spoken or self._recent_said(area.id)):
+            # A question that is still open stays open.
+            self._routed(session, "lokal", "letzten Satz wiederholt")
+            return said, []
         if session.pending is None and session.affair is None and self.house.settings.get("brain.quick"):
             lesson = self.routines.lesson(text, area, person_id, self._plan)
             if lesson:
@@ -1087,7 +1094,13 @@ class Coordinator:
                 session.pending = turn.pending
                 _remember(session, text, reply)
                 return reply, turn.done
-            planned = self._schedule(area, text, lang, person_id, origin)
+            reply = await self.house.household.handle(turn)
+            if reply is not None:
+                self._routed(session, "lokal", "Haushalt: Liste, Notiz, Verlauf oder Rücknahme")
+                session.pending = turn.pending
+                _remember(session, text, reply)
+                return reply, turn.done
+            planned = self._schedule(area, text, lang, person_id, origin, session)
             if planned is not None:
                 self._routed(session, "lokal", "Schaltung zum Vormerken")
                 _remember(session, text, planned[0])
@@ -1110,7 +1123,7 @@ class Coordinator:
             if self.house.settings.get("brain.quick"):
                 actions = self._lights_with_exception(area, text)
                 if actions:
-                    turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin)
+                    turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin, session=session)
                     reply = await self._block_request(block_voice.Request(actions, group=True), turn)
                     return reply, turn.done
             return restriction, []
@@ -1135,9 +1148,10 @@ class Coordinator:
                 answer = _offer_answer(text)
             if pending.kind == "learn_routine" and answer == confirm.Answer.UNCLEAR:
                 answer = _offer_answer(text)
-            if pending.kind in ("learn_scene", "learn_routine", "clear_rules"):
+            if pending.kind in ("learn_scene", "learn_routine", "clear_rules", "clear_list"):
                 if answer == confirm.Answer.YES:
-                    teacher = {"learn_scene": self.scene_names, "learn_routine": self.routines}.get(pending.kind, self.house.orders)
+                    teacher = {"learn_scene": self.scene_names, "learn_routine": self.routines,
+                               "clear_list": self.house.household}.get(pending.kind, self.house.orders)
                     return teacher.confirm(pending.state), []
                 if answer == confirm.Answer.NO:
                     return "Abgebrochen.", []
@@ -1651,7 +1665,7 @@ class Coordinator:
             return None
         return command, chosen
 
-    def _schedule(self, area: Area, text: str, lang: str, person_id: str | None, origin: str):
+    def _schedule(self, area: Area, text: str, lang: str, person_id: str | None, origin: str, session: AreaSession | None = None):
         """ "Mach das Licht in fünf Minuten aus": the plain command is kept and runs when the time has come."""
         found = quick.split_delay(text)
         if found is None:
@@ -1677,13 +1691,16 @@ class Coordinator:
         else:
             due = time.time() + int(seconds or 0)
             wert = when.in_duration(int(seconds or 0), lang)
-        spoken = quick.original_words(text, rest)
+        capitals = {w.lower(): w for w in re.findall(r"[\wäöüßÄÖÜ-]+", text)}
+        spoken = " ".join(capitals.get(w, w) for w in rest.split())  # The time stood in the middle: word by word.
         label = spoken[:1].upper() + spoken[1:]
         try:
-            self.house.timers.add(kind="action", due_at=due, label=label, text=rest, bereich_id=area.id, lang=lang, origin=origin)
+            timer = self.house.timers.add(kind="action", due_at=due, label=label, text=rest, bereich_id=area.id, lang=lang, origin=origin)
         except ValueError:
             return None
-        turn = Turn(area=area, lang=lang, text=text, person_id=person_id)
+        turn = Turn(area=area, lang=lang, text=text, person_id=person_id, session=session)
+        if (last := undo.record(turn)) is not None:
+            last.timers.append(timer["id"])
         self.house.events.log("timer", f"Vorgemerkt {wert}: {label}", area.name)
         anrede = self._anrede(turn)
         planned = [f"Vorgemerkt {wert}: {label}"]
@@ -2180,7 +2197,9 @@ class Coordinator:
             text = quick.reminder_text(turn.text, command.reason)
             label = label or ("Reminder" if lang == "en" else "Erinnerung")
         try:
-            timers.add(kind=command.kind, due_at=due, label=label, text=text, bereich_id=area_id, lang=lang, origin=turn.origin)
+            timer = timers.add(kind=command.kind, due_at=due, label=label, text=text, bereich_id=area_id, lang=lang, origin=turn.origin)
+            if (last := undo.record(turn)) is not None:
+                last.timers.append(timer["id"])
         except ValueError:
             return None
         turn.done.append(f"{command.kind} {label}")
@@ -2410,6 +2429,8 @@ def _explain(error: str, lang: str = "de") -> str:
     if "code" in text:
         return ("Der Miniserver hat den Befehl abgelehnt. Bitte prüfen Sie die Rechte des Benutzers jarvis in Loxone Config."
                 if lang == "de" else "The Miniserver refused the order. Please check the rights of the user jarvis.")
+    if "windschutz" in text:
+        return "Der Windschutz ist aktiv, deshalb bewegt sich die Beschattung nicht." if lang == "de" else "The wind protection is active."
     if "freigabe" in text or "freigegeben" in text:
         return ("Dieses Gerät ist für Jarvis nicht mehr freigegeben." if lang == "de"
                 else "This device is no longer enabled for Jarvis.")

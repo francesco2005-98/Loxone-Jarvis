@@ -282,3 +282,18 @@ mehrfach	do:Raffstore Büro: down;Rollladen Kinderzimmer: down;Raffstore Küche:
 ablauf	say:Um 23 Uhr	Mach um 23 Uhr das Licht im Flur aus
 ablauf	say:Morgen um 6 Uhr	Um 6 Uhr morgens soll das Licht in der Küche angehen
 ablauf	say:Regenmelder	Wenn es regnet, sag Bescheid
+#
+# ---------------------------------------------------------------- Haushalt: Listen, Notizen, Rücknahme, Verlauf, Bericht
+haushalt	say:Einkaufsliste	Setz Milch und Brot auf die Einkaufsliste
+haushalt	say:Einkaufsliste	Was steht auf der Einkaufsliste?
+haushalt	say:merke mir	Merk dir, dass die Mülltonne donnerstags geholt wird
+haushalt	say:zurücknehmen	Mach das rückgängig
+haushalt	say:Hoftor	Ist alles zu?
+haushalt	say:Licht	Ist im Haus alles aus?
+haushalt	say:Hoftor	Gib mir einen Statusbericht
+haushalt	say:Aufzeichnung	Wann wurde das Garagentor zuletzt geöffnet?
+offen	gemini	Welche Filme stehen auf der Bestsellerliste?
+offen	gemini	Wann wurde die Berliner Mauer geöffnet?
+offen	gemini	Wie lange ist Milch offen haltbar?
+offen	gemini	Was gehört alles auf eine Packliste für den Skiurlaub?
+offen	gemini	Wie warm war es gestern in Rom?

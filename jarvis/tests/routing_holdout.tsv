@@ -80,3 +80,12 @@ ablauf	say:am 6. Januar	Erinnere mich am 6. Januar um 9 Uhr an den Christbaum
 offen	gemini	Wie lange dauert es, wenn man jeden Tag um sechs aufsteht, bis man sich daran gewöhnt?
 offen	gemini	Was kann ich tun, wenn mein Auto morgens nicht anspringt?
 offen	gemini	Sag mal, wird es morgen um acht schon hell sein in Hamburg?
+haushalt	say:Einkaufsliste	Kannst du bitte Klopapier auf die Einkaufsliste schreiben?
+haushalt	say:notiert	Zeig mir deine Notizen
+haushalt	say:zurücknehmen	Nimm das bitte wieder zurück
+haushalt	say:Hoftor	Sind alle Türen und Fenster zu?
+haushalt	say:Aufzeichnung	Wann ging das Garagentor das letzte Mal auf?
+offen	gemini	Wie lange ist der Louvre heute offen?
+offen	gemini	Was war los auf der Schindlers Liste?
+offen	gemini	Wann wurde das Brandenburger Tor geschlossen?
+offen	gemini	Merkst du dir eigentlich, was ich sage?

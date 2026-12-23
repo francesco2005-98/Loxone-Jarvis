@@ -132,6 +132,8 @@ def clause(entry: "Entry", action: str, value: Any, place: str, lang: str = "de"
     acc, nom = thing(entry, "acc"), thing(entry, "nom")
     nom = nom[:1].upper() + nom[1:]
     moves = "fahren" if _plural(entry) else "fährt"
+    if action in ("up", "down") and "markise" in entry.name.casefold():
+        return f"{nom}{where} {moves} {'ein' if action == 'up' else 'aus'}"
     if action == "on":
         return f"Ich schalte {acc}{where} ein"
     if action == "off":
@@ -253,8 +255,8 @@ def confirmation(actions: Iterable[tuple["Entry", str, Any]], *, lang: str, anre
 
 
 def _lower_first(text: str) -> str:
-    """The second half of a joined sentence: an article is lowered, "Ich" and nouns keep their capital."""
+    """The second half of a joined sentence: articles and "Ich" are lowered, nouns keep their capital."""
     first = text.split(" ", 1)[0]
-    if first in {"Die", "Der", "Das", "Den"} or (first[:1].isupper() and first.endswith("ing")):
+    if first in {"Die", "Der", "Das", "Den", "Ich"} or (first[:1].isupper() and first.endswith("ing")):
         return text[:1].lower() + text[1:]
     return text

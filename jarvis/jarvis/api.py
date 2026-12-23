@@ -16,6 +16,7 @@ from . import __version__, location
 from .brain.gemini import BrainUnavailable
 from .brain.tools import Turn
 from .house import House
+from .lists import list_name
 from .loxone.catalog import ActionError
 from .people import ENROLL_SENTENCES
 from .crypto import new_token
@@ -52,6 +53,11 @@ class ChangePasswordBody(BaseModel):
 class SentenceBody(BaseModel):
     text: str = Field(max_length=300)
     area: str | None = None
+
+
+class ListBody(BaseModel):
+    list: str = Field(max_length=60)
+    text: str = Field(max_length=100)
 
 
 class EnabledBody(BaseModel):
@@ -218,6 +224,25 @@ def build_router(house: House) -> APIRouter:
     async def delete_rule(rule_id: str) -> dict:
         if not house.agenda.remove(rule_id) and not house.timers.cancel(bereich_id=None, timer_id=rule_id):
             raise HTTPException(404, "Ablauf nicht gefunden")
+        return {"ok": True}
+
+    @router.get("/lists", dependencies=auth)
+    async def lists() -> dict:
+        return {"lists": [{"name": name, "items": house.lists.items(name)} for name in house.lists.names()]}
+
+    @router.post("/lists", dependencies=auth)
+    async def add_to_list(body: ListBody) -> dict:
+        added, known = house.lists.add(list_name(body.list), [body.text])
+        if not added and not known:
+            raise HTTPException(400, "Der Eintrag ist leer oder die Liste ist voll.")
+        house.events.publish({"type": "lists"})
+        return {"added": added}
+
+    @router.delete("/lists/{item_id}", dependencies=auth)
+    async def remove_from_list(item_id: int) -> dict:
+        if not house.lists.remove(item_id):
+            raise HTTPException(404, "Eintrag nicht gefunden")
+        house.events.publish({"type": "lists"})
         return {"ok": True}
 
     # ---------------------------------------------------------------- session

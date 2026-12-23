@@ -7,6 +7,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from ..voice.timing import mark
@@ -14,6 +15,8 @@ from ..areas import Area
 from ..loxone.catalog import ACTIONS, ALL_ACTIONS, ActionError, Entry
 from ..loxone.client import NotConnected
 from ..agenda import RuleError
+from .. import undo
+from ..lists import list_name
 
 if TYPE_CHECKING:
     from ..house import House
@@ -242,12 +245,39 @@ DECLARATIONS: list[dict] = [
         ),
     },
     {
+        "name": "lists",
+        "description": "Einkaufsliste, To-do-Liste und weitere Listen des Haushalts: lesen, Einträge hinzufügen oder streichen.",
+        "parameters_json_schema": _schema(
+            {
+                "action": {"type": "string", "enum": ["show", "add", "remove"]},
+                "list": {"type": "string", "description": "Name der Liste, ohne Angabe die Einkaufsliste"},
+                "items": {"type": "array", "items": {"type": "string"}, "description": "Einträge einzeln, z. B. 500 g Mehl"},
+            },
+            ["action"],
+        ),
+    },
+    {
+        "name": "history",
+        "description": (
+            "Was ein Gerät in den letzten Tagen gemeldet hat: Öffnen, Schließen, An, Aus, Anwesenheit mit Uhrzeit, bei Messwerten "
+            "Tiefst- und Höchstwert. Für Fragen wie „wann war das Tor zuletzt offen“ oder „wie kalt war es gestern“. Höchstens 14 Tage."
+        ),
+        "parameters_json_schema": _schema(
+            {
+                "device": {"type": "string", "description": "Kennung aus der Geräteliste"},
+                "hours": {"type": "integer", "description": "Wie weit zurück, höchstens 336"},
+            },
+            ["device"],
+        ),
+    },
+    {
         "name": "remember",
-        "description": "Merkt sich eine Vorliebe oder Notiz, nur auf ausdrücklichen Wunsch.",
+        "description": "Merkt sich eine Vorliebe oder Notiz, nur auf ausdrücklichen Wunsch. Mit forget wird die passende Notiz gelöscht.",
         "parameters_json_schema": _schema(
             {
                 "scope": {"type": "string", "enum": ["person", "household"]},
                 "note": {"type": "string"},
+                "forget": {"type": "boolean", "description": "true: die Notiz, die zu note passt, löschen"},
             },
             ["scope", "note"],
         ),
@@ -302,7 +332,7 @@ OFFER_PROPERTY = {
 }
 
 # Action tools carry the spoken confirmation, so a fully successful call needs no second model turn.
-QUICK_TOOLS = ("control", "music", "announce", "timer", "remember", "rename", "automation")
+QUICK_TOOLS = ("control", "music", "announce", "timer", "remember", "rename", "automation", "lists")
 REPLY_PROPERTY = {
     "type": "string",
     "description": (
@@ -324,7 +354,7 @@ def settled(name: str, args: dict, result: dict) -> bool:
         return False
     if name == "timer" and args.get("action") != "set":
         return False
-    if name == "automation":
+    if name in ("automation", "lists"):
         return bool(result.get("ok"))
     return not any(item.get("error") or item.get("status") for item in result.get("results") or [])
 
@@ -531,11 +561,14 @@ class ToolRunner:
             return {"device": entry.short_id, "ok": True}
         mark("target", entry.short_id)
         commands = house.catalog.commands(entry, action, value, value2, state)
+        before = undo.former(house, entry, action)
         started = time.monotonic()
         for uuid, cmd in commands:
             reply = await self._send(uuid, cmd)
             if not reply.ok:
                 return {"device": entry.short_id, "error": f"Miniserver meldet Code {reply.code}"}
+        if (last := undo.record(turn)) is not None:
+            last.devices.setdefault((entry.short_id, entry.uuid), before)
         silent = None
         if turn is not None and turn.origin != "live":
             silent = lambda name, area=turn.area, lang=turn.lang: house.device_silent(area, name, lang)  # noqa: E731
@@ -692,12 +725,58 @@ class ToolRunner:
         note = str(args.get("note", "")).strip()[:300]
         if not note:
             raise ActionError("Notiz fehlt")
-        if args.get("scope") == "person" and turn.person_id:
-            self.house.people.append_note(turn.person_id, note)
-            return {"ok": True, "stored_as": "person"}
-        notes = (self.house.settings.get("house.notes") + "\n" + note).strip()[-4000:]
-        self.house.settings.update({"house.notes": notes})
-        return {"ok": True, "stored_as": "household"}
+        household = self.house.household
+        if args.get("forget"):
+            gone = household.forget(turn, note)
+            if gone is None:
+                raise ActionError("Dazu gibt es keine eindeutige Notiz.")
+            turn.done.append(f"Notiz gelöscht: {gone}")
+            return {"ok": True, "forgotten": gone}
+        personal = args.get("scope") == "person" and bool(turn.person_id)
+        if not household.remember(turn, note, personal=personal):
+            raise ActionError("Das Notizbuch ist voll. Alte Notizen lassen sich auf der KI-Seite löschen.")
+        turn.done.append(f"Notiz: {note}")
+        return {"ok": True, "stored_as": "person" if personal else "household"}
+
+    # ---------------------------------------------------------- lists, past
+    async def _tool_lists(self, args: dict, turn: Turn) -> dict:
+        lists, name = self.house.lists, list_name(str(args.get("list") or ""))
+        action = args.get("action")
+        if action == "show":
+            return {"list": name, "items": [row["text"] for row in lists.items(name)], "lists": lists.names()}
+        items = [str(i) for i in args.get("items") or [] if str(i).strip()][:50]
+        if not items:
+            raise ActionError("Einträge fehlen")
+        if action == "add":
+            added, known = lists.add(name, items)
+        elif action == "remove":
+            found = [row for i in items if (row := lists.find(name, i)) is not None]
+            added, known = [row["text"] for row in found if lists.remove(row["id"])], []
+            if not added:
+                raise ActionError(f"Das steht nicht auf der {name}.")
+        else:
+            raise ActionError("unbekannte Aktion")
+        self.house.events.publish({"type": "lists"})
+        turn.done.append(f"{name}: {', '.join(added) or 'unverändert'}")
+        return {"ok": True, "list": name, "added" if action == "add" else "removed": added, "already_there": known}
+
+    async def _tool_history(self, args: dict, turn: Turn) -> dict:
+        house = self.house
+        entry = house.catalog.get(str(args.get("device") or "").strip().upper())
+        if entry is None or not entry.allowed:
+            raise ActionError("Gerät nicht freigegeben")
+        hours = max(1, min(336, int(args.get("hours") or 336)))
+        now = time.time()
+        changes = house.history.changes(entry.uuid, now - hours * 3600)
+        clock = lambda ts: datetime.fromtimestamp(ts, house.settings.tz).strftime("%a %d.%m. %H:%M")  # noqa: E731
+        numbers = [(c.number, c.ts) for c in changes if c.number is not None]
+        if numbers:
+            low, high = min(numbers), max(numbers)
+            return {"device": entry.name, "readings": len(numbers), "since": clock(numbers[0][1]), "lowest": f"{low[0]:g} ({clock(low[1])})",
+                    "highest": f"{high[0]:g} ({clock(high[1])})", "average": round(sum(n for n, _ in numbers) / len(numbers), 1)}
+        events = [f"{clock(c.ts)} {'spätestens ' if c.late else ''}{c.value}" for c in changes]
+        return {"device": entry.name, "events": events[-40:], "count": len(events)} if events else {
+            "device": entry.name, "events": [], "hinweis": "In diesem Zeitraum keine Änderung aufgezeichnet."}
 
     # --------------------------------------------------------------- rename
     async def _tool_rename(self, args: dict, turn: Turn) -> dict:
