@@ -143,6 +143,7 @@ def _devices(house: "House", area: "Area", query_words: list[str], rooms: list[s
     """(clear devices, equally good devices) for the spoken name parts."""
     if not query_words:
         return [], []
+    query_words = [w for w in query_words if not quick._NO_NAME.fullmatch(w)]
     query = quick._tokens(" ".join(query_words))
     if not any(t not in quick._WEAK for t in query):
         return [], []
@@ -269,6 +270,8 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
                           gap={"wants": "room", "text": re.sub(rf"\b(?:im|in der|in dem|auf der|auf dem)\s+{unknown_places[0]}\b", "{}", text, count=1)},
                           reason=f"unbekannter Raum „{place}“")
     if found:
+        if words[0] in {"ich", "er", "sie", "wir", "ihr"}:
+            return None  # "Ich Decke der Stufe aus" tells or was misheard; wishes ("ich möchte") are gone from the normal form.
         return _for_devices(found, action, detail, unit, rooms)
     # Only a bare type word is no name. "Wandstrahler" names something ("Wand"), even though it ends in "Strahler".
     plain_types = {w for group in (groups or TYPE_WORDS) if group in TYPE_WORDS for w in TYPE_WORDS[group] | house.aliases.type_words(group)}

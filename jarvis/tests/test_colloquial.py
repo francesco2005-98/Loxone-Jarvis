@@ -61,6 +61,11 @@ def test_an_order_beside_a_gate_runs_at_once_and_the_gate_is_asked_for():
     ("Mach mir einen Kartoffelteamer über zwanzig Minuten", ["timer Kartoffeln"]),
     ("Fahr werktags unterhalb sieben die Rollos im Schlafzimmer hoch", ["Ablauf Werktags um 6 Uhr 30: Der Rollladen im Schlafzimmer fährt hoch"]),
     ("Licht im Bad auf zweihundert Prozent", []),
+    ("Stehe in der Stube aus", []),
+    ("Ich Decke der Stufe aus", []),
+    ("Schalte bitte alle Lichter aus nur im Flur Licht", [f"{light}: off" for light in (
+        "Lichtsteuerung Bad", "Lichtsteuerung Büro", "Lichtsteuerung Esszimmer", "Gartenstrahler", "Lichtsteuerung Kinderzimmer",
+        "Lichtsteuerung Küche", "Lichtsteuerung Schlafzimmer", "Außenlicht Terrasse", "Lichtsteuerung Wohnzimmer")]),
     ("Peter meint wir sollen jetzt mach das Licht an", []),
 ])
 def test_what_the_recognition_runs_together_is_taken_apart(heard, done):

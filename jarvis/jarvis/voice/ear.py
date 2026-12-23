@@ -84,6 +84,13 @@ _READINGS = 18
 
 _ASKS = re.compile(r"(?:wie|was|wer|wen|wem|wann|wo|woher|wohin|warum|wieso|weshalb|welche[rsmn]?|ist|sind|hat|hast|habe?|haben|brennt|läuft|gibt|war|wird|darf|soll|muss)\b")
 _NO = re.compile(r"\b(?:kein\w*|nie|niemals|ohne)\b|\w*[ln]icht\w*")
+_LIMITS = re.compile(r"\b(?:nur|bloß|außer|ausser|statt|bis auf|ohne|alle|alles|überall)\b")
+_MOSTLY = 0.82
+_SWALLOWED = 4.0  # how much worse a longer reading may fit and still say that a word was lost
+_ARTICLES = {"das", "die", "den", "der", "alles"}
+_ASKING = {"ist", "sind", "war", "waren", "warum", "wann", "wieso", "ob", "wenn", "nicht", "kein", "keine"}
+_WHOLE = re.compile(r"(?:mach|schalt|fahr|stell|dimm|lass|setz|dreh|spiel|öffne|schließ|kannst|könntest|würdest|bitte|im$|in$)")
+_LEADS = {"und", "so", "ja", "ach", "ähm", "also", "dann", "okay", "bitte", "hey", "jarvis", "das", "die", "den", "der", "ein", "mach", "schalte", "schalt", "in", "machen"}
 _KEEPS = re.compile(r"\b(?:morgens?|abends?|nachts?|heute|später|gleich|wenn|falls|sobald|täglich|werktags|\w+tags|uhr|minuten?|stunden?|sekunden?|"
                     r"bescheid|erinnere?|timer|wecker|nur|außer|statt|oder|gestern)\b")
 
@@ -110,6 +117,11 @@ def _faithful(first: str, other: str) -> bool:
         return False
     if len(_NO.findall(first)) > len(_NO.findall(other)):
         return False  # "Wohnzimmer nicht an" may be the "Wohnzimmerlicht", "Mach das Licht nicht an" stays a refusal.
+    limits = sorted(_LIMITS.findall(first))
+    if limits != sorted(_LIMITS.findall(other)) or limits and first.count("nicht") != other.count("nicht"):
+        return False  # "Mach mir die Lampe an" is not "Mach nur die Lampe an", and "nur im Flur nicht" keeps every word.
+    if len(grammar.as_sounds(other)) < _MOSTLY * len(grammar.as_sounds(first)):
+        return False  # "Man mag zwei Grad wärmer" had a room in front. Leaving it out would warm this one.
     return set(_KEEPS.findall(first)) <= set(_KEEPS.findall(other))
 
 
@@ -149,6 +161,12 @@ def readings(house: "House", area: "Area", transcript: "Transcript", session=Non
 
 def choose(found: list[Reading], weights: dict[str, float] = _WEIGHTS, near: float = _NEAR, gap: float = _GAP, clear: float = _CLEAR) -> Reading | None:
     """The best reading. None when it is what was heard in the first place, or when nothing is sure enough."""
+    best = _likeliest(found, weights, near, gap, clear)
+    taken = best or next((r for r in found if r.plainly), None)
+    return (_swallowed(found, taken, weights) if taken else None) or best
+
+
+def _likeliest(found: list[Reading], weights: dict[str, float], near: float, gap: float, clear: float) -> Reading | None:
     first = next((wording.plain(r.text) for r in found if r.plainly), "")
     asks_gemini = any(r.plainly and r.verdict.open for r in found)
     allowed = [r for r in found if r.plainly or not (r.verdict.orders or r.verdict.critical) or (
@@ -166,6 +184,31 @@ def choose(found: list[Reading], weights: dict[str, float] = _WEIGHTS, near: flo
         if best.worth(weights) - rival < clear:
             return None
     return best
+
+
+def _swallowed(found: list[Reading], taken: Reading, weights: dict[str, float]) -> Reading | None:
+    """A reading that fits almost as well and has one more word in front: "Außenlicht an" for "Licht an".
+
+    The start of a sentence is what gets lost, and without it another light goes on. The longer one is only asked
+    about or understood, so a wrong guess here switches nothing that was not named.
+    """
+    if not taken.verdict.orders:
+        return None
+    words = wording.plain(taken.text).split()
+    if not words or _WHOLE.match(words[0]):
+        return None  # It starts with its verb or its room, so nothing is missing.
+    after_article = words[0] in _ARTICLES  # Only a verb can stand before it: "[Mach] das Licht aus", but also "[Ist] das Fenster zu".
+    longer = []
+    for r in found:
+        other = wording.plain(r.text).split()
+        same = next((n for n, (a, b) in enumerate(zip(reversed(words), reversed(other))) if a != b), min(len(words), len(other)))
+        head, more = "".join(words[: len(words) - same]), "".join(other[: len(other) - same])
+        if after_article and not _ASKING & set(other[: len(other) - same]):
+            continue
+        if (same and len(more) - len(head) >= 2 and more.endswith(head) and set(other[: len(other) - same]) - _LEADS
+                and r.clues["sounds"] >= taken.clues["sounds"] - _SWALLOWED and r.verdict.orders != taken.verdict.orders):
+            longer.append(r)
+    return max(longer, key=lambda r: r.worth(weights), default=None)
 
 
 # ------------------------------------------------------------------------------ by sound alone

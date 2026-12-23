@@ -213,6 +213,8 @@ _REMARK = re.compile(
     # A question is never the name of a device to switch.
     r"|(?:ist|sind|war|waren|hat|haben|gibt|brennt|brennen|leuchtet|läuft|wer|was|wie|wo|warum|wieso|weshalb|welche[rsn]?)\b)")
 _STOP = {"das", "die", "den", "der", "dem", "im", "in", "am", "an", "beim", "bei", "über", "neben", "hinter", "mal", "bitte"}
+# "Stehe in der Stube aus" was "Licht in der Stube aus", and never the "Stehlampe".
+_NO_NAME = re.compile(r"(?:ich|du|er|sie|wir|ihr|stehe|stehen|steht|geh|gehe|gehen|sitz|sitze|lieg|liege|komm|komme|sieh|siehe)\b", re.I)
 _WEAK = {"licht", "lichter", "beleuchtung", "lampe", "lampen", "leuchte"}
 _SYNONYMS = {"fernseher": "tv", "fernsehen": "tv", "fernseh": "tv", "glotze": "tv", "esstisch": "tisch", "couch": "sofa"}
 WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
@@ -943,7 +945,7 @@ def targets(house: "House", area: "Area", command: QuickCommand, *, choices: lis
                 and command.action in ACTIONS.get(e.type, ())
             ]
         query = _tokens(command.device or "")
-        if not any(t not in _WEAK for t in query):
+        if not any(t not in _WEAK for t in query) or _NO_NAME.match(command.device or ""):
             return [], None
         pool, room_label, resolved = _in_room(house, area, command, candidates)
         if not resolved:

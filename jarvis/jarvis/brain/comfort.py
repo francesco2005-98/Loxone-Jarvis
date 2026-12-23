@@ -203,6 +203,8 @@ class Comfort:
         if turned := _EXCEPT_FIRST.fullmatch(norm):
             norm = f"{turned['order']} außer {turned['what']}"  # "Bis auf das Büro alle Rollos runter".
         norm = re.sub(r"\b(?:nur|bloß|aber) ((?:im|in der|in dem|auf der|auf dem) .+?) nicht$", r"außer \1", norm)
+        # "Alle Lichter aus, nur im Flur Licht": the hall is the exception, not the order.
+        norm = re.sub(r"(?<=\baus) (?:nur|bloß|aber) ((?:im|in der|in dem|auf der|auf dem) .+?) (?:das )?licht(?: an| anlassen)?$", r" außer \1", norm)
         match = _EXCEPT.search(norm)
         if match and re.search(r"\b(?:tore?|türen|tür|alarm\w*|schlösser|schloss)\b", norm[:match.start()]):
             return "Tore, Türen und den Alarm bediene ich nur einzeln und nach Ihrem Ja. Ich habe nichts geschaltet."

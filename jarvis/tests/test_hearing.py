@@ -187,6 +187,9 @@ def test_the_reading_that_makes_sense_in_this_house_is_taken(eval_house, heard, 
     ("Wer macht im Bad das Licht an", "Mach im Bad das Licht an"),
     ("Mach morgen im Bart das Licht an", "Mach im Bad das Licht an"),  # the time would be lost
     ("Was ist der Unterschied zwischen LED und Halogen", "Was ist der Unterschied zwischen Led und Hallo"),
+    ("Mach mir den Schreibtisch lampen an", "Mach nur die Schreibtischlampe an"),
+    ("Man mag zwei Grad wärmer bitte", "zwei Grad wärmer bitte"),
+    ("Schaltet bitte alle Lichter aus meinem Flur nicht", "Schalte bitte alle Lichter aus meinem Flur Licht"),
     ("Erzähl mir etwas über Rom", "Erzähl mir etwas über Strom"),
 ])
 def test_a_reading_may_not_change_what_was_said(eval_house, heard, other):
@@ -257,3 +260,25 @@ def test_boards_and_tablets_use_the_second_look(eval_house, monkeypatch, source)
         return await session._transcribe(bytes(32000))
 
     assert asyncio.run(go()).text == "Jarvis, küche licht aus"
+
+
+# ------------------------------------------------------------------------------ the first word went missing
+@pytest.mark.parametrize("heard, longer, taken_as", [
+    ("Licht an", "Außenlicht an", "Außenlicht an"),
+    ("auf neunzehn Grad", "Schafzimmer auf neunzehn Grad", "Schafzimmer auf neunzehn Grad"),
+    ("das Dachfenster zu", "Ist das Dachfenster zu", "Ist das Dachfenster zu"),
+    ("alle Lichter aus", "Mach unten alle Lichter aus", "Mach unten alle Lichter aus"),
+])
+def test_a_lost_first_word_is_not_ignored(eval_house, heard, longer, taken_as):
+    """Better to ask, or to do what was said, than to switch another light."""
+    assert taken(eval_house, heard, (longer, 1.5)) == taken_as
+
+
+@pytest.mark.parametrize("heard, longer, worse", [
+    ("Licht an", "Außenlicht an", 9.0),  # it does not sound like that
+    ("das Licht auf fünfzig Prozent", "Denn das Licht auf fünfzig Prozent", 1.0),  # only the verb is missing
+    ("Mach die Musik leiser", "Ist mach die Musik leiser", 1.0),
+    ("Licht aus", "Und Licht aus", 0.5),
+])
+def test_what_needs_no_first_word_stays(eval_house, heard, longer, worse):
+    assert taken(eval_house, heard, (longer, worse)) == heard
