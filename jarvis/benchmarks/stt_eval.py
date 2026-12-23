@@ -17,6 +17,10 @@ the clean speech is cached in --cache and a second run hears the same. Nothing g
 
 Two splits that share neither a sentence nor a voice. Only "dev" may be used for tuning.
 
+The rate is a yardstick between two versions, not the hit rate in the living room: most conditions are harder than
+a normal evening, and even without any noise the recogniser gets one word in ten of these synthetic voices wrong,
+against one in fifteen for people reading aloud.
+
 Metrics
     WER       word errors after correct(), numbers and spelling variants made equal
     Satz      share of sentences without any word error

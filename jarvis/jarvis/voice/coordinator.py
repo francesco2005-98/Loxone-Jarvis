@@ -832,8 +832,8 @@ class Coordinator:
     def _stt_prompt(self, area_id: str | None = None) -> str:
         """Names the recognition should lean on, the speaking room first.
 
-        Kroko takes the first 48 as hotwords and Whisper the first 400 characters, so in a large house the
-        order decides which names help: the room the board is in, its devices and moods, then every Loxone
+        For Whisper, which reads the first 400 characters, so in a large house the order decides which names
+        help (Kroko leans on voice/wording.py instead): the room the board is in, its devices and moods, then every Loxone
         room, the other areas and audio zones, then the remaining devices.
         """
         house = self.house
