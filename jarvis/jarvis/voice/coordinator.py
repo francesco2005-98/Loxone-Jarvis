@@ -80,6 +80,10 @@ _HUSH = re.compile(
 )
 
 
+# A board sends audio every few hundredths of a second. Silent for this long means it is gone.
+STALL_S = 2.5
+
+
 @dataclass
 class Run:
     mic: "Mic"
@@ -93,6 +97,8 @@ class Run:
     trace: VoiceTrace | None = None
     spec_anchor: int = -1
     gen: int = 0
+    # When the board last sent audio (or the run began).
+    heard_at: float = field(default_factory=time.monotonic)
     # The prepared transcript at spec_anchor is a complete local order: a short pause is enough.
     fast: bool = False
 
@@ -215,6 +221,7 @@ class Coordinator:
         if mic.id in self.enroll and wake_word is None:
             run = Run(mic, None, "enroll", Endpointer(VadConfig(no_speech_timeout_ms=8000)), state="listening")
             self.runs[mic.id] = run
+            self._watch(run)
             mics.send(mic, "RUN_START")
             mics.send(mic, "STT_START")
             return 0
@@ -235,6 +242,10 @@ class Coordinator:
             self.house.events.log("mic", f"{mic.label} hat den Nachhall gehört", "kein neuer Befehl")
             self._nothing(mic, "Weckwort im Nachhall der letzten Ansage, kein neuer Befehl")
             return None
+        previous = self.runs.get(mic.id)
+        if previous is not None and previous.state in ("collecting", "listening"):
+            # The same board begins again: whatever it was streaming before is over.
+            await self.on_stop(mic, True)
         session = self.session(mic.area_id)
         busy = mic.area_id in self.speaking or session.phase in (Phase.THINKING, Phase.SPEAKING)
         if busy:
@@ -273,9 +284,34 @@ class Coordinator:
             elif len(session.candidates) == 1:
                 area_id = mic.area_id
                 asyncio.get_running_loop().call_later(ARBITRATION_WINDOW, self._decide, area_id)
+        self._watch(self.runs.get(mic.id))
         self._phase(mic.area_id)
         self._board(mic, "Weckwort angenommen, hört zu" if wake_word else "Hört ohne Weckwort zu (Nachfrage)")
         return 0
+
+    def _watch(self, run: Run | None) -> None:
+        if run is not None:
+            asyncio.get_running_loop().call_later(STALL_S, self._stalled, run)
+
+    def _stalled(self, run: Run) -> None:
+        """The sentence end is found in the audio. A board that stops sending would keep its Bereich listening
+        for good, and every other microphone there would be turned away."""
+        if run.state not in ("collecting", "listening"):
+            return
+        left = STALL_S - (time.monotonic() - run.heard_at)
+        if left > 0.05:
+            asyncio.get_running_loop().call_later(left, self._stalled, run)
+            return
+        self.house.events.log("mic", f"{run.mic.label} sendet keinen Ton mehr", "Aufnahme beendet")
+        if run.state == "collecting":
+            self.runs.pop(run.mic.id, None)
+            run.state = "done"
+            if run.area_id:
+                self.session(run.area_id).drop(run.mic.id)
+                self._phase(run.area_id)
+            self.house.mics.send(run.mic, "RUN_END")
+            return
+        self._finish(run, "end" if run.endpointer.speech_started else "timeout")
 
     def _warm_audio(self, area_id: str | None) -> None:
         if not area_id:
@@ -346,6 +382,7 @@ class Coordinator:
         run = self.runs.get(mic.id)
         if run is None or run.state == "done":
             return
+        run.heard_at = time.monotonic()
         self._level(mic, data)
         if run.state == "collecting":
             self.session(run.area_id).feed(mic.id, data)

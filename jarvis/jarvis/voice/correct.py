@@ -27,9 +27,12 @@ _KEEP = {
     "morgen", "abend", "immer", "wieder", "noch", "auch", "einfach",
     "vielleicht", "etwas", "alles", "diese", "dieser", "dieses",
     "oder", "aber", "denn", "weil", "dass", "wenn", "dann", "hier", "dort",
-    "oben", "unten", "links", "rechts",     "mach", "mache", "schalt", "schalte",
+    "oben", "unten", "links", "rechts", "mach", "mache", "schalt", "schalte",
     "fahr", "fahre", "stell", "stelle", "dimm", "dimme", "nach", "ach",
     "lass", "lasse", "warte", "moment",
+    # Order words close to a room or a name: "heller" and Keller, "alle" and Halle, "ganz" and Gang.
+    "heller", "dunkler", "alle", "allen", "aller", "ganz", "ganze", "ganzen", "halb", "gerade", "weiter", "warten",
+    "warmer", "kalter", "lauter", "leiser", "wetter", "bescheid", "sobald", "taglich",
 }
 _WORD = re.compile(r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\-]*")
 

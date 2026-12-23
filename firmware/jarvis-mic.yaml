@@ -6,7 +6,7 @@
 substitutions:
   name: jarvis-mic
   friendly_name: Jarvis Mikrofon
-  version: "1.0.2"
+  version: "1.0.3"
 
 esphome:
   name: ${name}
@@ -66,6 +66,8 @@ api:
         - ota.http_request.flash:
             url: !lambda return url;
             md5: !lambda return md5sum;
+        # Only reached when the update failed; a successful one restarts the board.
+        - script.execute: start_wake_word
 
 ota:
   - platform: http_request
@@ -186,6 +188,20 @@ script:
                   root["esphome_version"] = std::string(ESPHOME_VERSION);
 
 interval:
+  # Whatever stopped the wake word: a connected board that neither streams nor listens starts again.
+  - interval: 10s
+    then:
+      - if:
+          condition:
+            and:
+              - switch.is_on: wake_word_enabled
+              - voice_assistant.connected:
+              - not:
+                  - voice_assistant.is_running:
+              - not:
+                  - micro_wake_word.is_running:
+          then:
+            - script.execute: start_wake_word
   - interval: 60s
     then:
       - if:

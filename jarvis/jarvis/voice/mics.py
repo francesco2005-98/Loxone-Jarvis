@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 
 API_PORT = 6053
 KEY_PREFIX = "mic.key."
+LISTEN_CHECK_S = 0.6
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{1,62}$")
 
 
@@ -50,6 +51,8 @@ class Mic:
     services: dict[str, Any] = field(default_factory=dict)
     unsubscribe: Any = None
     level: float = 0.0
+    # Streams the board opened since start, to see whether "listen" arrived.
+    starts: int = 0
     # What the server last saw from this board: wake-ups since start, the last one, its outcome, the audio.
     diag: dict = field(default_factory=dict)
 
@@ -140,21 +143,40 @@ class MicManager:
         )
         mic.client = client
 
+        # An error in one of these would end the reconnecting for good and leave the board deaf until a restart.
         async def on_connect() -> None:
-            await self._on_connect(mic)
+            try:
+                await self._on_connect(mic)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("setting up %s failed", mic.name)
+                mic.connected = False
+                self.house.background(self._start_over(mic, client, exc), "mic start over")
 
         async def on_disconnect(expected: bool) -> None:
             mic.connected = False
             mic.unsubscribe = None
-            await self.house.coordinator.drop_mic(mic)
-            self.house.events.publish({"type": "mic", "mic": mic.public()})
-            if not expected:
-                self.house.events.log("mic", f"{mic.label} getrennt")
+            try:
+                await self.house.coordinator.drop_mic(mic)
+                self.house.events.publish({"type": "mic", "mic": mic.public()})
+                if not expected:
+                    self.house.events.log("mic", f"{mic.label} getrennt")
+            except Exception:  # noqa: BLE001
+                log.exception("disconnect of %s", mic.name)
 
         mic.reconnect = ReconnectLogic(
             client=client, on_connect=on_connect, on_disconnect=on_disconnect, name=mic.name
         )
         await mic.reconnect.start()
+
+    async def _start_over(self, mic: Mic, client: Any, exc: Exception) -> None:
+        """Connected, but the board never became ready: drop the link, so it is dialled again."""
+        if mic.client is not client:
+            return
+        try:
+            self.house.events.log("mic", f"{mic.label} war nicht bereit, neuer Versuch", str(exc)[:200])
+        except Exception:  # noqa: BLE001
+            log.exception("event log")
+        await self._connect(mic)
 
     async def _disconnect(self, mic: Mic) -> None:
         if mic.reconnect is not None:
@@ -190,7 +212,13 @@ class MicManager:
         coordinator = self.house.coordinator
 
         async def handle_start(conversation_id: str, flags: int, audio_settings: Any, wake_word: str | None):
-            return await coordinator.on_start(mic, conversation_id, wake_word)
+            mic.starts += 1
+            try:
+                return await coordinator.on_start(mic, conversation_id, wake_word)
+            except Exception:  # noqa: BLE001
+                # Without any answer the board waits for one forever.
+                log.exception("start from %s", mic.name)
+                return None
 
         async def handle_stop(abort: bool) -> None:
             await coordinator.on_stop(mic, abort)
@@ -284,12 +312,20 @@ class MicManager:
         if mic is None:
             return False
         mic.last_seen = time.time()
-        if mic.host != host:
-            mic.host = host
-            self._save(mic)
+        if mic.connected:
+            # It says hello although the link looks fine: it rebooted, or somebody else uses its name.
+            # The check now finds a dead link in seconds; the address only changes once the link is gone.
+            try:
+                mic.client.send_keepalive_now()
+            except Exception:  # noqa: BLE001
+                log.debug("keepalive failed", exc_info=True)
+        elif mic.host != host:
+            mic.host = host  # stored once the board with the right key answered there
             await self._connect(mic)
-        elif not mic.connected and mic.reconnect is None:
+        elif mic.reconnect is None:
             await self._connect(mic)
+        else:
+            mic.reconnect.notify_device_seen()
         return True
 
     async def remove(self, mic_id: str) -> None:
@@ -342,12 +378,20 @@ class MicManager:
 
     async def listen(self, mic: Mic) -> bool:
         """Open the microphone for the next sentence. One quiet retry: the board sometimes misses the first call."""
+        starts = mic.starts
         for attempt in (1, 2):
             if await self._listen_once(mic):
+                self.house.background(self._listen_again(mic, starts), "listen check")
                 return True
             if attempt == 1 and mic.connected:
                 await asyncio.sleep(0.3)
         return False
+
+    async def _listen_again(self, mic: Mic, starts: int) -> None:
+        """A board still closing its last stream drops the call without an error. Ask once more if none opened."""
+        await asyncio.sleep(LISTEN_CHECK_S)
+        if mic.connected and mic.starts == starts and mic.area_id not in self.house.coordinator.speaking:
+            await self._listen_once(mic)
 
     async def _listen_once(self, mic: Mic) -> bool:
         service = mic.services.get("listen")

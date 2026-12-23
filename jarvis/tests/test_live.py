@@ -415,7 +415,7 @@ def test_expired_followup_cannot_dispatch_a_late_segment(house):
     fake = _Fake(house, ["Mach das Licht aus"])
     session, _ = _session(house)
     session.phase = "followup"
-    session.until = time.monotonic() - 1
+    session.until = time.monotonic() - 3  # the sentence of 1.4 s began after the window had closed
     run(session._segment(_tone(1.4, 6000)))
     assert not fake.handled and session.phase == "idle"
 

@@ -6,6 +6,7 @@ after it is over, so the board can stop streaming.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -16,6 +17,11 @@ FRAME_BYTES = SAMPLE_RATE * FRAME_MS // 1000 * 2
 # Once someone talks, softer syllables well under the start threshold still count as speech.
 # A tight hold treated the end of a quiet word as silence and cut the sentence off.
 HOLD_DB = 8.0
+# Three quarters of a second that hardly change in level, well below the voice before it, are a hood or a running tap.
+# Speech never stays that even, so this does not cut quiet last syllables.
+EVEN_FRAMES = 24
+EVEN_SPAN_DB = 6.0
+BELOW_VOICE_DB = 12.0
 
 
 def frame_dbfs(frame: bytes) -> float:
@@ -72,6 +78,8 @@ class Endpointer:
         self._previous_level: float | None = None
         self._broadband_frames = 0
         self._loud_run = 0
+        self._voice_db = -120.0
+        self._recent: deque[float] = deque(maxlen=EVEN_FRAMES)
         self._silence_ms = 0
         self._elapsed_ms = 0
         self._speech_from = 0
@@ -138,6 +146,15 @@ class Endpointer:
             if not self.speech_started and self._elapsed_ms >= cfg.no_speech_timeout_ms:
                 return "timeout"
         else:
+            self._recent.append(level)
+            self._voice_db = max(level, self._voice_db - 0.02)
+            if (len(self._recent) == EVEN_FRAMES and max(self._recent) - min(self._recent) < EVEN_SPAN_DB
+                    and max(self._recent) < self._voice_db - BELOW_VOICE_DB
+                    and level > max(threshold - HOLD_DB, (self._noise if self._noise is not None else -120.0) + 3)):
+                self._noise = sum(self._recent) / EVEN_FRAMES
+                threshold = self._threshold()
+                self._silence_ms = EVEN_FRAMES * FRAME_MS
+                self._loud_run = 0
             hold_threshold = threshold - HOLD_DB
             if self._noise is not None:
                 hold_threshold = max(hold_threshold, self._noise + 3)

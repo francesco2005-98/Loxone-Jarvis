@@ -160,6 +160,7 @@ class LiveSession:
         self._tasks = set()
         self._job: asyncio.Task | None = None
         self._gen = 0
+        self._epoch = 0
 
     # ----------------------------------------------------------- browser
     def _spawn(self, coroutine):
@@ -170,6 +171,7 @@ class LiveSession:
 
     async def cancel_turns(self):
         self._gen += 1
+        self._epoch += 1
         pending = tuple(self._tasks)
         for task in pending:
             task.cancel()
@@ -351,15 +353,24 @@ class LiveSession:
     async def run(self) -> None:
         await self.send({"type": "state", "phase": self.phase})
         while True:
-            timeout = None
-            if self.phase in ("listening", "followup") and (self._job is None or self._job.done()):
-                timeout = max(0.05, self.until - time.monotonic())
             try:
-                segment, key = await asyncio.wait_for(self.queue.get(), timeout)
+                segment, key = await asyncio.wait_for(self.queue.get(), 0.25)
             except asyncio.TimeoutError:
-                self.session.reset()
-                await self._state("idle")
+                idle = self._job is None or self._job.done()
+                # A sentence begun inside the window is still being spoken: let it finish.
+                if (self.phase in ("listening", "followup") and idle and not self.segmenter.speaking
+                        and time.monotonic() > self.until):
+                    self.session.reset()
+                    await self._state("idle")
                 continue
+            await self._next(segment, key)
+
+    async def _next(self, segment: bytes, key: tuple[int, int]) -> None:
+        """Hand over the next sentence, after the one before it left recognition. A cough must not replace a command."""
+        epoch = self._epoch
+        while self._job and not self._job.done() and self.phase not in ("thinking", "speaking"):
+            await asyncio.sleep(0.03)
+        if epoch == self._epoch:
             self._dispatch(segment, key)
 
     def _dispatch(self, segment: bytes, key: tuple[int, int]) -> None:
@@ -433,7 +444,7 @@ class LiveSession:
         transcribed = time.monotonic()
         if self.phase not in ("thinking", "speaking"):
             # He finished while we were listening: the sentence is an ordinary next command.
-            self._dispatch(segment, key)
+            await self._next(segment, key)
             return
         if not woke:
             return
@@ -466,7 +477,9 @@ class LiveSession:
             await self._end()
 
     async def _segment(self, pcm: bytes, key: tuple[int, int] | None = None, gen: int | None = None) -> None:
-        if self.phase in ("listening", "followup") and time.monotonic() > self.until:
+        # What counts is when the sentence began, not when its closing pause was over.
+        spoken_from = dict(self.segmenter.speech_ends).get(key, time.monotonic()) - len(pcm) / 32000
+        if self.phase in ("listening", "followup") and spoken_from > self.until:
             await self._end()
         started = time.monotonic()
         spec, self._spec = self._spec, None
