@@ -1,5 +1,5 @@
-import { api, ApiError, Live } from "./api.js";
-import { $, clear, h, modal, toast } from "./dom.js";
+import { api, ApiError, Live, sessionEnded } from "./api.js";
+import { $, busy, calm, clear, h, modal, toast } from "./dom.js";
 import { Scene } from "./scene.js";
 import overview from "./pages/overview.js";
 import ai from "./pages/ai.js";
@@ -8,6 +8,7 @@ import loxone from "./pages/loxone.js";
 import livePage from "./pages/live.js";
 import logs from "./pages/logs.js";
 import agenda from "./pages/agenda.js";
+import help from "./pages/help.js";
 
 const PAGES = {
   overview: { module: overview, hash: "uebersicht", footer: "01 / NEURAL COMMAND CENTER" },
@@ -15,10 +16,13 @@ const PAGES = {
   mics: { module: mics, hash: "mikrofone", footer: "03 / VOICE IS THE INTERFACE" },
   loxone: { module: loxone, hash: "loxone", footer: "04 / CONNECTED TO YOUR WORLD" },
   agenda: { module: agenda, hash: "ablaeufe", footer: "05 / EVERYTHING IN ITS TIME" },
-  live: { module: livePage, hash: "live", footer: "06 / LIVE" },
-  logs: { module: logs, hash: "logs", footer: "07 / WHERE THE TIME GOES" },
+  help: { module: help, hash: "sagen", footer: "06 / JUST SAY IT" },
+  live: { module: livePage, hash: "live", footer: "07 / LIVE" },
+  logs: { module: logs, hash: "logs", footer: "08 / WHERE THE TIME GOES" },
 };
-const ORDER = ["overview", "ai", "mics", "loxone", "agenda", "live", "logs"];
+const ORDER = ["overview", "ai", "mics", "loxone", "agenda", "help", "live", "logs"];
+const GATE_TITLE = "Dein Zuhause denkt mit.";
+const GATE_TAG = "DEINE KI. DEINE STIMME. DEINE KONTROLLE.";
 const PHASE_RANK = { speaking: 5, listening: 4, collecting: 4, thinking: 3, followup: 2, idle: 0 };
 
 const live = new Live();
@@ -29,6 +33,8 @@ let entered = false;
 let routeToken = 0;
 let livePhase = null;
 const LEAVE_MS = 260;
+// The cookie of a wall tablet that is never reloaded would run out after seven days.
+const RENEW_MS = 12 * 3600 * 1000;
 
 const ctx = {
   api,
@@ -111,8 +117,15 @@ async function route() {
   const id = ORDER.find((key) => PAGES[key].hash === hash) || "overview";
   if (current && current.id === id) return;
   const token = ++routeToken;
-  for (const btn of document.querySelectorAll("#nav button")) btn.classList.toggle("active", btn.dataset.page === id);
-  moveUnderline(document.querySelector(`#nav button[data-page="${id}"]`));
+  for (const btn of document.querySelectorAll("#nav button")) {
+    btn.classList.toggle("active", btn.dataset.page === id);
+    if (btn.dataset.page === id) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  }
+  const button = document.querySelector(`#nav button[data-page="${id}"]`);
+  moveUnderline(button);
+  const nav = $("#nav"); // On a phone the row of pages is wider than the screen.
+  nav.scrollTo({ left: button.offsetLeft - (nav.clientWidth - button.offsetWidth) / 2, behavior: calm.matches ? "auto" : "smooth" });
   $("#foot-center").textContent = PAGES[id].footer;
   $("#foot-progress").style.setProperty("width", `${((ORDER.indexOf(id) + 1) / ORDER.length) * 100}%`);
   if (id !== "overview" && id !== "live") backgroundGlobe();
@@ -130,7 +143,7 @@ async function route() {
   const view = clear($("#view"));
   const instance = PAGES[id].module(view, ctx) || {};
   current = { id, instance };
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: calm.matches ? "auto" : "smooth" });
 }
 
 function clock() {
@@ -154,6 +167,14 @@ async function enter(short) {
   route();
   clock();
   setInterval(clock, 30000);
+  let renewed = Date.now();
+  const renew = () => {
+    if (document.hidden || Date.now() - renewed < RENEW_MS) return;
+    renewed = Date.now();
+    sessionEnded();
+  };
+  setInterval(renew, 600000);
+  document.addEventListener("visibilitychange", renew);
 }
 
 function showGate(setup) {
@@ -179,15 +200,18 @@ function showGate(setup) {
       err.textContent = "Die Passwörter stimmen nicht überein.";
       return;
     }
-    try {
-      await api(setup ? "/setup" : "/login", { method: "POST", body: { password: pw.value } });
-      pw.value = "";
-      pw2.value = "";
-      enter(false);
-    } catch (e) {
-      err.textContent = e.message;
-      pw.select();
-    }
+    if ($("#gate-submit").disabled) return;
+    await busy($("#gate-submit"), async () => {
+      try {
+        await api(setup ? "/setup" : "/login", { method: "POST", body: { password: pw.value } });
+        pw.value = "";
+        pw2.value = "";
+        enter(false);
+      } catch (e) {
+        err.textContent = e.message;
+        pw.select();
+      }
+    });
   });
 }
 
@@ -258,11 +282,23 @@ async function boot() {
     await api("/logout", { method: "POST" }).catch(() => {});
     location.reload();
   });
-  let session = { authenticated: false, setup_required: false, version: "" };
-  try {
-    session = await api("/session");
-  } catch (e) {
-    toast(`Jarvis nicht erreichbar: ${e.message}`, "bad");
+  let session = null;
+  while (!session) {
+    try {
+      session = await api("/session");
+    } catch {
+      // Asking for the password now would be wrong: nobody can check it. Usually Jarvis is just restarting.
+      $("#gate").classList.remove("hidden");
+      $("#gate-form").style.setProperty("display", "none");
+      $("#gate-title").textContent = "Jarvis ist gerade nicht erreichbar.";
+      $("#gate-tag").textContent = "ES WIRD WEITER VERSUCHT";
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+  $("#gate-form").style.removeProperty("display");
+  if (!session.authenticated) {
+    $("#gate-title").textContent = GATE_TITLE;
+    $("#gate-tag").textContent = GATE_TAG;
   }
   $("#gate-version").textContent = `JARVIS OS ${session.version || ""}`;
   $("#foot-left").textContent = `JARVIS OS / ${session.version || ""}`;

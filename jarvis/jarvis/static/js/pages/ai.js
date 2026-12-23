@@ -1,4 +1,4 @@
-import { busy, card, clear, confirmDialog, form, h, pageHead, pill, selectEl, timeAgo, toast, toggle } from "../dom.js";
+import { busy, card, clear, confirmDialog, form, h, number, pageHead, pill, selectEl, timeAgo, toast, toggle } from "../dom.js";
 
 export default function ai(view, ctx) {
   const root = h("div", { class: "page" });
@@ -236,7 +236,7 @@ export default function ai(view, ctx) {
   playDe.addEventListener("click", () => preview("de", voiceDe, playDe));
   playEn.addEventListener("click", () => preview("en", voiceEn, playEn));
   speed.addEventListener("input", () => {
-    speedLabel.textContent = `${Number(speed.value).toFixed(2)}×`;
+    speedLabel.textContent = `${number(speed.value, 2)}×`;
   });
 
   keyClear.addEventListener("click", async () => {
@@ -359,7 +359,7 @@ export default function ai(view, ctx) {
       tuneForm.ready();
       ctx.api("/phrases").then(renderPhrases).catch(() => {});
       voiceForm.put(speed, v["voice.speed"]);
-      speedLabel.textContent = `${Number(speed.value).toFixed(2)}×`;
+      speedLabel.textContent = `${number(speed.value, 2)}×`;
       if (!geminiForm.touched) {
         fill(modelSelect, [{ value: v["gemini.model"], label: v["gemini.model"] }], v["gemini.model"]);
         fillFallback([], v["gemini.fallback_model"]);

@@ -45,20 +45,40 @@ export function toast(message, kind = "info") {
   setTimeout(() => el.remove(), kind === "bad" ? 6500 : 3500);
 }
 
+const FOCUSABLE = "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary";
+
 export function modal({ title, body, actions = [], onClose }) {
+  const before = document.activeElement;
+  let open = true;
   const close = () => {
+    if (!open) return;
+    open = false;
     backdrop.remove();
+    if (before && before.isConnected) before.focus({ preventScroll: true });
     document.removeEventListener("keydown", onKey);
     window.removeEventListener("hashchange", close);
     if (onClose) onClose();
   };
   const onKey = (e) => {
+    if (backdrop !== document.body.querySelector(":scope > .backdrop:last-of-type")) return; // Only the dialog on top.
     if (e.key === "Escape") close();
+    if (e.key !== "Tab") return;
+    // The page behind the dialog stays out of reach of the keyboard.
+    const stops = [...box.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+    if (!stops.length) return;
+    const last = stops[stops.length - 1];
+    if (!box.contains(document.activeElement)) {
+      e.preventDefault();
+      stops[0].focus();
+    } else if (e.shiftKey ? document.activeElement === stops[0] : document.activeElement === last) {
+      e.preventDefault();
+      (e.shiftKey ? last : stops[0]).focus();
+    }
   };
   const buttons = actions.map((a) =>
     h("button", { class: `btn ${a.kind || ""}`, type: "button", on: { click: () => a.onClick(close) } }, a.label),
   );
-  const box = h("div", { class: "modal", role: "dialog", "aria-modal": "true" }, h("h3", {}, title), body, h("div", { class: "actions" }, buttons));
+  const box = h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title }, h("h3", {}, title), body, h("div", { class: "actions" }, buttons));
   const backdrop = h("div", { class: "backdrop", on: { mousedown: (e) => e.target === backdrop && close() } }, box);
   document.body.append(backdrop);
   document.addEventListener("keydown", onKey);
@@ -83,22 +103,31 @@ export function confirmDialog(title, text, label = "Bestätigen") {
   });
 }
 
+export const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+export function number(value, decimals = 0) {
+  return Number(value).toLocaleString("de-DE", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
 export function countUp(el, to, { duration = 1100, decimals = 0 } = {}) {
   const target = Number(to);
   if (!Number.isFinite(target)) {
     el.textContent = to ?? "–";
     return;
   }
-  if (el.dataset.counted === "1") {
-    el.textContent = target.toFixed(decimals);
+  if (el.dataset.counted === "1" || calm.matches) {
+    el.dataset.shown = String(target);
+    el.textContent = number(target, decimals);
     return;
   }
   el.dataset.counted = "1";
+  el.dataset.shown = String(target);
   const start = performance.now();
   const step = (now) => {
+    if (el.dataset.shown !== String(target)) return; // A newer value has arrived meanwhile.
     const t = Math.min(1, (now - start) / duration);
     const eased = 1 - Math.pow(1 - t, 3);
-    el.textContent = (target * eased).toFixed(decimals);
+    el.textContent = number(target * eased, decimals);
     if (t < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
@@ -163,6 +192,7 @@ export function form(button, ...inputs) {
     get touched() {
       return touched.size > 0;
     },
+    changed: (input) => touched.has(fields[inputs.indexOf(input)]),
     put(input, value) {
       const el = fields[inputs.indexOf(input)];
       if (touched.has(el)) return;

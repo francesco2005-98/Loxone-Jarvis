@@ -27,7 +27,7 @@ jobs:
       - name: Interface scripts parse
         run: |
           mkdir -p /tmp/js
-          for f in $(find jarvis/jarvis/static/js -name '*.js'); do
+          for f in $(find jarvis/jarvis/static -name '*.js' -not -path '*/vendor/*'); do
             cp "$f" "/tmp/js/$(echo "$f" | tr '/' '_').mjs"
           done
           for f in /tmp/js/*.mjs; do node --check "$f"; done
@@ -51,7 +51,7 @@ jobs:
             -e JARVIS_SECRET_KEY=ci-only-secret-key-0123456789abcdef \
             -e JARVIS_PIPER_URL=http://piper:5000 \
             -e JARVIS_TRUSTED_NETWORKS=0.0.0.0/0 \
-            --read-only --tmpfs /tmp -v jarvis-ci-data:/data loxone-jarvis/jarvis:ci
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true -v jarvis-ci-data:/data loxone-jarvis/jarvis:ci
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8500/health; then break; fi
             sleep 2
@@ -64,8 +64,18 @@ jobs:
           done
           docker exec jarvis python -c "import urllib.request,json; r=urllib.request.Request('http://piper:5000/synthesize', data=json.dumps({'text':'Guten Abend.','voice':'de_DE-thorsten-high'}).encode(), headers={'Content-Type':'application/json'}); d=urllib.request.urlopen(r).read(); assert d[:4]==b'RIFF'; print(len(d), 'bytes')"
           docker exec jarvis python -c "from jarvis.voice.stt import Recognizer; from pathlib import Path; r=Recognizer(Path('/models')); r.preload('small'); import numpy as np; t=r.transcribe(np.zeros(16000, dtype='<i2').tobytes(), model='small', language='de'); print('stt ok', t)"
+          docker exec jarvis python -c "from jarvis.voice.stt import Recognizer, KROKO; from pathlib import Path; import numpy as np; r=Recognizer(Path('/models')); r.preload(KROKO); print('kroko ok', r.transcribe(np.zeros(16000, dtype='<i2').tobytes(), model=KROKO, language='de'))"
           docker exec jarvis python -c "from jarvis.voice.speaker import SpeakerRecognizer; from pathlib import Path; import numpy as np; s=SpeakerRecognizer(Path('/models/speaker/wespeaker_en_voxceleb_resnet34_LM.onnx')); e=s.embed((np.random.randn(32000)*3000).astype('<i2').tobytes()); print('speaker dim', e.shape)"
+          # Ends cleanly within the grace period, and starts again on the same volume.
+          docker stop -t 20 jarvis
           docker logs jarvis 2>&1 | tail -n 30
+          test "$(docker inspect -f '{{.State.ExitCode}}' jarvis)" = 0
+          docker start jarvis
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8500/health; then exit 0; fi
+            sleep 2
+          done
+          exit 1
 
   deploy:
     # Asks Coolify to redeploy once tests and images are green. Runs only on main and only when both

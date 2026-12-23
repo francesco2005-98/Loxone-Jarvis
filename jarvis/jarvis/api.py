@@ -4,17 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from pydantic_core import PydanticCustomError
+from starlette.websockets import WebSocketState
 
-from . import __version__, location
+from . import __version__, examples, location, tryout
+from .areas import Area
 from .brain.gemini import BrainUnavailable
 from .brain.tools import Turn
+from .events import OVERFLOW
 from .house import House
 from .lists import list_name
 from .loxone.catalog import ActionError
@@ -24,6 +30,8 @@ from .security import SESSION_COOKIE, SESSION_TTL, LoginLimiter
 from .settings import SECRET_KEYS, SettingsError
 from .voice.live import LiveSession
 from .voice.mics import PairError
+
+log = logging.getLogger(__name__)
 
 RECOMMENDATION = {
     "board": "Seeed XIAO ESP32-S3 Sense",
@@ -41,34 +49,57 @@ RECOMMENDATION = {
 }
 
 
-class PasswordBody(BaseModel):
+def _readable(value: Any) -> bool:
+    """False for text that cannot be stored: half an emoji or a zero byte, as only a broken client sends it."""
+    if isinstance(value, str):
+        return "\x00" not in value and not any("\ud800" <= c <= "\udfff" for c in value)
+    if isinstance(value, dict):
+        return all(_readable(k) and _readable(v) for k, v in value.items())
+    return all(_readable(v) for v in value) if isinstance(value, list) else True
+
+
+class Body(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def _check(cls, data: Any) -> Any:
+        if not _readable(data):
+            raise PydanticCustomError("string_unicode", "unreadable")
+        return data
+
+
+class PasswordBody(Body):
     password: str = Field(max_length=200)
 
 
-class ChangePasswordBody(BaseModel):
+class ChangePasswordBody(Body):
     current: str = Field(max_length=200)
     password: str = Field(max_length=200)
 
 
-class SentenceBody(BaseModel):
+class SentenceBody(Body):
     text: str = Field(max_length=300)
     area: str | None = None
 
 
-class ListBody(BaseModel):
+class NoteBody(Body):
+    text: str = Field(min_length=1, max_length=4000)
+    person: str | None = None
+
+
+class ListBody(Body):
     list: str = Field(max_length=60)
     text: str = Field(max_length=100)
 
 
-class EnabledBody(BaseModel):
+class EnabledBody(Body):
     enabled: bool
 
 
-class SettingsBody(BaseModel):
+class SettingsBody(Body):
     values: dict[str, Any]
 
 
-class SecretBody(BaseModel):
+class SecretBody(Body):
     key: str
     value: str = Field(default="", max_length=500)
 
@@ -85,60 +116,60 @@ def sanitize_structure(data: Any) -> Any:
     return data
 
 
-class LocationQuery(BaseModel):
+class LocationQuery(Body):
     query: str = Field(min_length=2, max_length=200)
 
 
-class Coordinates(BaseModel):
+class Coordinates(Body):
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
 
 
-class PreviewBody(BaseModel):
+class PreviewBody(Body):
     lang: str = "de"
     voice: str | None = None
     text: str | None = Field(default=None, max_length=300)
 
 
-class PersonBody(BaseModel):
+class PersonBody(Body):
     name: str = Field(max_length=60)
     anrede: str = "name"
     notes: str = Field(default="", max_length=4000)
 
 
-class EnrollBody(BaseModel):
+class EnrollBody(Body):
     mic_id: str
 
 
-class AreaBody(BaseModel):
+class AreaBody(Body):
     name: str | None = Field(default=None, max_length=40)
     zone_uuid: str | None = None
     main_light: str | None = None
     rooms: list[str] | None = None
 
 
-class AnnounceBody(BaseModel):
+class AnnounceBody(Body):
     area_id: str
     text: str | None = Field(default=None, max_length=300)
     lang: str = "de"
 
 
-class MicBody(BaseModel):
+class MicBody(Body):
     name: str | None = Field(default=None, max_length=40)
     area_id: str | None = None
 
 
-class PairBody(BaseModel):
+class PairBody(Body):
     ip: str = Field(max_length=64)
     name: str = Field(max_length=64)
 
 
-class SampleBody(BaseModel):
+class SampleBody(Body):
     area: str
     source: str
 
 
-class ControlBody(BaseModel):
+class ControlBody(Body):
     voice_feedback: dict[str, dict] | None = None
     voice_commands: dict[str, str] | None = None
     allowed: bool | None = None
@@ -147,7 +178,7 @@ class ControlBody(BaseModel):
     light_kind: str | None = None
 
 
-class BulkBody(BaseModel):
+class BulkBody(Body):
     group: str
     allowed: bool
 
@@ -249,6 +280,63 @@ def build_router(house: House) -> APIRouter:
         house.events.publish({"type": "lists"})
         return {"ok": True}
 
+    # ------------------------------------------------------------------ notes
+    @router.get("/notes", dependencies=auth)
+    async def notes() -> dict:
+        """Line by line, as Jarvis stores them: the household first, then everybody."""
+        lines = lambda text: [line.strip() for line in text.splitlines() if line.strip()]  # noqa: E731
+        return {"notes": [{"person": None, "name": "Haushalt", "items": lines(house.settings.get("house.notes"))},
+                          *({"person": p["id"], "name": p["name"], "items": lines(p["notes"])} for p in house.people.list())]}
+
+    @router.post("/notes", dependencies=auth)
+    async def add_note(body: NoteBody) -> dict:
+        text = " ".join(body.text.split())
+        if not text:
+            raise HTTPException(400, "Die Notiz ist leer.")
+        if len(text) > 300:
+            raise HTTPException(400, "Eine Notiz hat höchstens 300 Zeichen.")
+        if body.person and house.people.get(body.person) is None:
+            raise HTTPException(404, "Person nicht gefunden")
+        area = next(iter(house.areas.list()), Area("", "", None, None))
+        turn = Turn(area=area, lang="de", text=text, person_id=body.person)
+        if not house.household.remember(turn, text, personal=bool(body.person)):
+            raise HTTPException(400, "Das Notizbuch ist voll. Erst eine alte Notiz löschen.")
+        house.events.publish({"type": "notes"})
+        return {"ok": True}
+
+    @router.delete("/notes", dependencies=auth)
+    async def remove_note(body: NoteBody) -> dict:
+        person = house.people.get(body.person) if body.person else None
+        if body.person and person is None:
+            raise HTTPException(404, "Person nicht gefunden")
+        old = person["notes"] if person else house.settings.get("house.notes")
+        rest = [line for line in old.splitlines() if line.strip() != body.text.strip()]
+        if len(rest) == len(old.splitlines()):
+            raise HTTPException(404, "Notiz nicht gefunden")
+        if person:
+            house.people.update(person["id"], person["name"], person["anrede"], "\n".join(rest))
+        else:
+            house.settings.update({"house.notes": "\n".join(rest)})
+        house.events.publish({"type": "notes"})
+        return {"ok": True}
+
+    # -------------------------------------------------------- what can I say?
+    @router.get("/examples", dependencies=auth)
+    async def example_sentences() -> dict:
+        return {"topics": examples.for_house(house)}
+
+    @router.post("/understand", dependencies=auth)
+    async def understand(body: SentenceBody) -> dict:
+        """How Jarvis would understand a sentence. Works on a copy of the house: nothing is switched or stored."""
+        if not body.text.strip():
+            raise HTTPException(400, "Erst einen Satz eingeben.")
+        area = house.areas.get(body.area) if body.area else next(iter(house.areas.list()), None)
+        try:
+            return await tryout.understand(house, body.text.strip(), area)
+        except (OSError, sqlite3.Error) as exc:
+            log.warning("tryout failed: %s", exc)
+            raise HTTPException(503, "Ausprobieren ist gerade nicht möglich: kein Platz im Zwischenspeicher.") from exc
+
     # ---------------------------------------------------------------- session
     @router.get("/session")
     async def session(request: Request, response: Response) -> dict:
@@ -283,13 +371,15 @@ def build_router(house: House) -> APIRouter:
         peer = request.client.host if request.client else ""
         if limiter.blocked(ip) or peers.blocked(peer):
             raise HTTPException(429, "Zu viele Versuche. Bitte fünf Minuten warten.")
-        if not house.auth.check_password(body.password):
-            limiter.fail(ip)
-            peers.fail(peer)
+        # Counted before the slow check, or a burst of requests would all pass while the first one is still being checked.
+        limiter.fail(ip)
+        peers.fail(peer)
+        if not await asyncio.to_thread(house.auth.check_password, body.password):
             await asyncio.sleep(0.8)
             house.events.log("security", "Fehlgeschlagene Anmeldung", ip)
             raise HTTPException(401, "Passwort falsch")
         limiter.reset(ip)
+        peers.undo(peer)
         house.certs.observe(request.headers.get("host"))
         response = JSONResponse({"ok": True})
         set_cookie(response, house.auth.create_session(ip))
@@ -311,8 +401,13 @@ def build_router(house: House) -> APIRouter:
 
     @router.post("/password", dependencies=auth)
     async def change_password(body: ChangePasswordBody, request: Request) -> Response:
-        if not house.auth.check_password(body.current):
+        ip = ip_of(request)
+        if limiter.blocked(ip):
+            raise HTTPException(429, "Zu viele Versuche. Bitte fünf Minuten warten.")
+        limiter.fail(ip)
+        if not await asyncio.to_thread(house.auth.check_password, body.current):
             raise HTTPException(401, "Aktuelles Passwort falsch")
+        limiter.reset(ip)
         try:
             house.auth.set_password(body.password)
         except ValueError as exc:
@@ -855,18 +950,31 @@ def build_router(house: House) -> APIRouter:
         session = LiveSession(house, ws.send_json)
         house.live_sessions.add(session)
         worker = asyncio.create_task(session.run(), name="live-voice")
+        failed_at = -60.0
         try:
             while True:
                 message = await ws.receive()
                 if message["type"] == "websocket.disconnect":
                     break
-                if message.get("bytes"):
-                    session.feed(message["bytes"])
-                elif message.get("text"):
-                    data = json.loads(message["text"])
-                    if isinstance(data, dict):
-                        await session.command(data)
-        except (WebSocketDisconnect, RuntimeError, ValueError):
+                # One broken message or one failing moment of the recognition must not cost the tablet its channel.
+                try:
+                    if message.get("bytes"):
+                        session.feed(message["bytes"])
+                    elif message.get("text"):
+                        data = json.loads(message["text"])
+                        if isinstance(data, dict):
+                            await session.command(data)
+                except WebSocketDisconnect:
+                    break
+                except (ValueError, RecursionError):
+                    log.debug("unreadable message on the live channel")
+                except Exception:  # noqa: BLE001
+                    if time.monotonic() - failed_at > 60:  # Fifty packets a second would fill the log.
+                        failed_at = time.monotonic()
+                        log.exception("live audio or command failed")
+                    if ws.application_state is not WebSocketState.CONNECTED:
+                        break
+        except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
             sockets.pop(ws, None)
@@ -883,13 +991,22 @@ def build_router(house: House) -> APIRouter:
         await ws.accept()
         sockets[ws] = ws.cookies.get(SESSION_COOKIE)
         queue = house.events.subscribe()
-        await ws.send_json({"type": "hello", "status": status(), "ts": time.time()})
+        checked = time.monotonic()
         try:
+            await ws.send_json({"type": "hello", "status": status(), "ts": time.time()})
             while True:
                 try:
                     message = await asyncio.wait_for(queue.get(), timeout=20)
                 except asyncio.TimeoutError:
                     message = {"type": "status", "status": status()}
+                if message is OVERFLOW:
+                    await ws.close(code=1013)
+                    break
+                if time.monotonic() - checked > 60:
+                    checked = time.monotonic()
+                    await close_ended_sessions()  # Also those that simply ran out.
+                    if ws not in sockets:
+                        break
                 await ws.send_json(message)
         except (WebSocketDisconnect, RuntimeError):
             pass

@@ -228,6 +228,7 @@ export default function logsPage(view, ctx) {
   load();
   return {
     onLive(msg) {
+      if (msg.type === "hello") load(); // Sentences spoken while the connection was gone.
       if (msg.type !== "voicelog") return;
       entries.unshift(msg.entry);
       render();

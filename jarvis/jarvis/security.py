@@ -120,14 +120,26 @@ class LoginLimiter:
         self._failures: dict[str, deque[float]] = defaultdict(deque)
 
     def blocked(self, ip: str) -> bool:
-        queue = self._failures[ip]
+        queue = self._failures.get(ip)
+        if queue is None:
+            return False
         now = time.monotonic()
         while queue and now - queue[0] > self.window:
             queue.popleft()
+        if not queue:
+            del self._failures[ip]
         return len(queue) >= self.attempts
 
     def fail(self, ip: str) -> None:
+        if len(self._failures) > 1000:  # Addresses can be made up; the table must not grow with them.
+            for known in list(self._failures):
+                self.blocked(known)
         self._failures[ip].append(time.monotonic())
+
+    def undo(self, ip: str) -> None:
+        """Take one counted attempt back: the password was right."""
+        if self._failures.get(ip):
+            self._failures[ip].pop()
 
     def reset(self, ip: str) -> None:
         self._failures.pop(ip, None)
@@ -185,6 +197,39 @@ class LanOnlyMiddleware:
             return
         scope.setdefault("state", {})["client_ip"] = ip
         await self.app(scope, receive, send)
+
+
+class BodyLimitMiddleware:
+    """Refuses oversized requests before they fill the memory. Nothing in the interface sends more than a few kilobytes."""
+
+    def __init__(self, app: ASGIApp, limit: int = 1 << 20):
+        self.app = app
+        self.limit = limit
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        refusal = JSONResponse({"detail": "Die Anfrage ist zu groß"}, status_code=413)
+        declared = next((v for k, v in scope.get("headers", []) if k.lower() == b"content-length"), b"0")
+        if declared.isdigit() and int(declared) > self.limit:
+            await refusal(scope, receive, send)
+            return
+        size, more = 0, scope.get("method") not in ("GET", "HEAD", "OPTIONS")
+        messages = []
+        while more:
+            message = await receive()
+            messages.append(message)
+            size += len(message.get("body", b""))
+            more = message["type"] == "http.request" and message.get("more_body", False)
+            if size > self.limit:
+                await refusal(scope, receive, send)
+                return
+
+        async def replay():
+            return messages.pop(0) if messages else await receive()
+
+        await self.app(scope, replay, send)
 
 
 class HardeningMiddleware(BaseHTTPMiddleware):

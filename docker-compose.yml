@@ -30,8 +30,17 @@ services:
       # Microphones: address hello and firmware updates.
       - "${JARVIS_DEVICE_PORT:-8765}:${JARVIS_DEVICE_PORT:-8765}"
     depends_on:
+      # Not service_healthy: without a voice the house still switches, and Jarvis tries Piper again by itself.
       piper:
-        condition: service_healthy
+        condition: service_started
+    # Jarvis stores its history and closes the boards before it ends.
+    stop_grace_period: 20s
+    # Months of messages must not fill the disk of the server.
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     read_only: true
     tmpfs:
       - /tmp
@@ -44,6 +53,7 @@ services:
     build:
       context: ./piper
     restart: unless-stopped
+    logging: *logging
     expose:
       - "5000"
     read_only: true
