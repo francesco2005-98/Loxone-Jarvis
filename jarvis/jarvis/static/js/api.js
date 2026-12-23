@@ -18,7 +18,16 @@ const FIELD_NAMES = {
   "announce.volume": "Ansage-Lautstärke", "announce.silence_ms": "Stille vor Ansage",
 };
 
-export async function api(path, { method = "GET", body, raw = false } = {}) {
+// A second click while the first one is still on its way gets the same answer instead of a second area or person.
+const running = new Map();
+export function api(path, options = {}) {
+  if ((options.method || "GET") === "GET" || options.raw) return request(path, options);
+  const key = `${options.method} ${path} ${JSON.stringify(options.body)}`;
+  if (!running.has(key)) running.set(key, request(path, options).finally(() => running.delete(key)));
+  return running.get(key);
+}
+
+async function request(path, { method = "GET", body, raw = false } = {}) {
   const options = { method, headers: {}, credentials: "same-origin", cache: "no-store" };
   if (method !== "GET") options.headers["X-Jarvis"] = "1";
   if (body !== undefined) {

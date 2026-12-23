@@ -1,4 +1,4 @@
-import { busy, card, clear, confirmDialog, countUp, form, h, pageHead, pill, redraw, selectEl, svg, timeAgo, toast, toggle } from "../dom.js";
+import { busy, card, clear, confirmDialog, countUp, form, h, number, pageHead, pill, redraw, selectEl, svg, timeAgo, toast, toggle } from "../dom.js";
 
 const GROUPS = [
   { id: "light", label: "Licht", unit: "Kreise", count: (c) => c.light },
@@ -30,8 +30,8 @@ export default function loxonePage(view, ctx) {
   root.append(pageHead("Dein Miniserver. Deine Räume. Eine nahtlose Verbindung."));
 
   let controls = [];
-  const areaForSample = h("select", { "aria-label": "Diagnosebereich" });
-  const sourceForSample = h("select", { "aria-label": "Mikrofonquelle" },
+  const areaForSample = h("select", { class: "select", "aria-label": "Diagnosebereich" });
+  const sourceForSample = h("select", { class: "select", "aria-label": "Mikrofonquelle" },
     h("option", {value: "esp"}, "ESP-Mikrofon"), h("option", {value: "browser"}, "Browser"));
   const sampleState = h("span");
   const sampleBox = h("p");
@@ -40,19 +40,19 @@ export default function loxonePage(view, ctx) {
     const url = URL.createObjectURL(blob);
     sampleBox.replaceChildren(h("audio", { controls: true, src: url }), " ", h("a", { href: url, download: "sprachdiagnose.wav" }, "Speichern"));
   }
-  const sampleAction = (label, method) => h("button", {type: "button", on: {click: async () => {
+  const sampleAction = (label, method) => h("button", {class: "btn small", type: "button", on: {click: async () => {
     try {
       const state = await ctx.api("/voice/sample", {method,
         ...(method === "POST" ? {body: {area: areaForSample.value, source: sourceForSample.value}} : {})});
       sampleState.textContent = state.expires
-        ? (state.available ? "Aufnahme verfügbar bis " : "Wartet auf eine Äußerung bis ") + new Date(state.expires * 1000).toLocaleTimeString()
+        ? (state.available ? "Aufnahme verfügbar bis " : "Wartet auf eine Äußerung bis ") + new Date(state.expires * 1000).toLocaleTimeString("de-DE")
         : "Keine Aufnahme aktiviert.";
     } catch (e) { toast(e.message, "bad"); }
   }}}, label);
-  const diagnosis = h("details", {}, h("summary", {}, "Sprachdiagnose"),
+  const diagnosis = h("details", {class: "diagnosis"}, h("summary", {}, "Sprachdiagnose"),
     h("p", {}, "Eine angesprochene Äußerung im gewählten Bereich aufnehmen. Aktivierung gilt 60 Sekunden. Maximal 15 Sekunden Audio, zehn Minuten im Arbeitsspeicher. Zugriff nur nach Anmeldung."),
-    areaForSample, sourceForSample, sampleAction("Einmal aufnehmen", "POST"), sampleAction("Status", "GET"),
-    sampleAction("Löschen", "DELETE"), h("button", {type: "button", on: {click: openSample}}, "Aufnahme anhören"), sampleState, sampleBox,
+    areaForSample, sourceForSample, h("div", {class: "row wrap"}, sampleAction("Einmal aufnehmen", "POST"), sampleAction("Status", "GET"),
+    sampleAction("Löschen", "DELETE"), h("button", {class: "btn small", type: "button", on: {click: openSample}}, "Aufnahme anhören")), sampleState, sampleBox,
     h("p", {}, h("a", {href: "/api/voice/traces", download: "sprachdiagnose.json"}, "Letzte 512 Sprachvorgänge exportieren")),
     h("p", {}, h("a", {href: "/api/loxone/controls", download: "haus-inventar.json"}, "Bausteine und erlaubte Aktionen exportieren")));
   diagnosis.addEventListener("toggle", async () => {
@@ -145,7 +145,6 @@ export default function loxonePage(view, ctx) {
   const linkForm = form(connect, host, user, tls);
   const asForm = form(asSave, asHost);
   const mcpForm = form(mcpSave, mcpUrl);
-  let loaded = false;
 
   // ------------------------------------------------------------ render
   function renderTopology(counts) {
@@ -201,7 +200,7 @@ export default function loxonePage(view, ctx) {
     const row = (label, value) => h("div", {}, h("div", { class: "label" }, label), h("div", { style: { "margin-top": "4px" } }, value));
     info.append(
       row("Verbindung", `Lokal / ${d.tls ? "WSS" : "WebSocket"}`),
-      row("Datenpunkte", `${d.datapoints} synchronisiert`),
+      row("Datenpunkte", `${number(d.datapoints)} synchronisiert`),
       row("Letzter Sync", timeAgo(d.last_sync)),
       row("Berechtigungen", rightsText(d.rights)), diagnosis,
     );
@@ -460,7 +459,6 @@ export default function loxonePage(view, ctx) {
       renderTopology(data.counts);
       renderLast(data.last);
       await loadControls();
-      loaded = true;
     } catch (e) {
       toast(e.message, "bad");
     }
@@ -470,9 +468,8 @@ export default function loxonePage(view, ctx) {
   return {
     relayout: () => data && renderTopology(data.counts),
     onLive(msg) {
-      if (msg.type === "hello" && !loaded) load();
+      if (msg.type === "hello") load(); // Also after a lost connection: names, rights and rooms may have changed.
       if (msg.type === "connection" && !msg.online) statusPill.replaceChildren(pill("Keine Verbindung zu Jarvis", "bad"));
-      if (msg.type === "hello" && loaded && data) renderStatus(data);
       if (msg.type === "utterance") renderLast(msg.utterance);
       if (msg.type === "event" && msg.event.kind === "loxone") load();
     },
