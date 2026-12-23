@@ -15,18 +15,30 @@ from .settings import Settings
 log = logging.getLogger(__name__)
 
 FireCallback = Callable[[dict], Awaitable[None]]
+MissedCallback = Callable[[dict], None]
+
+# What was due while the server was off is only made up for this long. Blinds that were meant for seven in the
+# morning must not move at three in the afternoon, and an egg timer from hours ago helps nobody. A reminder in
+# the person's own words is always spoken, however late.
+GRACE_S = {"action": 300.0, "timer": 900.0}
 
 
 class TimerService:
+    # After a storage error the loop pauses this long and carries on.
+    RETRY_S = 5.0
+
     def __init__(self, db: Database, settings: Settings):
         self._db = db
         self._settings = settings
         self._wake = asyncio.Event()
         self._task: asyncio.Task | None = None
         self._fire: FireCallback | None = None
+        self._missed: MissedCallback | None = None
+        self._ringing: set[asyncio.Task] = set()
 
-    def start(self, fire: FireCallback) -> None:
+    def start(self, fire: FireCallback, missed: MissedCallback | None = None) -> None:
         self._fire = fire
+        self._missed = missed
         self._task = asyncio.create_task(self._run(), name="timers")
 
     async def stop(self) -> None:
@@ -36,6 +48,8 @@ class TimerService:
                 await self._task
             except asyncio.CancelledError:
                 pass
+        for task in list(self._ringing):
+            task.cancel()
 
     def parse_at(self, text: str) -> float:
         """ISO local time like 2026-11-12T18:30 in the house time zone."""
@@ -104,21 +118,41 @@ class TimerService:
 
     async def _run(self) -> None:
         while True:
-            self._wake.clear()
-            now = time.time()
-            due = self._db.all("SELECT * FROM timers WHERE due_at <= ? ORDER BY due_at", (now,))
-            for timer in due:
-                self._db.execute("DELETE FROM timers WHERE id = ?", (timer["id"],))
-                if self._fire:
-                    try:
-                        await self._fire(timer)
-                    except Exception:  # noqa: BLE001
-                        log.exception("timer %s failed", timer["id"])
-            nxt = self._db.one("SELECT MIN(due_at) AS due FROM timers")
-            delay = 30.0
-            if nxt and nxt["due"] is not None:
-                delay = max(0.05, min(delay, nxt["due"] - time.time()))
+            try:
+                delay = self._ring_due()
+            except Exception:  # noqa: BLE001
+                # A full disk or a locked file must not end every timer of the house.
+                log.exception("timers could not be read")
+                delay = self.RETRY_S
             try:
                 await asyncio.wait_for(self._wake.wait(), timeout=delay)
             except asyncio.TimeoutError:
                 pass
+
+    def _ring_due(self) -> float:
+        """Start everything that is due. Returns the seconds until the next look."""
+        self._wake.clear()
+        now = time.time()
+        for timer in self._db.all("SELECT * FROM timers WHERE due_at <= ? ORDER BY due_at", (now,)):
+            self._db.execute("DELETE FROM timers WHERE id = ?", (timer["id"],))
+            timer["late_s"] = now - timer["due_at"]
+            if timer["late_s"] > GRACE_S.get(timer["kind"], float("inf")):
+                if self._missed:
+                    self._missed(timer)
+                continue
+            # Each on its own: a long announcement in one room must not hold up the timer in the next.
+            task = asyncio.create_task(self._ring(timer), name=f"timer-{timer['id']}")
+            self._ringing.add(task)
+            task.add_done_callback(self._ringing.discard)
+        nxt = self._db.one("SELECT MIN(due_at) AS due FROM timers")
+        if nxt and nxt["due"] is not None:
+            return max(0.05, min(30.0, nxt["due"] - time.time()))
+        return 30.0
+
+    async def _ring(self, timer: dict) -> None:
+        if self._fire is None:
+            return
+        try:
+            await self._fire(timer)
+        except Exception:  # noqa: BLE001
+            log.exception("timer %s failed", timer["id"])

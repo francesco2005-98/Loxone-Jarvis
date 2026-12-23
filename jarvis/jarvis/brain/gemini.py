@@ -717,7 +717,7 @@ class Brain:
                 query = str((calls[0].args or {}).get("query", ""))
                 timer = asyncio.get_running_loop().call_later(HOLD_AFTER, output.offer_hold, turn.hold)
                 try:
-                    text = await self._search(query, turn, output)
+                    text = await self._search(query, turn, output, budget=max(MIN_ATTEMPT, deadline - time.monotonic()))
                 finally:
                     timer.cancel()
                 break
@@ -891,7 +891,7 @@ class Brain:
                     log.debug("hold line failed", exc_info=True)
             return await task
 
-    async def _search(self, query: str, turn: Turn, output=None) -> str:
+    async def _search(self, query: str, turn: Turn, output=None, budget: float | None = None) -> str:
         from google.genai import types
 
         lang = "Deutsch" if turn.lang == "de" else "English"
@@ -916,7 +916,7 @@ class Brain:
         if turn_stats.get() is not None:
             turn_stats.get()["search"] = True
         config = self._config(system, search=True, long=turn.detailed)
-        response = (await self.generate(contents, config, output=output, grounded=True) if output
+        response = (await self.generate(contents, config, output=output, grounded=True, budget=budget) if output
                     else await self.generate(contents, config))
         turn.search_sources = _source_titles(response)
         answer = speakable(_whole(response, (response.text or "").strip()))

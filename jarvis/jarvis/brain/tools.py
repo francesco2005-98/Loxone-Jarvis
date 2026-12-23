@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
-from ..voice.timing import mark, active_switch
+from ..voice.timing import mark
 from ..areas import Area
 from ..loxone.catalog import ACTIONS, ALL_ACTIONS, ActionError, Entry
 from ..loxone.client import NotConnected
@@ -18,6 +18,10 @@ if TYPE_CHECKING:
     from ..house import House
 
 log = logging.getLogger(__name__)
+
+# Orders for different devices go out together. The Miniserver takes them in the order they were written, and
+# a whole house of lights no longer waits for one acknowledgement after the other.
+PARALLEL_ORDERS = 8
 
 
 @dataclass
@@ -316,6 +320,7 @@ class ToolRunner:
         catalog = self.house.catalog
         results: list[dict] = []
         critical: list[tuple[Entry, str, Any, Any]] = []
+        wanted: list[tuple[Entry, str, Any, Any]] = []
         for item in args.get("actions") or []:
             device = str(item.get("device", "")).strip().upper()
             action = str(item.get("action", "")).strip()
@@ -329,11 +334,8 @@ class ToolRunner:
             if entry.critical:
                 critical.append((entry, action, item.get("value"), item.get("value2")))
                 continue
-            try:
-                result = await self.execute(entry, action, item.get("value"), item.get("value2"), turn)
-            except (ValueError, RuntimeError) as exc:
-                result = {"device": device, "error": str(exc)}
-            results.append(result)
+            wanted.append((entry, action, item.get("value"), item.get("value2")))
+        results.extend(await self.execute_all(wanted, turn))
         for result in results:
             if "error" in result:
                 failed = catalog.get(result["device"])
@@ -373,6 +375,30 @@ class ToolRunner:
             return None
         return Pending("offer", question, actions, lang=turn.lang, person_id=turn.person_id)
 
+    async def execute_all(self, orders: list[tuple[Entry, str, Any, Any]], turn: Turn | None) -> list[dict]:
+        """Several orders at once, one result per order in the same sequence. Never raises for a single device."""
+        slots = asyncio.Semaphore(PARALLEL_ORDERS)
+
+        async def one(entry: Entry, action: str, value: Any, value2: Any) -> dict:
+            async with slots:
+                try:
+                    return await self.execute(entry, action, value, value2, turn)
+                except Exception as exc:  # noqa: BLE001
+                    if not isinstance(exc, (ValueError, RuntimeError)):
+                        log.exception("order for %s failed", entry.short_id)
+                    return {"device": entry.short_id, "error": str(exc) or type(exc).__name__, "raised": True}
+
+        unique: list[tuple] = []
+        place = []
+        for order in orders:
+            key = (order[0].uuid, order[1], str(order[2]), str(order[3]))
+            if key not in unique:
+                unique.append(key)
+                place.append((key, order))
+        done = await asyncio.gather(*(one(*order) for _, order in place))
+        by_key = {key: result for (key, _), result in zip(place, done)}
+        return [by_key[order[0].uuid, order[1], str(order[2]), str(order[3])] for order in orders]
+
     async def execute(self, entry: Entry, action: str, value: Any, value2: Any, turn: Turn | None) -> dict:
         house = self.house
         current = house.catalog.get(entry.short_id)
@@ -399,12 +425,10 @@ class ToolRunner:
             reply = await self._send(uuid, cmd)
             if not reply.ok:
                 return {"device": entry.short_id, "error": f"Miniserver meldet Code {reply.code}"}
-        trace = active_switch.get()
-        sent_at = trace.last_write if trace and trace.last_write and trace.last_write >= started else started
         silent = None
         if turn is not None and turn.origin != "live":
             silent = lambda name, area=turn.area, lang=turn.lang: house.device_silent(area, name, lang)  # noqa: E731
-        reported = house.feedback.accepted(entry, action, value, sent_at, commands[-1][1], on_silent=silent)
+        reported = house.feedback.accepted(entry, action, value, started, commands[-1][1], on_silent=silent)
         if turn is not None and turn.session is not None and entry.short_id not in turn.session.last_targets:
             turn.session.last_targets.append(entry.short_id)
             turn.session.targets_speaker = turn.person_id

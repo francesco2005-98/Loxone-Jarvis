@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -125,3 +126,19 @@ SAMPLE_STRUCTURE = {
         },
     },
 }
+
+
+@pytest.fixture
+def dry_house(env):
+    """The example house of the routing evaluation, one per test: (house, area, what was sent)."""
+    from benchmarks.eval_house import build
+
+    before = dict(os.environ)
+    house, area, sent = build()
+    house.brain._genai = lambda: (_ for _ in ()).throw(AssertionError("Gemini must not be asked"))
+    yield house, area, sent
+    asyncio.run(house.brain.close())
+    asyncio.run(house.audioserver.stop())
+    house.db.close()
+    os.environ.clear()
+    os.environ.update(before)

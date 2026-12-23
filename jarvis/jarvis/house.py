@@ -105,7 +105,7 @@ class House:
             self.auth.set_password(self.config.initial_password)
         self.miniserver.start()
         self.audioserver.start()
-        self.timers.start(self._timer_due)
+        self.timers.start(self._timer_due, self._timer_missed)
         await self.mics.start()
         self._trace_stop = asyncio.Event()
         self._trace_worker = asyncio.create_task(self._save_traces())
@@ -228,8 +228,11 @@ class House:
 
     async def _housekeeping(self) -> None:
         while True:
-            self.events.prune(int(self.settings.get("log.retention_days")))
-            self.auth.prune()
+            for step in (lambda: self.events.prune(int(self.settings.get("log.retention_days"))), self.auth.prune):
+                try:
+                    step()
+                except Exception:  # noqa: BLE001
+                    log.exception("housekeeping step failed")
             await asyncio.sleep(3600)
 
     def _settings_changed(self, keys: set[str]) -> None:
@@ -374,6 +377,12 @@ class House:
                                  anrede=ANREDE_LABELS.get(self.settings.get("house.default_anrede")), wert=joined)
         self.coordinator._note_said(area.id, line)
         self.background(self.speech.say(line, lang, [area]), "silent-device")
+
+    def _timer_missed(self, timer: dict) -> None:
+        area = self.areas.get(timer.get("bereich_id"))
+        what = "Vorgemerkte Schaltung" if timer.get("kind") == "action" else "Timer"
+        self.events.log("timer", f"{what} verpasst: {timer.get('label') or timer.get('text')}",
+                        f"Jarvis war zum Zeitpunkt nicht in Betrieb. {area.name if area else ''}".strip())
 
     async def _timer_due(self, timer: dict) -> None:
         if timer.get("kind") == "action":

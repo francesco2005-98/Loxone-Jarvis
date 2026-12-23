@@ -612,7 +612,6 @@ class Coordinator:
 
     async def _process_audio(self, run, audio):
         house = self.house
-        mics = house.mics
         session = self.session(run.area_id)
         area = house.areas.get(run.area_id)
         if not self._fresh(run.area_id, run.gen):
@@ -837,12 +836,7 @@ class Coordinator:
                 seconds = float(house.settings.get("voice.followup_s"))
                 if session.pending is not None or session.affair is not None:
                     seconds = max(seconds, OFFER_FOLLOWUP_MIN)
-                session.open_followup(run.mic.id, seconds)
-                self._phase(area.id)
-                if session.phase == Phase.FOLLOWUP:
-                    until = session.followup_until
-                    asyncio.get_running_loop().call_later(seconds + 0.5, self._expire, area.id, until)
-                    await mics.listen(run.mic)
+                await self._await_reply(area, run, seconds)
         except Exception as exc:  # noqa: BLE001
             mark("error", "processing")
             log.exception("voice processing failed")
@@ -889,10 +883,7 @@ class Coordinator:
         await house.speech.say(reply, lang, [area])
         if not self._fresh(run.area_id, run.gen):
             return
-        seconds = float(house.settings.get("voice.followup_s")) or 8
-        session.open_followup(run.mic.id, seconds)
-        self._phase(area.id)
-        await house.mics.listen(run.mic)
+        await self._await_reply(area, run, float(house.settings.get("voice.followup_s")) or 8)
 
     def _note_said(self, area_id: str, text: str) -> None:
         if text:
@@ -916,9 +907,16 @@ class Coordinator:
         session.woke()
         session.activation_id = run.trace.id if run.trace else None
         session.awaiting_command = True
-        seconds = float(self.house.settings.get("voice.followup_s")) or 8
+        await self._await_reply(area, run, float(self.house.settings.get("voice.followup_s")) or 8)
+
+    async def _await_reply(self, area: Area, run: Run, seconds: float) -> None:
+        """Open the microphone without "Jarvis" for a moment, and close the window again if nobody speaks."""
+        session = self.session(area.id)
         session.open_followup(run.mic.id, seconds)
         self._phase(area.id)
+        if session.phase != Phase.FOLLOWUP:
+            return
+        asyncio.get_running_loop().call_later(seconds + 0.5, self._expire, area.id, session.followup_until)
         await self.house.mics.listen(run.mic)
 
     async def _drop(self, area: Area, run: Run, reason: str) -> None:
@@ -1447,14 +1445,8 @@ class Coordinator:
             for entry, action, _, _ in offer.actions:
                 self._declines.setdefault(area.id, []).append((time.time(), entry.uuid, action, f"{entry.name}: {action}"))
             return self.house.phrases.pick("offer_declined", lang, anrede=anrede), []
-        outcomes = []
-        for entry, action, value, value2 in offer.actions:
-            try:
-                result = await self.house.brain.runner.execute(entry, action, value, value2, turn)
-                outcomes.append(bool(result.get("ok")))
-            except Exception:  # noqa: BLE001
-                log.exception("offer failed")
-                outcomes.append(False)
+        results = await self.house.brain.runner.execute_all(offer.actions, turn)
+        outcomes = [bool(result.get("ok")) for result in results]
         if not all(outcomes):
             return _group_result([e for e, *_ in offer.actions], outcomes, lang), turn.done
         return self.confirmation(turn), turn.done
@@ -1786,15 +1778,10 @@ class Coordinator:
             question = f"Zur Sicherheit: Soll ich „{turn.text.strip(' .!?')}“ für {names} ausführen?"
             turn.pending = Pending("control", question, actions, lang=turn.lang, person_id=turn.person_id)
             return question
-        outcomes = []
-        for entry, op, value, value2 in actions:
-            try:
-                result = await self.house.brain.runner.execute(entry, op, value, value2, turn)
-                outcomes.append(bool(result.get("ok")))
-            except (ValueError, RuntimeError) as exc:
-                if len(actions) == 1:
-                    return f"{entry.name}: {exc}."
-                outcomes.append(False)
+        results = await self.house.brain.runner.execute_all(actions, turn)
+        if len(actions) == 1 and results[0].get("raised"):
+            return f"{entry.name}: {results[0]['error']}."
+        outcomes = [bool(result.get("ok")) for result in results]
         if not all(outcomes):
             return _group_result([e for e, *_ in actions], outcomes, turn.lang)
         return self.confirmation(turn, named_room=True)
@@ -1954,21 +1941,11 @@ class Coordinator:
             and all(entry.group == "light" and entry.room in turn.area.rooms for entry in entries)
         )
 
-        outcomes = []
-        errors: list[str] = []
-        for index, entry in enumerate(entries):
-            try:
-                one = value
-                if action == "rel":
-                    one = str(levels[index])
-                result = await self.house.brain.runner.execute(entry, command.action, one, value2, turn)
-                outcomes.append(bool(result.get("ok")))
-                if result.get("error"):
-                    errors.append(str(result["error"]))
-            except Exception as exc:  # noqa: BLE001
-                log.exception("quick command failed")
-                outcomes.append(False)
-                errors.append(str(exc))
+        results = await self.house.brain.runner.execute_all(
+            [(entry, command.action, str(levels[index]) if action == "rel" else value, value2)
+             for index, entry in enumerate(entries)], turn)
+        outcomes = [bool(result.get("ok")) for result in results]
+        errors = [str(result["error"]) for result in results if result.get("error")]
         ok = all(outcomes)
         if not ok and errors and not any(outcomes):
             return _explain(errors[0], turn.lang)
@@ -2176,13 +2153,8 @@ class Coordinator:
                 for e in house.catalog.entries(only_allowed=True)
                 if e.group == "shading" and e.room in turn.area.rooms and not e.critical
             ]
-        outcomes = []
-        for entry in targets:
-            try:
-                result = await runner.execute(entry, command.action, None, None, turn)
-                outcomes.append(bool(result.get("ok")))
-            except Exception:  # noqa: BLE001
-                outcomes.append(False)
+        results = await runner.execute_all([(entry, command.action, None, None) for entry in targets], turn)
+        outcomes = [bool(result.get("ok")) for result in results]
         if targets and not all(outcomes):
             return _group_result(targets, outcomes, turn.lang)
         if not targets:
