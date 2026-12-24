@@ -167,7 +167,9 @@ class Piper:
     def _path(self, key: tuple[str, str, float]) -> Path | None:
         if self.cache_dir is None:
             return None
-        digest = hashlib.sha256(repr(key).encode("utf-8")).hexdigest()[:32]
+        # The first natural voices spoke German with English sounds; what was kept of them must not be heard again.
+        told = (*key, "de") if any(NATURAL in str(part) for part in key) else key
+        digest = hashlib.sha256(repr(told).encode("utf-8")).hexdigest()[:32]
         return self.cache_dir / f"{digest}.wav"
 
     def _read_disk(self, key: tuple[str, str, float]) -> bytes | None:

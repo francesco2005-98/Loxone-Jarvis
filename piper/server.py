@@ -114,7 +114,8 @@ def natural(text: str, voice_id: str, length_scale: float) -> bytes:
         config.sid = list(SUPERTONIC).index(match.group(2))
         config.num_steps = SUPERTONIC_STEPS
         config.speed = 1.05 / length_scale
-        config.extra["lang"] = match.group(1)[:2]
+        # As a whole: extra["lang"] = ... changes only a copy, and German would be spoken with English sounds.
+        config.extra = {"lang": match.group(1)[:2]}
         audio = _natural.generate(text, config)
     samples = np.asarray(audio.samples, dtype=np.float32)
     if not samples.size:
