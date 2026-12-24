@@ -260,7 +260,9 @@ export default function live(view, ctx) {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/api/live/voice`);
     ws.binaryType = "arraybuffer";
+    let opened = false;
     ws.onopen = () => {
+      opened = true;
       clearTimeout(lost);
       lost = 0;
       if (notice.dataset.kind === "lost") showNotice(null);
@@ -285,6 +287,13 @@ export default function live(view, ctx) {
         showNotice([h("div", { class: "big" }, "Verbindung getrennt"), h("p", {}, "Jarvis ist gerade nicht erreichbar. Es wird weiter versucht.")]);
       }, LOST_MS);
       if ((await sessionEnded()) || stopped) return;
+      if (!opened && ctx.status && !document.body.classList.contains("offline")) {
+        // The page itself is connected, only the sound is not: that is the proxy, and trying on does not help.
+        clearTimeout(lost);
+        lost = 1;
+        notice.dataset.kind = "lost";
+        showNotice([h("div", { class: "big" }, "Kein Sprechen über diese Adresse"), h("p", {}, "Der Proxy vor dieser Domain lässt keine WebSockets durch. Dort „WebSockets“ einschalten oder die Seite direkt im Hausnetz über Port 8501 mit https öffnen.")]);
+      }
       retry = setTimeout(connect, 2000);
     };
   }

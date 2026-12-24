@@ -174,6 +174,25 @@ def is_trusted(ip: str, networks) -> bool:
     return _in_networks(ip, networks)
 
 
+def own_page(headers) -> bool:
+    """Whether a live channel was opened by a page of Jarvis himself and not by a foreign one in the same browser.
+
+    A reverse proxy may rewrite Host and name the real one in X-Forwarded-Host, or name it nowhere. Then the browser's
+    own word counts. A page can set none of these headers for a WebSocket.
+    """
+    origin = headers.get("origin", "")
+    if not origin:
+        return True  # Not a browser.
+    scheme, _, asked = origin.lower().partition("://")
+    if not asked:
+        return False
+    port = {"https": ":443", "http": ":80"}.get(scheme, "")
+    names = [headers.get("host", ""), *headers.get("x-forwarded-host", "").split(",")]
+    if asked.removesuffix(port) in {name.strip().lower().removesuffix(port) for name in names if name.strip()}:
+        return True
+    return headers.get("sec-fetch-site", "") == "same-origin"
+
+
 class LanOnlyMiddleware:
     """Pure ASGI so it also guards websockets, which BaseHTTPMiddleware skips."""
 

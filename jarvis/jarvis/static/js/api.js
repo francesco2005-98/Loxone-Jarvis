@@ -100,6 +100,9 @@ export class Live {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(`${proto}://${location.host}/api/live`);
     this.ws = ws;
+    let opened = false;
+    // A proxy that knows no WebSocket may also just never answer.
+    const patience = setTimeout(() => !opened && ws.close(), 6000);
     ws.onmessage = (event) => {
       let msg;
       try {
@@ -110,16 +113,51 @@ export class Live {
       this.emit(msg);
     };
     ws.onopen = () => {
+      opened = true;
       this.delay = 1000;
       this.emit({ type: "connection", online: true });
     };
     ws.onclose = async () => {
+      clearTimeout(patience);
+      if (this.closed) return;
+      if (!opened && (await this.poll())) return;
       if (this.closed) return;
       this.emit({ type: "connection", online: false });
       if (await sessionEnded()) return;
       setTimeout(() => this.connect(), this.delay);
       this.delay = Math.min(this.delay * 2, 15000);
     };
+  }
+
+  // The way around a proxy without WebSocket: the same messages by ordinary requests, each waiting for news.
+  // False when that does not work either. Otherwise it goes on until it breaks, and then starts from the front.
+  async poll() {
+    const run = (this.run = {});
+    const going = () => !this.closed && this.run === run;
+    let id = "";
+    let online = false;
+    while (going()) {
+      let answer;
+      try {
+        answer = await api(`/live/poll?id=${encodeURIComponent(id)}`);
+      } catch {
+        if (!online) return false;
+        break;
+      }
+      if (!going()) return true;
+      if (!online) {
+        online = true;
+        this.delay = 1000;
+        this.emit({ type: "connection", online: true });
+      }
+      id = answer.id;
+      for (const msg of answer.messages) this.emit(msg);
+    }
+    if (going()) {
+      this.emit({ type: "connection", online: false });
+      setTimeout(() => going() && this.connect(), this.delay);
+    }
+    return true;
   }
 
   close() {

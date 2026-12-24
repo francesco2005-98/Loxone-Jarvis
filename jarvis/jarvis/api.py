@@ -7,6 +7,7 @@ import json
 import logging
 import sqlite3
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ from .loxone.catalog import ActionError
 from . import persona
 from .people import ENROLL_SENTENCES
 from .crypto import new_token
-from .security import SESSION_COOKIE, SESSION_TTL, LoginLimiter
+from .security import SESSION_COOKIE, SESSION_TTL, LoginLimiter, own_page
 from .settings import SECRET_KEYS, SettingsError
 from .updater import UpdateError
 from .voice.live import LiveSession
@@ -183,6 +184,18 @@ class ControlBody(Body):
 class BulkBody(Body):
     group: str
     allowed: bool
+
+
+POLL_WAIT_S = 20.0
+POLL_FORGET_S = 60.0
+POLL_MAX = 40
+
+
+@dataclass
+class Poll:
+    queue: asyncio.Queue
+    session: str | None
+    seen: float
 
 
 def build_router(house: House) -> APIRouter:
@@ -962,11 +975,44 @@ def build_router(house: House) -> APIRouter:
 
     # ------------------------------------------------------------------- live
     def ws_allowed(ws: WebSocket) -> bool:
-        origin = ws.headers.get("origin", "")
-        host = ws.headers.get("host", "")
-        return house.auth.session_valid(ws.cookies.get(SESSION_COOKIE)) and not (
-            origin and origin.split("://", 1)[-1] != host
-        )
+        if not own_page(ws.headers):
+            log.warning("live channel refused: page %r, Host %r, X-Forwarded-Host %r", ws.headers.get("origin"),
+                        ws.headers.get("host"), ws.headers.get("x-forwarded-host"))
+            return False
+        return house.auth.session_valid(ws.cookies.get(SESSION_COOKIE))
+
+    # For browsers behind a proxy that lets no WebSocket through: the same messages, fetched by ordinary requests.
+    polls: dict[str, Poll] = {}
+
+    def end_poll(key: str) -> None:
+        if (poll := polls.pop(key, None)) is not None:
+            house.events.unsubscribe(poll.queue)
+
+    @router.get("/live/poll", dependencies=auth)
+    async def live_poll(request: Request, id: str = "") -> dict:
+        now = time.monotonic()
+        for key in [key for key, poll in polls.items() if now - poll.seen > POLL_FORGET_S]:
+            end_poll(key)
+        session = request.cookies.get(SESSION_COOKIE)
+        poll = polls.get(id)
+        if poll is None or poll.session != session:
+            while len(polls) >= POLL_MAX:
+                end_poll(min(polls, key=lambda key: polls[key].seen))
+            id = new_token()
+            polls[id] = Poll(house.events.subscribe(), session, now)
+            return {"id": id, "messages": [{"type": "hello", "status": status(), "ts": time.time()}]}
+        poll.seen = now + POLL_WAIT_S
+        try:
+            messages = [await asyncio.wait_for(poll.queue.get(), timeout=POLL_WAIT_S)]
+        except asyncio.TimeoutError:
+            messages = [{"type": "status", "status": status()}]
+        while not poll.queue.empty():
+            messages.append(poll.queue.get_nowait())
+        poll.seen = time.monotonic()
+        if any(message is OVERFLOW for message in messages):
+            end_poll(id)
+            return {"id": "", "messages": []}  # The next question starts over with a fresh state.
+        return {"id": id, "messages": messages}
 
     @router.websocket("/live/voice")
     async def live_voice(ws: WebSocket) -> None:
