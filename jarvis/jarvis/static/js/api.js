@@ -71,6 +71,80 @@ export async function sessionEnded() {
   return true;
 }
 
+// The address of a live channel. The ticket proves that a page of Jarvis asks, also behind a proxy that hides the name.
+export async function socketUrl(path) {
+  const { ticket } = await api("/live/ticket");
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api${path}?ticket=${ticket}`;
+}
+
+// Behaves like the WebSocket of the Live page but uses ordinary requests, for proxies that let no WebSocket through.
+export class HttpVoice {
+  constructor() {
+    this.readyState = 0;
+    this.waiting = [];
+    this.busy = false;
+    this.start();
+  }
+
+  async start() {
+    try {
+      this.id = (await api("/live/voice", { method: "POST" })).id;
+      if (this.readyState === 3) {
+        this.post(JSON.stringify({ type: "bye" })).catch(() => {});
+        return;
+      }
+      this.readyState = 1;
+      if (this.onopen) this.onopen();
+      while (this.readyState === 1) {
+        const { messages } = await api(`/live/voice/${this.id}`);
+        for (const msg of messages) if (this.readyState === 1 && this.onmessage) this.onmessage({ data: JSON.stringify(msg) });
+      }
+    } catch {
+      this.end();
+    }
+  }
+
+  async post(data) {
+    const res = await fetch(`/api/live/voice/${this.id}`, {
+      method: "POST", body: data, credentials: "same-origin", cache: "no-store", keepalive: typeof data === "string",
+      headers: { "X-Jarvis": "1", "Content-Type": typeof data === "string" ? "application/json" : "application/octet-stream" },
+    });
+    if (!res.ok) throw new Error(String(res.status));
+  }
+
+  // One request at a time keeps the sound in order. What gathers meanwhile goes out together.
+  async send(data) {
+    this.waiting.push(data);
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      while (this.waiting.length && this.readyState === 1) {
+        if (typeof this.waiting[0] === "string") {
+          await this.post(this.waiting.shift());
+          continue;
+        }
+        const end = this.waiting.findIndex((item) => typeof item === "string");
+        await this.post(new Blob(this.waiting.splice(0, Math.min(end < 0 ? this.waiting.length : end, 60))));
+      }
+    } catch {
+      this.end();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  end() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    if (this.onclose) this.onclose();
+  }
+
+  close() {
+    if (this.readyState === 1) this.post(JSON.stringify({ type: "bye" })).catch(() => {});
+    this.end();
+  }
+}
+
 // Live channel with automatic reconnect. Messages are dispatched by type.
 export class Live {
   constructor() {
@@ -95,10 +169,18 @@ export class Live {
     }
   }
 
-  connect() {
+  async connect() {
     this.closed = false;
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/api/live`);
+    const url = await socketUrl("/live").catch(() => null);
+    if (this.closed) return;
+    if (!url) {
+      this.emit({ type: "connection", online: false });
+      if (await sessionEnded()) return;
+      setTimeout(() => !this.closed && this.connect(), this.delay);
+      this.delay = Math.min(this.delay * 2, 15000);
+      return;
+    }
+    const ws = new WebSocket(url);
     this.ws = ws;
     let opened = false;
     // A proxy that knows no WebSocket may also just never answer.

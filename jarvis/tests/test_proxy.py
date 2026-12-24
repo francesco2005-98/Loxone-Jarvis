@@ -1,10 +1,13 @@
 """Behind a reverse proxy: Host rewritten, or no WebSocket at all."""
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from jarvis import api
-from jarvis.security import SESSION_COOKIE, own_page
+from jarvis.security import SESSION_COOKIE, live_ticket, own_page
 
 H = {"X-Jarvis": "1"}
 
@@ -23,7 +26,6 @@ def client(house):
     ({"host": "jarvis.example", "origin": "https://jarvis.example"}, True),
     ({"host": "Jarvis.Example:443", "origin": "https://jarvis.example"}, True),
     ({"host": "jarvis:8510", "x-forwarded-host": "jarvis.example", "origin": "https://jarvis.example"}, True),
-    ({"host": "jarvis:8510", "sec-fetch-site": "same-origin", "origin": "https://jarvis.example"}, True),
     ({"host": "192.168.1.10:8510", "origin": "http://192.168.1.10:8510"}, True),
     ({"host": "jarvis:8510", "origin": "https://jarvis.example"}, False),
     ({"host": "jarvis:8510", "x-forwarded-host": "jarvis.example", "sec-fetch-site": "cross-site", "origin": "https://boese.example"}, False),
@@ -40,6 +42,54 @@ def test_the_channel_opens_behind_a_proxy_that_rewrites_the_host(client):
                "x-forwarded-host": "jarvis.example", "x-forwarded-for": "192.168.1.7"}
     with client.websocket_connect("/api/live", headers=headers) as ws:
         assert ws.receive_json()["type"] == "hello"
+
+
+@pytest.mark.parametrize("path", ["/api/live", "/api/live/voice"])
+def test_a_proxy_that_hides_the_name_needs_the_ticket(client, path):
+    headers = {"cookie": f"{SESSION_COOKIE}={client.cookies[SESSION_COOKIE]}", "origin": "https://jarvis.example", "host": "jarvis:8510"}
+    ticket = client.get("/api/live/ticket").json()["ticket"]
+    with client.websocket_connect(f"{path}?ticket={ticket}", headers=headers) as ws:
+        assert ws.receive_json()["type"] in ("hello", "state")
+    for wrong in ("", "?ticket=", f"?ticket={ticket[:-1]}", "?ticket=ä"):
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect(path + wrong, headers=headers):
+                pass
+    stranger = {**headers, "cookie": f"{SESSION_COOKIE}=falsch"}
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"{path}?ticket={live_ticket('falsch')}", headers=stranger):
+            pass
+
+
+def test_speaking_works_without_websocket(client, house):
+    line = "/api/live/voice/" + client.post("/api/live/voice", headers=H).json()["id"]
+    assert client.get(line).json()["messages"][0] == {"type": "state", "phase": "idle"}
+    session = next(iter(house.live_sessions))
+    heard = []
+    session.feed = heard.append
+    client.post(line, content=b"\1\0" * 1600, headers={**H, "Content-Type": "application/octet-stream"})
+    assert heard == [b"\1\0" * 1600]
+    client.post(line, json={"type": "hello", "area": ""}, headers=H)
+    assert client.get(line).json()["messages"][0]["type"] == "ready"
+    assert client.post(line, content=b"{", headers={**H, "Content-Type": "application/json"}).status_code == 400
+    assert client.post(line, json={"type": "bye"}, headers=H).status_code == 200
+    for _ in range(50):
+        if not house.live_sessions:
+            break
+        time.sleep(0.02)
+    assert not house.live_sessions and client.get(line).status_code == 404
+
+
+def test_a_closed_tab_is_forgotten_and_nobody_else_listens(client, house, monkeypatch):
+    line = "/api/live/voice/" + client.post("/api/live/voice", headers=H).json()["id"]
+    mine = client.cookies[SESSION_COOKIE]
+    client.post("/api/login", json={"password": "langes-passwort"}, headers=H)
+    assert client.cookies[SESSION_COOKIE] != mine and client.get(line).status_code == 404
+    monkeypatch.setattr(api, "VOICE_FORGET_S", 0.0)
+    for _ in range(60):
+        if not house.live_sessions:
+            break
+        time.sleep(0.05)
+    assert not house.live_sessions
 
 
 def test_messages_arrive_without_websocket(client, house, monkeypatch):

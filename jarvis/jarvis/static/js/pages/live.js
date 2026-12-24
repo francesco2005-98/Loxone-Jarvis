@@ -1,4 +1,4 @@
-import { sessionEnded } from "../api.js";
+import { HttpVoice, sessionEnded, socketUrl } from "../api.js";
 import { h } from "../dom.js";
 
 // Live: this device is microphone and speaker. The microphone is only open while this page is.
@@ -67,6 +67,7 @@ export default function live(view, ctx) {
   let quietPackets = 0;
   let attention = false;
   let lost = 0;
+  let viaHttp = false; // the proxy in front lets no WebSocket through
   let captionTimer = 0;
   let captionTurn = null;
 
@@ -135,7 +136,7 @@ export default function live(view, ctx) {
   });
 
   function showNotice(content) {
-    notice.replaceChildren(...(Array.isArray(content) ? content : [content]));
+    if (content) notice.replaceChildren(...(Array.isArray(content) ? content : [content]).filter(Boolean));
     notice.classList.toggle("show", !!content);
   }
 
@@ -254,13 +255,15 @@ export default function live(view, ctx) {
     connect();
   }
 
-  function connect() {
+  async function connect() {
     if (stopped) return;
     setPhase("connecting");
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    ws = new WebSocket(`${proto}://${location.host}/api/live/voice`);
+    const url = viaHttp ? "" : await socketUrl("/live/voice").catch(() => "");
+    if (stopped) return;
+    const line = (ws = url ? new WebSocket(url) : new HttpVoice());
     ws.binaryType = "arraybuffer";
     let opened = false;
+    const patience = setTimeout(() => !opened && line.close(), 5000);
     ws.onopen = () => {
       opened = true;
       clearTimeout(lost);
@@ -279,6 +282,7 @@ export default function live(view, ctx) {
       onMessage(msg);
     };
     ws.onclose = async () => {
+      clearTimeout(patience);
       if (stopped) return;
       setPhase("connecting");
       // A short break heals unnoticed, a longer one must be visible: a silent tablet looks like a deaf one.
@@ -287,12 +291,12 @@ export default function live(view, ctx) {
         showNotice([h("div", { class: "big" }, "Verbindung getrennt"), h("p", {}, "Jarvis ist gerade nicht erreichbar. Es wird weiter versucht.")]);
       }, LOST_MS);
       if ((await sessionEnded()) || stopped) return;
-      if (!opened && ctx.status && !document.body.classList.contains("offline")) {
-        // The page itself is connected, only the sound is not: that is the proxy, and trying on does not help.
-        clearTimeout(lost);
-        lost = 1;
-        notice.dataset.kind = "lost";
-        showNotice([h("div", { class: "big" }, "Kein Sprechen über diese Adresse"), h("p", {}, "Der Proxy vor dieser Domain lässt keine WebSockets durch. Dort „WebSockets“ einschalten, dann geht es hier von selbst weiter.")]);
+      if (!opened) {
+        viaHttp = !viaHttp && !!url;
+        if (viaHttp) {
+          connect();
+          return;
+        }
       }
       retry = setTimeout(connect, 2000);
     };

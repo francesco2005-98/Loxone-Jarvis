@@ -177,8 +177,8 @@ def is_trusted(ip: str, networks) -> bool:
 def own_page(headers) -> bool:
     """Whether a live channel was opened by a page of Jarvis himself and not by a foreign one in the same browser.
 
-    A reverse proxy may rewrite Host and name the real one in X-Forwarded-Host, or name it nowhere. Then the browser's
-    own word counts. A page can set none of these headers for a WebSocket.
+    A reverse proxy may rewrite Host and name the real one in X-Forwarded-Host. A page can set neither for a WebSocket.
+    Where the proxy names it nowhere, live_ticket decides.
     """
     origin = headers.get("origin", "")
     if not origin:
@@ -188,9 +188,13 @@ def own_page(headers) -> bool:
         return False
     port = {"https": ":443", "http": ":80"}.get(scheme, "")
     names = [headers.get("host", ""), *headers.get("x-forwarded-host", "").split(",")]
-    if asked.removesuffix(port) in {name.strip().lower().removesuffix(port) for name in names if name.strip()}:
-        return True
-    return headers.get("sec-fetch-site", "") == "same-origin"
+    return asked.removesuffix(port) in {name.strip().lower().removesuffix(port) for name in names if name.strip()}
+
+
+def live_ticket(session: str | None) -> str:
+    """What a page of Jarvis reads from him and shows when it opens a live channel. A foreign page in the same browser
+    can send the cookie along but never read this answer. Worth nothing without the cookie."""
+    return _token_hash(f"live:{session}")[:32] if session else ""
 
 
 class LanOnlyMiddleware:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
 import sqlite3
@@ -28,7 +29,7 @@ from .loxone.catalog import ActionError
 from . import persona
 from .people import ENROLL_SENTENCES
 from .crypto import new_token
-from .security import SESSION_COOKIE, SESSION_TTL, LoginLimiter, own_page
+from .security import SESSION_COOKIE, SESSION_TTL, LoginLimiter, live_ticket, own_page
 from .settings import SECRET_KEYS, SettingsError
 from .updater import UpdateError
 from .voice.live import LiveSession
@@ -184,6 +185,21 @@ class ControlBody(Body):
 class BulkBody(Body):
     group: str
     allowed: bool
+
+
+VOICE_WAIT_S = 8.0
+VOICE_FORGET_S = 20.0
+VOICE_MAX = 12
+
+
+@dataclass
+class VoiceLine:
+    session: LiveSession
+    worker: asyncio.Task
+    outbox: asyncio.Queue
+    cookie: str | None
+    seen: float
+    watch: asyncio.Task | None = None
 
 
 POLL_WAIT_S = 20.0
@@ -975,11 +991,84 @@ def build_router(house: House) -> APIRouter:
 
     # ------------------------------------------------------------------- live
     def ws_allowed(ws: WebSocket) -> bool:
-        if not own_page(ws.headers):
+        session = ws.cookies.get(SESSION_COOKIE)
+        shown = ws.query_params.get("ticket", "")
+        if not own_page(ws.headers) and not (session and hmac.compare_digest(shown.encode(), live_ticket(session).encode())):
             log.warning("live channel refused: page %r, Host %r, X-Forwarded-Host %r", ws.headers.get("origin"),
                         ws.headers.get("host"), ws.headers.get("x-forwarded-host"))
             return False
-        return house.auth.session_valid(ws.cookies.get(SESSION_COOKIE))
+        return house.auth.session_valid(session)
+
+    @router.get("/live/ticket", dependencies=auth)
+    async def ticket(request: Request) -> dict:
+        return {"ticket": live_ticket(request.cookies.get(SESSION_COOKIE))}
+
+    async def end_voice(session: LiveSession, worker: asyncio.Task) -> None:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        await session.cancel_turns()
+        house.live_sessions.discard(session)
+
+    # Speaking without a WebSocket: sound and commands come in by POST, what Jarvis says is fetched by waiting requests.
+    voices: dict[str, VoiceLine] = {}
+
+    async def watch_voice(key: str, line: VoiceLine) -> None:
+        """A closed tab says nothing. It must not stay the room's loudspeaker."""
+        try:
+            while time.monotonic() - line.seen < VOICE_FORGET_S and house.auth.session_valid(line.cookie):
+                await asyncio.sleep(1)
+        finally:
+            voices.pop(key, None)
+            await end_voice(line.session, line.worker)
+
+    def voice_line(request: Request, key: str) -> VoiceLine:
+        line = voices.get(key)
+        if line is None or line.cookie != request.cookies.get(SESSION_COOKIE):
+            raise HTTPException(404, "Diese Sprachverbindung ist beendet")
+        line.seen = max(line.seen, time.monotonic())
+        return line
+
+    @router.post("/live/voice", dependencies=auth)
+    async def voice_open(request: Request) -> dict:
+        if len(voices) >= VOICE_MAX:
+            raise HTTPException(429, "Zu viele Geräte sprechen gleichzeitig")
+        outbox: asyncio.Queue[dict] = asyncio.Queue()
+        session = LiveSession(house, outbox.put)
+        house.live_sessions.add(session)
+        worker = asyncio.create_task(session.run(), name="live-voice")
+        key, line = new_token(), VoiceLine(session, worker, outbox, request.cookies.get(SESSION_COOKIE), time.monotonic())
+        voices[key] = line
+        line.watch = asyncio.create_task(watch_voice(key, line), name="live-voice-watch")
+        return {"id": key}
+
+    @router.post("/live/voice/{key}", dependencies=auth)
+    async def voice_in(request: Request, key: str) -> dict:
+        line = voice_line(request, key)
+        data = await request.body()
+        if request.headers.get("content-type", "").startswith("application/json"):
+            try:
+                command = json.loads(data)
+            except (ValueError, RecursionError) as exc:
+                raise HTTPException(400, "Nachricht unlesbar") from exc
+            if isinstance(command, dict) and command.get("type") == "bye":
+                line.watch.cancel()
+            elif isinstance(command, dict):
+                await line.session.command(command)
+        elif data:
+            line.session.feed(data)
+        return {"ok": True}
+
+    @router.get("/live/voice/{key}", dependencies=auth)
+    async def voice_out(request: Request, key: str) -> dict:
+        line = voice_line(request, key)
+        messages = []
+        try:
+            messages.append(await asyncio.wait_for(line.outbox.get(), timeout=VOICE_WAIT_S))
+        except asyncio.TimeoutError:
+            pass
+        while not line.outbox.empty():
+            messages.append(line.outbox.get_nowait())
+        return {"messages": messages}
 
     # For browsers behind a proxy that lets no WebSocket through: the same messages, fetched by ordinary requests.
     polls: dict[str, Poll] = {}
@@ -1052,10 +1141,7 @@ def build_router(house: House) -> APIRouter:
             pass
         finally:
             sockets.pop(ws, None)
-            worker.cancel()
-            await asyncio.gather(worker, return_exceptions=True)
-            await session.cancel_turns()
-            house.live_sessions.discard(session)
+            await end_voice(session, worker)
 
     @router.websocket("/live")
     async def live(ws: WebSocket) -> None:
