@@ -293,6 +293,18 @@ def test_a_failed_model_list_is_not_remembered(house):
     house.brain._genai = lambda: client
     assert asyncio.run(house.brain.models()) == [house.brain.model]
     assert house.brain._models == [] and house.brain.fallback_model()
+    assert house.brain.models_error == "keine Verbindung", "the settings page says why the list is short"
+
+
+def test_the_library_is_asked_for_the_interface_that_knows_the_latest_names(house):
+    house.secrets.set("gemini.api_key", "x" * 39)
+    assert house.brain._genai()._api_client._http_options.api_version == "v1beta"
+
+
+def test_newest_models_come_first():
+    names = ["gemini-3.1-pro-preview", "gemini-3.8-flash", "gemini-flash-latest", "gemini-4-argon", "gemini-3.5-flash-lite"]
+    assert sorted(names, key=gemini_module._newest_first) == [
+        "gemini-flash-latest", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview"]
 
 
 # ------------------------------------------------------------------ other tools

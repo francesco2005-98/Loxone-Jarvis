@@ -58,6 +58,12 @@ MAX_ATTEMPTS = 3
 RETRY_PAUSE = 0.3
 # A whole answer, with all tool rounds, ends after this long.
 TURN_BUDGET = 22.0
+# Offered while Google's own list cannot be read. A model that no longer exists is skipped when it is asked.
+KNOWN_MODELS = (
+    "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.6-flash",
+    "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview", "gemini-3.1-flash-lite",
+)
+NOT_FOR_TALK = ("tts", "image", "embedding", "live", "audio", "transcribe", "computer-use", "robotics", "omni", "banana")
 # The fallback when the chosen model is out of budget, overloaded or gone. Google keeps these names current.
 AUTO_FALLBACK = ("gemini-flash-lite-latest", "gemini-flash-latest")
 _BLOCKED_REPLY = ("SAFETY", "PROHIBITED", "BLOCKLIST", "SPII", "RECITATION")
@@ -134,6 +140,7 @@ class Brain:
         self._session = None
         self._models: list[str] = []
         self._models_at = 0.0
+        self.models_error = ""
         self.quota = Quota()
         # A model that refused the thinking setting gets the next form: level, budget, none.
         self._thinking_style: dict[str, str] = {}
@@ -167,7 +174,9 @@ class Brain:
 
             # One attempt per request: retries are decided here, within the time a spoken answer may take. The
             # library's own retry would otherwise sleep up to ten seconds after a dropped connection.
-            options = types.HttpOptions(timeout=REQUEST_TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1))
+            # v1beta: since version 3 the library asks "v1", which knows neither the "-latest" names (the automatic
+            # fallback) nor the previews. The list in the settings was short and the fallback did not exist.
+            options = types.HttpOptions(api_version="v1beta", timeout=REQUEST_TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1))
             session = self._http_session()
             if session is not None:
                 options.aiohttp_client = session
@@ -613,25 +622,33 @@ class Brain:
         if self._models and time.monotonic() - self._models_at < 3600:
             return self._models
         names: list[str] = []
+        self.models_error = ""
         try:
             pager = await self._genai().aio.models.list()
             async for model in pager:
                 name = (model.name or "").removeprefix("models/")
                 actions = model.supported_actions or []
                 if name.startswith("gemini") and ("generateContent" in actions or not actions):
-                    if not any(x in name for x in ("tts", "image", "embedding", "live", "audio", "transcribe")):
+                    if not any(x in name for x in NOT_FOR_TALK):
                         names.append(name)
         except BrainUnavailable:
             raise
         except Exception as exc:  # noqa: BLE001
             log.info("model list failed: %s", exc)
+            said = str(getattr(exc, "message", "") or "")
+            if "API key" in said:
+                self.models_error = "der API-Schlüssel wird nicht angenommen"
+            elif code := getattr(exc, "code", None):
+                self.models_error = f"Fehler {code}{': ' + said[:140] if said else ''}"
+            else:
+                self.models_error = "keine Verbindung"
         current = self.model
         if not names:
             # Not kept: with only the chosen model in the list, no fallback would be found for an hour.
             return self._models or [current]
         if current not in names:
             names.append(current)
-        self._models = sorted(set(names), key=lambda n: (("flash" not in n), n), reverse=False)
+        self._models = sorted(set(names), key=_newest_first)
         self._models_at = time.monotonic()
         return self._models
 
@@ -1154,3 +1171,10 @@ def _source_titles(response) -> list[str]:
 
 def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9äöüß]+", " ", (text or "").lower()).strip()
+
+
+def _newest_first(name: str) -> tuple:
+    """The names that follow Google by themselves first, then the newest version, Flash before Pro."""
+    version = re.match(r"gemini-(\d+)(?:\.(\d+))?", name)
+    number = (int(version[1]), int(version[2] or 0)) if version else (0, 0)
+    return (not name.endswith("-latest"), -number[0], -number[1], "flash" not in name, name)
