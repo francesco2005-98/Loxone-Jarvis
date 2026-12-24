@@ -4,3 +4,10 @@ Files: microWakeWords/jarvis.json and microWakeWords/jarvis.tflite
 Wake word: Jarvis
 Author: Tater Totterson
 The model weights are unchanged. The local manifest uses a stricter activation threshold.
+
+Source: https://github.com/TaterTotterson/microWakeWords
+Commit: 022fd4bdf98a61570ce8fffa6fe52482e1629e9d
+Files: microWakeWordsV2/friday.json and microWakeWordsV2/friday.tflite
+Wake word: Friday
+Author: Tater Totterson
+The model weights and the activation threshold are unchanged.

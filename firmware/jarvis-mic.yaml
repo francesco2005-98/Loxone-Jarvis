@@ -6,7 +6,7 @@
 substitutions:
   name: jarvis-mic
   friendly_name: Jarvis Mikrofon
-  version: "1.0.3"
+  version: "1.0.4"
 
 esphome:
   name: ${name}
@@ -115,9 +115,12 @@ micro_wake_word:
   stop_after_detection: true
   vad:
   models:
-    # "Jarvis" only. microWakeWord v2, see models/SOURCE.txt.
+    # microWakeWord v2, see models/SOURCE.txt. One of the two listens: "Jarvis" from the factory, after that the one the
+    # server chooses through the voice assistant API. The board keeps the choice across reboots.
     - model: models/jarvis.json
       id: jarvis
+    - model: models/friday.json
+      id: friday
   on_wake_word_detected:
     - voice_assistant.start:
         wake_word: !lambda return wake_word;
@@ -240,6 +243,8 @@ number:
           // At the default (50), keep the model threshold of 251/255.
           float cutoff = s <= 50 ? 254.0f - 0.06f * s : 251.0f - 0.92f * (s - 50.0f);
           id(jarvis).set_probability_cutoff((uint8_t) cutoff);
+          // "Friday" is judged a little less strictly by its model: 247 at the default of 50.
+          id(friday).set_probability_cutoff((uint8_t) (s <= 50 ? 253.0f - 0.12f * s : 247.0f - 0.9f * (s - 50.0f)));
 
 button:
   - platform: factory_reset
