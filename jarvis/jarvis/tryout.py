@@ -35,7 +35,7 @@ HISTORY_ROWS = 20_000
 # Without these the copy could not reach anything even if it tried.
 LEFT_OUT = (PASSWORD_KEY, "loxone.host", "loxone.user", "audioserver.host", "mcp.url")
 PERSON = "probe"
-_WAKE = re.compile(r"^\s*(?:hey|hallo|he|ok|okay)?[ ,]*jarvis\b[ ,.!:]*", re.I)
+_WAKE = re.compile(r"^\s*(?:hey|hallo|he|ok|okay)?[ ,]*(?:jarvis|friday)\b[ ,.!:]*", re.I)
 _busy = asyncio.Lock()
 
 
@@ -70,7 +70,7 @@ def _copy(house: "House", folder: Path) -> "House":
         conn.execute("INSERT INTO main.state_log SELECT * FROM live.state_log ORDER BY ts DESC LIMIT ?", (HISTORY_ROWS,))
     finally:
         conn.close()
-    for name in ("aliases.yaml", "phrases.json"):
+    for name in ("aliases.yaml", "phrases.json", "phrases-friday.json"):
         if (house.config.data_dir / name).exists():
             shutil.copyfile(house.config.data_dir / name, folder / name)
     return House(config)

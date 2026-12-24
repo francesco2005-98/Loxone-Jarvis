@@ -63,7 +63,7 @@ GROUP = re.compile(r"(?:(?:schalte|schalt|mach|stelle|stell|fahr|fahre|öffne|sc
 @lru_cache(maxsize=256)
 def _wording(text):
     spoken = " ".join(text.casefold().strip(" .!?").split())
-    spoken = re.sub(r"^(?:(?:hey|hallo|ok|okay) )?(?:jarvis|javis|jarwis)\b[ ,.!]*", "", spoken)
+    spoken = re.sub(r"^(?:(?:hey|hallo|ok|okay) )?(?:jarvis|javis|jarwis|friday)\b[ ,.!]*", "", spoken)
     if re.search(r"\b(nicht|kein\w*|außer|ausser|statt|wenn|falls|niemals|später|morgen)\b", spoken):
         return None
     plain = re.sub(r"^(?:kannst du|könntest du|würdest du) ", "", spoken)

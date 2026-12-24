@@ -146,7 +146,7 @@ def words_of(text: str) -> str:
     said = re.sub(r"(?<=\d),(?=\d)", ".", said)  # "21,5 Grad" stays one number.
     said = re.sub(rf"\b((?:{_DAY})s?),\s*(?=(?:{_DAY})s?\b)", r"\1 und ", said)
     said = re.sub(r"[!?;„“”\"()]|,|(?<!\d)[.:]|[.:](?!\d| ?(?:" + _MONTH + r"))", " ", said)
-    said = re.sub(r"\b(?:bitte|jarvis)\b", " ", said)
+    said = re.sub(r"\b(?:bitte|jarvis|friday)\b", " ", said)
     return re.sub(r"\s+", " ", said).strip()
 
 
@@ -705,7 +705,7 @@ class Orders:
         turn.done.append(f"Ablauf {rule.title}")
         if (last := undo.record(turn)) is not None:
             last.rules.append(rule.id)
-        reply = f"Sehr wohl. {self.house.agenda.when_text(rule)} wecke ich Sie." if say == _GET_UP else self.house.agenda.promise(rule)
+        reply = f"{saying.lead()} {self.house.agenda.when_text(rule)} wecke ich Sie." if say == _GET_UP else self.house.agenda.promise(rule)
         if trigger["kind"] == "state" and not trigger.get("for") and self.house.agenda._truth.get(rule.id):
             reply += " Im Moment ist das schon so, ich achte auf das nächste Mal."
         return reply

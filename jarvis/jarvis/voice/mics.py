@@ -17,6 +17,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .. import persona
+
 if TYPE_CHECKING:
     from ..house import House
 
@@ -25,6 +27,7 @@ log = logging.getLogger(__name__)
 API_PORT = 6053
 KEY_PREFIX = "mic.key."
 LISTEN_CHECK_S = 0.6
+WAKE_WORDS_TIMEOUT_S = 8.0
 # The firmware gives its microphone to one connection and refuses a second one without telling. After a dropout the
 # board holds on to the dead link for up to 150 s; a server that is back sooner was connected and never heard a word
 # until the next reconnect. Asking again a few times (seconds after the connect) settles it. Repeats do no harm.
@@ -53,6 +56,8 @@ class Mic:
     number_key: int | None = None
     button_key: int | None = None
     services: dict[str, Any] = field(default_factory=dict)
+    # The wake words in its firmware, as the board reports them. None until it has answered.
+    wake_words: list[str] | None = None
     unsubscribe: Any = None
     level: float = 0.0
     # Streams the board opened since start, to see whether "listen" arrived.
@@ -76,6 +81,8 @@ class Mic:
             "online": self.connected,
             "last_seen": self.last_seen,
             "diag": dict(self.diag),
+            # False: the firmware does not know the name in use yet and needs the update.
+            "knows_name": self.wake_words is None or persona.active() in self.wake_words,
         }
 
 
@@ -277,6 +284,8 @@ class MicManager:
         # offline never arrived, so it is set again on every connect.
         self.mute(mic, False)
         self.apply_sensitivity(mic)
+        mic.wake_words = None
+        self.apply_wake_word(mic)
         address = self.house.device_url()
         if address and "set_server_url" in mic.services:
             try:
@@ -470,6 +479,30 @@ class MicManager:
                     target.client.number_command(target.number_key, value)
                 except Exception:  # noqa: BLE001
                     log.debug("sensitivity failed", exc_info=True)
+
+    def apply_wake_word(self, mic: Mic | None = None) -> None:
+        """Tell the boards which name to listen for. They keep it across reboots."""
+        for target in [mic] if mic else list(self.mics.values()):
+            if target.connected and target.client is not None:
+                self.house.background(self._choose_wake_word(target, target.client), "wake word")
+
+    async def _choose_wake_word(self, mic: Mic, client: Any) -> None:
+        try:
+            if mic.wake_words is None:
+                found = await client.get_voice_assistant_configuration(WAKE_WORDS_TIMEOUT_S)
+                if mic.client is not client:
+                    return
+                mic.wake_words = [w.id for w in found.available_wake_words]
+                self.house.events.publish({"type": "mic", "mic": mic.public()})
+            name = persona.active()
+            if name in mic.wake_words:
+                await client.set_voice_assistant_configuration([name])
+            else:
+                # An older firmware knows only "Jarvis". It stays awake for that rather than going deaf.
+                self.house.events.log("mic", f"{mic.label} hört noch nicht auf „{persona.name()}“",
+                                      "Auf der Mikrofonseite einmal die Firmware aktualisieren")
+        except Exception:  # noqa: BLE001
+            log.info("wake word of %s not set", mic.name, exc_info=True)
 
     async def update_firmware(self, mic_id: str) -> None:
         mic = self.mics[mic_id]

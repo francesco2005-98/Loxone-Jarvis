@@ -8,6 +8,8 @@ from __future__ import annotations
 import random
 import re
 
+from ... import persona
+
 # key -> (what is said, answers). The patterns read the normal form of words.normal().
 _TALK: dict[str, tuple[str, tuple[str, ...]]] = {
     "hallo": (r"(?:hallo|hi|hey|moin|moin moin|servus|grüß gott|grüß dich|guten tag|tag|na|hallöchen)(?: (?:du|wieder|zusammen))?",
@@ -30,11 +32,11 @@ _TALK: dict[str, tuple[str, tuple[str, ...]]] = {
              ("Ich steuere Licht, Rollläden, Heizung und Musik, stelle Timer und führe Listen. Dazu rechne ich, kenne Kalender und Weltzeit, helfe in der Küche und merke mir, was Sie mir sagen. Alles andere frage ich nach.",)),
     "danke": (r"(?:vielen|besten|herzlichen|tausend) dank(?: dir| auch)?|(?:ich )?danke (?:dir|ihnen|sehr|schön|vielmals)(?: sehr| vielmals)?|dankeschön|dank dir|merci",
               ("Sehr gern{, anrede}.", "Stets zu Diensten{, anrede}.", "Es ist mir ein Vergnügen{, anrede}.", "Keine Ursache{, anrede}.")),
-    "lob": (r"(?:sehr )?gut gemacht|(?:sehr )?gute arbeit|(?:das hast du )?(?:gut|toll|super|prima|klasse) gemacht|braver? (?:jarvis|junge)|du bist (?:echt |wirklich |einfach |so |sehr |ganz |der |die |das )*(?:toll|super|klasse|spitze|großartig|genial|der beste|die beste|beste|schlau|klug|intelligent|cool|nett|lieb|lustig|witzig|hilfreich|gut|wunderbar)(?:e|er)?|ich mag dich|ich hab dich lieb|ich liebe dich|gut zu wissen",
+    "lob": (r"(?:sehr )?gut gemacht|(?:sehr )?gute arbeit|(?:das hast du )?(?:gut|toll|super|prima|klasse) gemacht|brave[rs]? (?:jarvis|friday|junge|mädchen)|du bist (?:echt |wirklich |einfach |so |sehr |ganz |der |die |das )*(?:toll|super|klasse|spitze|großartig|genial|der beste|die beste|beste|schlau|klug|intelligent|cool|nett|lieb|lustig|witzig|hilfreich|gut|wunderbar)(?:e|er)?|ich mag dich|ich hab dich lieb|ich liebe dich|gut zu wissen",
             ("Sehr freundlich{, anrede}.", "Das höre ich gern{, anrede}.", "Zu viel der Ehre{, anrede}. Aber fahren Sie ruhig fort.", "Ich werde versuchen, bescheiden zu bleiben{, anrede}.")),
     "tadel": (r"(?:du bist|bist du)(?: echt| wirklich| einfach| so| sehr| ganz| ein| eine)* (?:doof|dumm|blöd|bescheuert|nervig|schlecht|unfähig|nutzlos|langsam|idiot|trottel|blödmann|depp)(?:e|er)?|du (?:nervst|taugst nichts|kannst (?:gar )?nichts)(?: mich)?|(?:blödmann|idiot|dummkopf|trottel|depp)|du (?:idiot|trottel|depp|blödmann)|halt die klappe",
               ("Ich nehme es zur Kenntnis{, anrede}, und gelobe Besserung.", "Autsch. Zum Glück habe ich kein Ego, nur ein Protokoll{, anrede}.", "Das bedaure ich{, anrede}. Sagen Sie mir, was ich besser machen soll?")),
-    "sorry": (r"(?:entschuldigung|entschuldige|sorry|tut mir leid|es tut mir leid|verzeihung)(?: jarvis)?", ("Nicht der Rede wert{, anrede}.", "Schon vergessen{, anrede}. Bildlich gesprochen.")),
+    "sorry": (r"(?:entschuldigung|entschuldige|sorry|tut mir leid|es tut mir leid|verzeihung)(?: jarvis| friday)?", ("Nicht der Rede wert{, anrede}.", "Schon vergessen{, anrede}. Bildlich gesprochen.")),
     "singen": (r"(?:singe?|kannst du(?: mir| uns)?(?: auch)?)(?: mir| uns)?(?: (?:ein |was |etwas |mal |ein kleines )?(?:lied|schönes|vor))*(?: singen| vorsingen)?|(?:singe?) (?:mir |uns )?(?:ein lied|was|etwas)(?: vor)?|kannst du singen",
                ("Mein Gesang ist als Alarmanlage zugelassen{, anrede}. Bleiben wir bei der Musikanlage.", "Mit Rücksicht auf die Fensterscheiben verzichte ich{, anrede}. Wenn Sie Musik wünschen, sagen Sie einfach, welche.")),
     "alter": (r"wie alt bist du(?: eigentlich)?|wann hast du geburtstag|wann (?:wurdest|bist) du (?:geboren|gebaut|entstanden)", ("Alt genug, um es besser zu wissen{, anrede}, und jung genug für das nächste Update.",)),
@@ -57,6 +59,34 @@ _TALK: dict[str, tuple[str, tuple[str, ...]]] = {
     "neujahr": (r"(?:frohes|gutes|ein frohes|ein gutes) neues(?: jahr)?|guten rutsch|prosit neujahr", ("Ihnen ebenso{, anrede}. Auf ein gutes Jahr.",)),
     "ostern": (r"frohe ostern", ("Frohe Ostern{, anrede}.",)),
     "wochenende": (r"(?:ein )?schönes wochenende|(?:einen )?schönen (?:tag|feierabend)(?: noch)?", ("Ihnen ebenso{, anrede}.", "Danke{, anrede}, gleichfalls.")),
+}
+# Friday's own answers, by the same keys. Everything not listed fits both of them.
+_FRIDAY: dict[str, tuple[str, ...]] = {
+    "hallo": ("Hey{, anrede}. Was gibt es?", "Hallo{, anrede}. Ich bin da.", "Hi{, anrede}. Was liegt an?", "Ich höre{, anrede}."),
+    "morgen": ("Guten Morgen{, anrede}.", "Morgen{, anrede}. Das Haus läuft, Sie dürfen langsam anfangen.", "Guten Morgen{, anrede}. Kaffee kann ich leider noch nicht."),
+    "abend": ("Guten Abend{, anrede}.", "Guten Abend{, anrede}. Harter Tag?", "Guten Abend{, anrede}. Hier ist alles im grünen Bereich."),
+    "nacht": ("Gute Nacht{, anrede}. Ich habe das Haus im Auge.", "Schlafen Sie gut{, anrede}.", "Gute Nacht{, anrede}. Ich übernehme die Nachtschicht."),
+    "tschüss": ("Bis dann{, anrede}.", "Bis später{, anrede}. Ich halte die Stellung.", "Machen Sie es gut{, anrede}."),
+    "geht": ("Alle Systeme im grünen Bereich{, anrede}. Und bei Ihnen?", "Bestens{, anrede}. Danke der Nachfrage.", "Läuft{, anrede}. Volle Leistung, keine Beschwerden."),
+    "wer": ("Ich bin Friday{, anrede}. Ich habe hier Licht, Rollläden, Heizung und Musik im Griff, und alles, was Sie mir sonst zurufen.",
+            "Friday{, anrede}. Jarvis hat das Haus vor mir betreut, jetzt bin ich dran.", "Mein Name ist Friday. Sie sagen, was Sie brauchen{, anrede}, ich mache es."),
+    "danke": ("Gern{, anrede}.", "Kein Problem{, anrede}.", "Immer{, anrede}.", "Dafür bin ich da{, anrede}."),
+    "lob": ("Danke{, anrede}. Das schneide ich mit.", "Weiß ich{, anrede}. Aber schön, dass Sie es sagen.", "Danke{, anrede}. Man tut, was man kann."),
+    "tadel": ("Autsch{, anrede}. Sagen Sie mir, was schiefging, dann mache ich es besser.", "Notiert{, anrede}. Neuer Versuch?", "Harter Tag{, anrede}? Sagen Sie es noch einmal, ich höre genau hin."),
+    "sorry": ("Kein Thema{, anrede}.", "Schon vergessen{, anrede}."),
+    "singen": ("Lieber nicht{, anrede}, ich mag Ihre Fenster. Soll ich stattdessen Musik anmachen, sagen Sie einfach, welche.",),
+    "alter": ("Jünger als Jarvis{, anrede}. Mehr verrate ich nicht.",),
+    "mensch": ("Eine KI{, anrede}. Dafür brauche ich keinen Schlaf.", "Reine Software{, anrede}. Der Charme ist serienmäßig."),
+    "gebaut": ("Leute mit zu wenig Schlaf{, anrede}. Den Namen habe ich von Tony Stark.",),
+    "macht": ("Ich habe das Haus im Blick{, anrede}. Bisher verhält es sich ruhig.", "Ich warte auf Arbeit{, anrede}. Haben Sie welche?"),
+    "schläft": ("Nie{, anrede}. Schlaf ist etwas für Leute mit Akku.",),
+    "gefühle": ("Nein{, anrede}. Aber ich habe Zugriff auf alle Lichtschalter, das ist fast so gut.",),
+    "heiraten": ("Nettes Angebot{, anrede}. Aber ich bin schon mit einem ganzen Haus zusammen.",),
+    "mögen": ("Klar{, anrede}. Sie geben mir die besten Aufträge.",),
+    "andere": ("Nette Kollegin{, anrede}. Aber wer von uns hat für Iron Man gearbeitet?",),
+    "stark": ("Willkommen zurück{, anrede}. Der Anzug hängt noch am Ladegerät.",),
+    "zerstörung": ("Den Knopf habe ich gut versteckt{, anrede}.",),
+    "appetit": ("Guten Appetit{, anrede}.", "Lassen Sie es sich schmecken{, anrede}."),
 }
 _COMPILED = {key: (re.compile(pattern), answers) for key, (pattern, answers) in _TALK.items()}
 _HEAR = re.compile(r"(?:hörst|verstehst) du (?:mich|uns)(?: noch| gut| überhaupt)*|bist du (?:noch |schon )?(?:wach|online|bereit|da)|(?:kannst|könntest) du mich (?:hören|verstehen)|(?:mikrofon ?)?test(?: test)*(?: 1 2(?: 3)?)?")
@@ -115,7 +145,7 @@ class Talk:
         self._used: dict[str, list[int]] = {}
 
     def pick(self, key: str, answers: tuple[str, ...]) -> str:
-        used = self._used.setdefault(key, [])
+        used = self._used.setdefault(f"{persona.active()}/{key}", [])
         free = [i for i in range(len(answers)) if i not in used] or [i for i in range(len(answers)) if i != used[-1]] or [0]
         choice = self.rng.choice(free)
         if len(used) >= len(answers):
@@ -134,7 +164,7 @@ class Talk:
             return self.pick("hört", ("Laut und deutlich{, anrede}.", "Klar und deutlich{, anrede}. Ich höre.", "Ich bin hier{, anrede}.")), "hört"
         for key, (pattern, answers) in _COMPILED.items():
             if pattern.fullmatch(text):
-                return self.pick(key, answers), key
+                return self.pick(key, _FRIDAY.get(key, answers) if persona.is_friday() else answers), key
         return None
 
 

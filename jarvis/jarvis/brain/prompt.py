@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from .. import persona as who
+
 WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 
 RULES = """REGELN (nicht verhandelbar)
@@ -85,7 +87,7 @@ def build_system(
     conversation: str | None = None,
 ) -> str:
     """Stable parts first, changing parts last: Gemini reuses the cached prefix and answers faster."""
-    parts = [persona.strip(), "", RULES, ""]
+    parts = [persona.strip(), "", who.instructed(RULES), ""]
     parts.append("BEREICHE (für Musik, Durchsagen, Hauptlicht): " + (", ".join(areas) if areas else "keine"))
     parts.append(
         "AUDIO-ZONEN IN LOXONE (für music und announce direkt nutzbar, auch ohne Bereich): "
@@ -124,8 +126,8 @@ def build_system(
         )
     else:
         parts.append(
-            "SPRECHER: nicht sicher erkannt. Verwende keinen Namen und keine Anrede wie Sir oder Ma'am. "
-            "Frag nicht, wer spricht."
+            who.instructed("SPRECHER: nicht sicher erkannt. Verwende keinen Namen und keine Anrede wie Sir oder Ma'am. ")
+            + "Frag nicht, wer spricht."
         )
     if favorites:
         parts.append("MUSIK-FAVORITEN HIER: " + ", ".join(favorites))

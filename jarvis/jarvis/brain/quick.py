@@ -1091,7 +1091,7 @@ def original_words(original: str, reason: str | None) -> str:
     return " ".join(said)
 
 
-_LABEL_SKIP = {"jarvis", "timer", "wecker", "stunde", "stunden", "minute", "minuten", "sekunden", "sir", "uhr", "erinnerung"}
+_LABEL_SKIP = {"jarvis", "friday", "boss", "timer", "wecker", "stunde", "stunden", "minute", "minuten", "sekunden", "sir", "uhr", "erinnerung"}
 
 
 def timer_label(original: str, reason: str | None) -> str | None:

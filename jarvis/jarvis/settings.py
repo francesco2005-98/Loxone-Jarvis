@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import persona
 from .db import Database, dumps, loads
 
 log = logging.getLogger(__name__)
@@ -152,6 +153,8 @@ MODEL = r"[a-z0-9][a-z0-9.\-]{2,80}"
 VOICE = r"[a-z]{2}_[A-Z]{2}-[A-Za-z0-9_]+-(x_low|low|medium|high)(#[A-Za-z0-9_]+)?"
 
 FIELDS: dict[str, Field] = {
+    # Who answers, under which name, with which voice and manner: see persona.py.
+    "assistant.persona": Field(persona.JARVIS, _choice(*persona.NAMES)),
     "gemini.model": Field(DEFAULT_MODEL, _str(80, MODEL, required=True)),
     # "auto" picks a light current Flash model, "off" asks no second model.
     "gemini.fallback_model": Field("auto", _str(80, MODEL)),
@@ -201,6 +204,16 @@ FIELDS: dict[str, Field] = {
     "log.retention_days": Field(3, _int(1, 30)),
 }
 
+# What each of the two keeps for themselves. Everybody asks for "voice.de"; while Friday is at work her value is meant,
+# and Jarvis finds his own untouched when he comes back.
+FRIDAY_FIELDS: dict[str, Field] = {
+    "gemini.system_prompt": Field(persona.FRIDAY_PROMPT, FIELDS["gemini.system_prompt"].validate),
+    "voice.de": Field("de_DE-dii-high", FIELDS["voice.de"].validate),
+    "voice.en": Field("en_GB-jenny_dioco-medium", FIELDS["voice.en"].validate),
+    "voice.speed": Field(1.05, FIELDS["voice.speed"].validate),
+}
+_FRIDAY = "friday/"
+
 SECRET_KEYS = {
     "gemini.api_key",
     "loxone.password",
@@ -245,7 +258,13 @@ class Settings:
         )
         self._cache[key] = value
 
+    def _own(self, key: str, who: str | None = None) -> str:
+        """The name a value is stored under."""
+        return _FRIDAY + key if key in FRIDAY_FIELDS and (who or self.get("assistant.persona")) == persona.FRIDAY else key
+
     def get(self, key: str) -> Any:
+        if key in FRIDAY_FIELDS and (own := self._own(key)) != key:
+            return self._cache.get(own, FRIDAY_FIELDS[key].default)
         if key in self._cache:
             return self._cache[key]
         if key in FIELDS:
@@ -269,13 +288,23 @@ class Settings:
                 errors[key] = str(exc)
         if errors:
             raise SettingsError(errors)
+        # A form with the switch and a voice in it means the voice of the one who is switched to.
+        who = clean.get("assistant.persona") or self.get("assistant.persona")
+        stored = {self._own(key, who): value for key, value in clean.items()}
         # All or none: a form is never half saved, and the values in use are the ones that were stored.
         self._db.executemany(
             "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [(key, dumps(value)) for key, value in clean.items()],
+            [(key, dumps(value)) for key, value in stored.items()],
         )
-        self._cache.update(clean)
+        before = self.get("assistant.persona")
+        self._cache.update(stored)
         changed = set(clean)
+        if "assistant.persona" in clean:
+            persona.use(who)
+            if who == before:
+                changed.discard("assistant.persona")
+            else:
+                changed |= set(FRIDAY_FIELDS)  # They all have another value now.
         for listener in list(self._listeners):
             try:
                 listener(changed)

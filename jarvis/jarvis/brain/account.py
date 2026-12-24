@@ -79,7 +79,7 @@ class Account:
     async def handle(self, turn: Turn) -> str | None:
         if turn.lang != "de" or len(turn.text) > 140:
             return None
-        text = re.sub(r"\b(?:bitte|mal|doch|sag mir|sag|jarvis)\b ?", "", words_of(turn.text)).strip()
+        text = re.sub(r"\b(?:bitte|mal|doch|sag mir|sag|jarvis|friday)\b ?", "", words_of(turn.text)).strip()
         for part in (self._what, self._why, self._used, self._made):
             if (reply := part(text, turn)) is not None:
                 return reply

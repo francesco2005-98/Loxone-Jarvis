@@ -24,6 +24,7 @@ from .events import OVERFLOW
 from .house import House
 from .lists import list_name
 from .loxone.catalog import ActionError
+from . import persona
 from .people import ENROLL_SENTENCES
 from .crypto import new_token
 from .security import SESSION_COOKIE, SESSION_TTL, LoginLimiter
@@ -350,6 +351,7 @@ def build_router(house: House) -> APIRouter:
             "setup_required": not house.auth.has_password(),
             "version": __version__,
             "https_port": house.config.https_port or None,
+            "persona": persona.active(),
         }
 
     @router.post("/setup")
@@ -427,6 +429,7 @@ def build_router(house: House) -> APIRouter:
         reachable_total = len(mics) + 1 + audio_total
         reachable = online + int(house.miniserver.connected) + house.audioserver.connected_count
         return {
+            "persona": persona.active(),
             "gemini": {
                 "configured": house.secrets.has("gemini.api_key"),
                 "model": house.settings.get("gemini.model"),
@@ -540,11 +543,11 @@ def build_router(house: House) -> APIRouter:
     @router.get("/phrases", dependencies=auth)
     async def phrases() -> dict:
         book = house.phrases
-        persona = house.settings.get("gemini.system_prompt")
+        prompt = house.settings.get("gemini.system_prompt")
         return {
             "examples": book.examples("de"),
             "generated_at": book.generated_at,
-            "current": book.current_for(persona),
+            "current": book.current_for(prompt),
         }
 
     @router.post("/phrases/refresh", dependencies=auth)
@@ -570,7 +573,7 @@ def build_router(house: House) -> APIRouter:
     # ----------------------------------------------------------------- people
     @router.get("/people", dependencies=auth)
     async def people() -> dict:
-        return {"people": house.people.list(), "sentences": list(ENROLL_SENTENCES)}
+        return {"people": house.people.list(), "sentences": [persona.named(s) for s in ENROLL_SENTENCES]}
 
     @router.post("/people", dependencies=auth)
     async def create_person(body: PersonBody) -> dict:
@@ -607,7 +610,7 @@ def build_router(house: House) -> APIRouter:
             raise HTTPException(404, "Person unbekannt") from exc
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
-        return {"ok": True, "sentences": list(ENROLL_SENTENCES)}
+        return {"ok": True, "sentences": [persona.named(s) for s in ENROLL_SENTENCES]}
 
     @router.post("/people/enroll/cancel", dependencies=auth)
     async def enroll_cancel(body: EnrollBody) -> dict:
@@ -657,7 +660,7 @@ def build_router(house: House) -> APIRouter:
         if area is None:
             raise HTTPException(404, "Bereich unbekannt")
         lang = "en" if body.lang == "en" else "de"
-        text = body.text or ("Testansage. Hier spricht Jarvis." if lang == "de" else "Test announcement. Jarvis here.")
+        text = body.text or (f"Testansage. Hier spricht {persona.name()}." if lang == "de" else f"Test announcement. {persona.name()} here.")
         ok = await house.speech.say(text, lang, [area])
         return {"ok": ok, "error": None if ok else (house.audioserver.error or "siehe Aktivität")}
 

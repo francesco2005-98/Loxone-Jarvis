@@ -18,7 +18,7 @@ export default function helpPage(view, ctx) {
   const tryBtn = h("button", { class: "btn primary", type: "submit" }, "Ausprobieren");
   const result = h("div", { class: "try-result", role: "status", "aria-live": "polite" });
   const tryCard = card("Ausprobieren",
-    h("p", { class: "hint" }, "Zeigt, wie Jarvis einen Satz versteht und was er antworten würde. Dabei wird nichts geschaltet, gespeichert oder gesendet."),
+    h("p", { class: "hint" }, "Zeigt, wie Jarvis einen Satz versteht und was die Antwort wäre. Dabei wird nichts geschaltet, gespeichert oder gesendet."),
     h("form", { class: "agenda-new", on: { submit: (e) => { e.preventDefault(); attempt(); } } }, sentence, areaBox, tryBtn),
     result);
 

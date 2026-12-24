@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import re
 
+from ..voice.wake import FRIDAY_WORD
 from .when import word_number
 
-WAKE = r"(?:hey |hallo |ok |okay )?(?:jarvis|jarviz|jarwis|javis|jervis|dschawis|dschavis)"
+WAKE = r"(?:hey |hallo |ok |okay )?(?:jarvis|jarviz|jarwis|javis|jervis|dschawis|dschavis|" + FRIDAY_WORD + r")"
 # Polite or filling words anywhere in an order. "nicht", "kein" and every content word stay.
 _FILLERS = r"bitte|danke|dankeschön|mal|doch|eben|kurz|schnell|einfach|gerade mal|einmal|ruhig|halt|bitteschön|äh|ähm|ehm|hm|öh"
 _LEADS = (

@@ -14,7 +14,7 @@ from ..areas import Area
 from ..voice.sentence_output import split_sentences
 from . import wav
 from .audioserver import UPLOAD_RATE
-from .tts import VOICE_DOWN
+from .tts import voice_down
 
 if TYPE_CHECKING:
     from ..house import House
@@ -164,7 +164,7 @@ class Speech:
                         raise
                     self.house.events.log("audio", "Sprachausgabe gestört", _why(exc))
                     log.warning("voice failed, playing the recorded line: %s", exc)
-                    pcm, substitute, text = recorded, True, VOICE_DOWN["en" if lang == "en" else "de"]
+                    pcm, substitute, text = recorded, True, voice_down(lang)
                 mark("tts", "ready")
                 await _done(asyncio.gather(*warming, return_exceptions=True), cut)
             finally:

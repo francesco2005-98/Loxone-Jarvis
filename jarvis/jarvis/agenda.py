@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from . import persona
 from .brain import saying, when
 from .db import dumps, loads
 from .location import sun_times
@@ -425,7 +426,7 @@ class Agenda:
         spec = rule.trigger
         if spec["kind"] == "date":
             if spec["ts"] <= max(now - GRACE_S, rule.since):
-                self.house.events.log("agenda", f"Ablauf verpasst: {rule.title}", "Jarvis war nicht in Betrieb oder der Ablauf angehalten")
+                self.house.events.log("agenda", f"Ablauf verpasst: {rule.title}", f"{persona.name()} war nicht in Betrieb oder der Ablauf angehalten")
                 self.remove(rule.id)
                 return None
             return spec["ts"]
@@ -589,13 +590,13 @@ class Agenda:
         """The answer when a rule was made: "Werktags um 6 Uhr 30 schalte ich das Licht im Flur ein."""
         moment, what = self.when_text(rule), self.what_text(rule)
         if rule.say and not rule.actions and rule.trigger["kind"] == "state":
-            return f"Sehr wohl. {moment.replace('Immer wenn', 'Jedes Mal, wenn')}, sage ich Bescheid."
+            return f"{saying.lead()} {moment.replace('Immer wenn', 'Jedes Mal, wenn')}, sage ich Bescheid."
         comma = "," if rule.trigger["kind"] == "state" else ""
         first, _, rest = what[4:].partition(" ")
         if what.startswith("Ich "):
             rest = re.sub(r"\bund ich (?=\w+ )", "und ", rest)
-            return f"Sehr wohl. {moment}{comma} {first} ich {rest}."
-        return f"Sehr wohl. {moment}: {what}."
+            return f"{saying.lead()} {moment}{comma} {first} ich {rest}."
+        return f"{saying.lead()} {moment}: {what}."
 
     def when_text(self, rule: Rule) -> str:
         spec = rule.trigger

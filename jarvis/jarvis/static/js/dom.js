@@ -1,16 +1,42 @@
 // Small DOM helpers. Text is always set as text, never as HTML.
 
+// Who is at work: "jarvis" or "friday" (the switch on the KI page). The texts of the interface are written for Jarvis and
+// get the right name here, on their way into the page. What people said is passed through said() and stays as it was.
+export const persona = () => (document.documentElement.dataset.persona === "friday" ? "friday" : "jarvis");
+export const isFriday = () => persona() === "friday";
+export const named = (text) => (isFriday() && typeof text === "string"
+  ? text.replace(/\bJarvis(['’])?(?!\w)/g, (_, of) => (of ? "Fridays" : "Friday")).replace(/\bJARVIS\b/g, "FRIDAY") : text);
+export const said = (text) => document.createTextNode(String(text ?? ""));
+const SPOKEN_ATTRS = ["aria-label", "placeholder", "title"];
+
+// After a change: the parts of the page that stay get the new name, in either direction.
+export function rename(root) {
+  const back = (text) => (isFriday() ? named(text) : text.replace(/\bFridays\b/g, "Jarvis'").replace(/\bFriday\b/g, "Jarvis").replace(/\bFRIDAY\b/g, "JARVIS"));
+  const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    if (texts.currentNode.parentElement?.closest(".live-caption, .who")) continue; // What was said stays as it was said.
+    const now = back(texts.currentNode.data);
+    if (now !== texts.currentNode.data) texts.currentNode.data = now;
+  }
+  for (const el of root.querySelectorAll(SPOKEN_ATTRS.map((a) => `[${a}]`).join())) {
+    for (const a of SPOKEN_ATTRS) if (el.hasAttribute(a)) el.setAttribute(a, back(el.getAttribute(a)));
+  }
+}
+
+// A colour of the stylesheet for a canvas: "242, 194, 27".
+export const goldRgb = () => getComputedStyle(document.documentElement).getPropertyValue("--gold-rgb").trim();
+
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs || {})) {
     if (value === undefined || value === null || value === false) continue;
     if (key === "class") el.className = value;
-    else if (key === "text") el.textContent = value;
+    else if (key === "text") el.textContent = named(value);
     else if (key === "on") for (const [ev, fn] of Object.entries(value)) el.addEventListener(ev, fn);
     else if (key === "style") for (const [prop, v] of Object.entries(value)) el.style.setProperty(prop, v);
     else if (key === "dataset") Object.assign(el.dataset, value);
     else if (key in el && typeof value !== "string") el[key] = value;
-    else el.setAttribute(key, value === true ? "" : String(value));
+    else el.setAttribute(key, value === true ? "" : SPOKEN_ATTRS.includes(key) ? named(String(value)) : String(value));
   }
   append(el, children);
   return el;
@@ -19,7 +45,7 @@ export function h(tag, attrs = {}, ...children) {
 export function append(el, children) {
   for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
-    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    el.append(child instanceof Node ? child : document.createTextNode(named(String(child))));
   }
   return el;
 }

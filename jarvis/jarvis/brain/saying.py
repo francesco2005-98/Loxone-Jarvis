@@ -11,6 +11,8 @@ import random
 import re
 from typing import TYPE_CHECKING, Any, Iterable
 
+from .. import persona
+
 if TYPE_CHECKING:
     from ..loxone.catalog import Entry
     from .phrases import PhraseBook
@@ -21,6 +23,23 @@ LEADS = {
            "Natürlich{, anrede}.", "Sofort{, anrede}."],
     "en": ["Very good{, anrede}.", "Certainly{, anrede}.", "Of course{, anrede}.", "Right away{, anrede}."],
 }
+
+# Friday's: quick and easy-going, no bow.
+FRIDAY_LEADS = {
+    "de": ["Alles klar{, anrede}.", "Geht klar{, anrede}.", "Mach ich{, anrede}.", "Bin dran{, anrede}.",
+           "Schon dabei{, anrede}.", "Verstanden{, anrede}."],
+    "en": ["Got it{, anrede}.", "Sure thing{, anrede}.", "On it{, anrede}.", "You got it{, anrede}."],
+}
+
+
+def leads(lang: str) -> list[str]:
+    return (FRIDAY_LEADS if persona.is_friday() else LEADS)["en" if lang == "en" else "de"]
+
+
+def lead() -> str:
+    """The plain word that an order was taken, without a name."""
+    return persona.voiced("Sehr wohl.")
+
 
 # Grammatical gender of the nouns device names usually end in. The last known noun of a name decides.
 _GENDER = {
@@ -223,7 +242,7 @@ def _aggregate(actions: list[tuple["Entry", str, Any]], house_wide: bool, lang: 
 def confirmation(actions: Iterable[tuple["Entry", str, Any]], *, lang: str, anrede: str | None, book: "PhraseBook | None" = None,
                  style: str = "satz", local_rooms: Iterable[str] = (), named_room: bool = False,
                  house_wide: bool = False) -> str:
-    """What was done, as a butler says it. Repeated actions count once."""
+    """What was done, in the manner of whoever is at work. Repeated actions count once."""
     from .phrases import fill
 
     seen: set[tuple[str, str, str]] = set()
@@ -234,7 +253,7 @@ def confirmation(actions: Iterable[tuple["Entry", str, Any]], *, lang: str, anre
             seen.add(key)
             unique.append((entry, action, value))
     key = "en" if lang == "en" else "de"
-    lead_template = random.choice(LEADS[key])
+    lead_template = random.choice(leads(key))
     if style == "kurz" or not unique:
         return fill(lead_template, anrede=anrede)
     local = {r.casefold() for r in local_rooms}

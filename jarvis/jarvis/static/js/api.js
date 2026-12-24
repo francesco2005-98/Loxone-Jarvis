@@ -8,6 +8,7 @@ export class ApiError extends Error {
 
 // How the interface calls a setting, for messages about a value the server refuses.
 const FIELD_NAMES = {
+  "assistant.persona": "Assistent",
   "gemini.model": "Modell", "gemini.fallback_model": "Ausweichmodell", "gemini.system_prompt": "System-Prompt",
   "voice.de": "Deutsche Stimme", "voice.en": "Englische Stimme", "voice.speed": "Tempo", "voice.end_silence_ms": "Satzende nach",
   "voice.followup_s": "Nachfrage-Fenster", "voice.conversation_s": "Gespräch endet nach", "brain.decline_hours": "Abgelehnte Vorschläge merken",
@@ -38,7 +39,7 @@ async function request(path, { method = "GET", body, raw = false } = {}) {
   try {
     res = await fetch(`/api${path}`, options);
   } catch {
-    throw new ApiError("Jarvis ist gerade nicht erreichbar.", 0);
+    throw new ApiError("Keine Verbindung zum Server.", 0);
   }
   if (res.status === 401 && !["/login", "/password"].includes(path)) {
     window.dispatchEvent(new CustomEvent("jarvis:logout"));

@@ -10,14 +10,14 @@ import random
 import re
 from typing import TYPE_CHECKING
 
-from .. import overview
+from .. import overview, persona
 from . import dialog, quick, saying
 from .tools import Turn
 
 if TYPE_CHECKING:
     from ..house import House
 
-_LEAD = r"(?:(?:hey |ok )?jarvis[, ]+)?(?:bitte )?(?:kannst du |könntest du )?(?:bitte )?"
+_LEAD = r"(?:(?:hey |ok )?(?:jarvis|friday)[, ]+)?(?:bitte )?(?:kannst du |könntest du )?(?:bitte )?"
 _ALL = r"(?:im ganzen haus|im haus|überall|in allen räumen|in jedem raum|in allen zimmern|allen(?: im haus)?|alle)"
 # With a colon or "dass" it is clear where the message starts, otherwise only for the whole house.
 _SAY = re.compile(rf"^{_LEAD}(?:sag|sage|richte|ruf|rufe|melde)(?: (?:bitte|mal|doch))* (?P<where>{_ALL}|(?:im|in der|in dem|auf der|auf dem) [\w-]+(?: [\w-]+)?)"
@@ -25,7 +25,7 @@ _SAY = re.compile(rf"^{_LEAD}(?:sag|sage|richte|ruf|rufe|melde)(?: (?:bitte|mal|
 _SAY_ALL = re.compile(rf"^{_LEAD}(?:sag|sage|ruf|rufe|melde)(?: (?:bitte|mal|doch))* (?P<where>(?!alle\b){_ALL})(?: bescheid| durch)?,? (?!(?:bescheid|durch|wenn|sobald|falls|ob|wie|was|wer|wann)\b)(?P<what>\S+ .+)$", re.I)
 _DINNER = re.compile(rf"^{_LEAD}(?:ruf|rufe|hol|hole) (?:(?:bitte|mal) )*(?:alle|die familie|die kinder|alle leute) zum (?P<meal>essen|frühstück|mittagessen|abendessen)$", re.I)
 _CALL = re.compile(rf"^{_LEAD}(?:(?:mach|mache)(?: (?:bitte|mal))? (?:eine )?)?durchsage(?: (?P<where>{_ALL}|(?:im|in der) [\w-]+))?\s*[:,]?\s+(?P<what>\S.*)$", re.I)
-_THANKS = re.compile(r"(?:(?:ok|okay|super|gut|prima|perfekt|toll|sehr gut) )?(?:vielen |herzlichen |besten |lieben |tausend )?(?:dank|danke(?:schön| schön| sehr| dir| ihnen| vielmals)?)(?: (?:jarvis|dir|dafür|schön))*(?: das (?:wars|war s|war es|war alles|wäre alles|ist alles)(?: (?:schon|für heute|erstmal|dann))*)?|"
+_THANKS = re.compile(r"(?:(?:ok|okay|super|gut|prima|perfekt|toll|sehr gut) )?(?:vielen |herzlichen |besten |lieben |tausend )?(?:dank|danke(?:schön| schön| sehr| dir| ihnen| vielmals)?)(?: (?:jarvis|friday|dir|dafür|schön))*(?: das (?:wars|war s|war es|war alles|wäre alles|ist alles)(?: (?:schon|für heute|erstmal|dann))*)?|"
                      r"das (?:wars|war es|war alles)(?: (?:schon|für heute|erstmal|dann|danke))*")
 _WELCOME = ("Gern geschehen", "Jederzeit", "Stets zu Diensten")
 MAX_TEXT = 300
@@ -41,7 +41,7 @@ class Messages:
         said = dialog.plain(turn.text)
         if _THANKS.fullmatch(said):
             name = self.house.coordinator._anrede(turn)
-            return f"{random.choice(_WELCOME)}{f', {name}' if name else ''}."
+            return f"{persona.voiced(random.choice(_WELCOME))}{f', {name}' if name else ''}."
         if re.fullmatch(r"stopp?|halt|halt an|anhalten", said):
             return "Gerade läuft nichts, was ich so stoppen könnte. Sagen Sie zum Beispiel „Musik aus“ oder „Stopp den Timer“."
         return self._announce(turn)

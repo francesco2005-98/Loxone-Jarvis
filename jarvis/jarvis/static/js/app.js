@@ -1,5 +1,5 @@
 import { api, ApiError, Live, sessionEnded } from "./api.js";
-import { $, busy, calm, clear, h, modal, toast } from "./dom.js";
+import { $, busy, calm, clear, h, modal, named, persona, rename, toast } from "./dom.js";
 import { LANDING_MS, Scene } from "./scene.js";
 import mind from "./pages/mind.js";
 import overview from "./pages/overview.js";
@@ -55,6 +55,7 @@ const ctx = {
   },
   liveLevel: (level) => scene && scene.level(level),
   viewport: () => viewport(),
+  setPersona: (key) => setPersona(key),
   get scene() {
     return scene;
   },
@@ -76,8 +77,30 @@ function dominantPhase() {
   return best;
 }
 
+// Jarvis hands over to Friday or takes over again: name, colour and light change where they are, nothing is reloaded.
+// A wall tablet in Live would lose its microphone with a reload and need a touch.
+function setPersona(key) {
+  if (!key || key === persona()) return;
+  const root = document.documentElement;
+  if (key === "friday") root.dataset.persona = key;
+  else delete root.dataset.persona;
+  scene.persona(key);
+  const mark = key === "friday" ? "friday-" : "";
+  $('link[rel="icon"]').href = `/static/img/${mark}icon.svg`;
+  $('link[rel="apple-touch-icon"]').href = `/static/img/${mark}apple-touch-icon.png`;
+  $('link[rel="manifest"]').href = `/manifest.webmanifest?${key}`;
+  rename(document.head);
+  if (current && current.id !== "live") {
+    const { id } = current;
+    if (current.instance.destroy) current.instance.destroy();
+    current = { id, instance: PAGES[id].module(clear($("#view")), ctx) || {} };
+  }
+  rename(document.body);
+}
+
 function setStatus(status) {
   if (!status) return;
+  setPersona(status.persona);
   ctx.status = status;
   const ok = status.loxone.status === "verbunden" && status.gemini.configured && !status.gemini.error;
   const pill = $("#system-pill");
@@ -98,6 +121,7 @@ function onLive(msg) {
     }
   }
   if (msg.type === "hello" || msg.type === "status") setStatus(msg.status);
+  if (msg.type === "persona") setPersona(msg.persona);
   if (msg.type === "phase") {
     phases[msg.area] = msg.phase;
     if (!livePhase) scene.setPhase(dominantPhase());
@@ -127,7 +151,7 @@ async function route() {
   moveUnderline(button);
   const nav = $("#nav"); // On a phone the row of pages is wider than the screen.
   nav.scrollTo({ left: button.offsetLeft - (nav.clientWidth - button.offsetWidth) / 2, behavior: calm.matches ? "auto" : "smooth" });
-  $("#foot-center").textContent = PAGES[id].footer;
+  $("#foot-center").textContent = named(PAGES[id].footer);
   $("#foot-progress").style.setProperty("width", `${((ORDER.indexOf(id) + 1) / ORDER.length) * 100}%`);
   scene.fly(id === "mind" ? "map" : id);
   const landed = new Promise((done) => setTimeout(done, calm.matches || !arrived ? 0 : LANDING_MS));
@@ -189,7 +213,7 @@ function showGate(setup) {
   const err = $("#gate-error");
   gate.classList.remove("hidden");
   if (setup) {
-    $("#gate-title").textContent = "Willkommen, Jarvis ist bereit.";
+    $("#gate-title").textContent = named("Willkommen, Jarvis ist bereit.");
     $("#gate-tag").textContent = "ERSTES PASSWORT FESTLEGEN · MINDESTENS 10 ZEICHEN";
     pw.autocomplete = "new-password";
     pw2.style.setProperty("display", "block");
@@ -299,7 +323,7 @@ async function boot() {
       // Asking for the password now would be wrong: nobody can check it. Usually Jarvis is just restarting.
       $("#gate").classList.remove("hidden");
       $("#gate-form").style.setProperty("display", "none");
-      $("#gate-title").textContent = "Jarvis ist gerade nicht erreichbar.";
+      $("#gate-title").textContent = named("Jarvis ist gerade nicht erreichbar.");
       $("#gate-tag").textContent = "ES WIRD WEITER VERSUCHT";
       await new Promise((r) => setTimeout(r, 3000));
     }
@@ -309,8 +333,9 @@ async function boot() {
     $("#gate-title").textContent = GATE_TITLE;
     $("#gate-tag").textContent = GATE_TAG;
   }
-  $("#gate-version").textContent = `JARVIS OS ${session.version || ""}`;
-  $("#foot-left").textContent = `JARVIS OS / ${session.version || ""}`;
+  setPersona(session.persona);
+  $("#gate-version").textContent = named(`JARVIS OS ${session.version || ""}`);
+  $("#foot-left").textContent = named(`JARVIS OS / ${session.version || ""}`);
   ctx.httpsPort = session.https_port || null;
   if (session.authenticated) enter(true);
   else showGate(session.setup_required);

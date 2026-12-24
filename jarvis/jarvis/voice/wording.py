@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .. import persona
 from . import grammar
 
 if TYPE_CHECKING:
@@ -152,7 +153,7 @@ def _from_grammar(house: "House", dice: random.Random, each: int = 40) -> list[s
                 choices = network.classes.get(part[1:], [])
                 said.append(dice.choice(choices) if choices else "\0")
             else:
-                said.append(part)
+                said.append(persona.active() if part == persona.JARVIS else part)
         return said
 
     out = set()
@@ -176,7 +177,7 @@ def build(house: "House") -> Wording:
             continue  # Nothing in this house it could be said about.
         for _ in range(min(6 * len(set(names)), 14) if names else 2):
             said = _SLOT.sub(lambda m: dice.choice(fill[m[1]]), shape)
-            out.append(f"jarvis {said}" if dice.random() < 0.12 else said)
+            out.append(f"{persona.active()} {said}" if dice.random() < 0.12 else said)
     out += _from_grammar(house, dice)
     return Wording([s for s in out if s])
 
@@ -186,7 +187,7 @@ _current: tuple[tuple, float, Wording] | None = None
 
 def of(house: "House") -> Wording:
     global _current
-    key = (id(house), house.catalog.revision, house.areas.revision)
+    key = (id(house), house.catalog.revision, house.areas.revision, persona.active())
     if _current is None or _current[0] != key or time.monotonic() - _current[1] > _AGE_S:
         _current = (key, time.monotonic(), build(house))
     return _current[2]

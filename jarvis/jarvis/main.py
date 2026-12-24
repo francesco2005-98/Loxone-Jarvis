@@ -16,12 +16,13 @@ from typing import IO
 
 import uvicorn
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from . import errors
 from .api import build_router
 from .config import Config
+from . import persona
 from .device_api import create_device_app
 from .house import STATIC_DIR, House
 from .security import BodyLimitMiddleware, HardeningMiddleware, LanOnlyMiddleware
@@ -39,19 +40,22 @@ def create_app(house: House) -> FastAPI:
     app.include_router(build_router(house))
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+    def as_named(file: str, media_type: str) -> Response:
+        """A page of the shell under the name and in the colour of whoever is at work, right from the first picture."""
+        text = persona.dressed((STATIC_DIR / file).read_text("utf-8"))
+        return Response(text, media_type=media_type, headers={"Cache-Control": "no-cache"})
+
     @app.get("/", include_in_schema=False)
-    async def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+    async def index() -> Response:
+        return as_named("index.html", "text/html")
 
     @app.get("/manifest.webmanifest", include_in_schema=False)
-    async def manifest() -> FileResponse:
-        return FileResponse(
-            STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json", headers={"Cache-Control": "no-cache"}
-        )
+    async def manifest() -> Response:
+        return as_named("manifest.webmanifest", "application/manifest+json")
 
     @app.get("/sw.js", include_in_schema=False)
-    async def service_worker() -> FileResponse:
-        return FileResponse(STATIC_DIR / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+    async def service_worker() -> Response:
+        return as_named("sw.js", "text/javascript")
 
     @app.get("/jarvis-ca.crt", include_in_schema=False)
     async def ca_certificate() -> Response:

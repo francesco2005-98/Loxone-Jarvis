@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Coroutine
 
+from . import persona
 from .agenda import Agenda
 from .brain.household import Household
 from .brain.skills import Skills
@@ -34,10 +35,10 @@ from .mcp_client import ConfigMcp
 from .people import People
 from .rain import RainReminder
 from .security import Auth
-from .settings import ANREDE_LABELS, Settings
+from .settings import Settings
 from .timers import GRACE_S, TimerService
 from .tls import Certificates
-from .brain.phrases import PhraseBook, fill
+from .brain.phrases import FRIDAY_DEFAULT, PhraseBook, fill
 from .brain import saying
 from .brain.aliases import Aliases
 from .usage import Usage
@@ -83,7 +84,7 @@ class House:
         self.feedback = DeviceFeedback(self.miniserver, self.events)
         self.audioserver = Audioservers(self.settings, self.miniserver, self.events)
         self.piper = Piper(config.piper_url, self.settings, cache_dir=config.data_dir / "tts-cache")
-        self.wake_detector = AcousticWake(config.models_dir / "wake" / "jarvis.json")
+        self.wake_detector = AcousticWake(self._wake_model())
         self.stt = Recognizer(config.models_dir)
         self.judge = Judge(self)
         self.speaker = SpeakerRecognizer(config.models_dir / "speaker" / "wespeaker_en_voxceleb_resnet34_LM.onnx")
@@ -104,7 +105,10 @@ class House:
         self._favorites: dict[str, tuple[float, list[dict]]] = {}  # by zone: two Audioservers may both have a player 1
         self.live_sessions: set = set()
         self.certs = Certificates(config.data_dir / "tls")
-        self.phrases = PhraseBook(config.data_dir / "phrases.json")
+        self._books = {
+            persona.JARVIS: PhraseBook(config.data_dir / "phrases.json"),
+            persona.FRIDAY: PhraseBook(config.data_dir / "phrases-friday.json", FRIDAY_DEFAULT),
+        }
         self.aliases = Aliases(config.data_dir)
         self._reply_warmup: asyncio.Task | None = None
         self.rain = RainReminder(self)
@@ -117,6 +121,14 @@ class House:
         self.started_at = time.time()
         self.settings.on_change(self._settings_changed)
 
+    @property
+    def phrases(self) -> PhraseBook:
+        """The instant answers of whoever is at work."""
+        return self._books[persona.active()]
+
+    def _wake_model(self) -> Path:
+        return self.config.models_dir / "wake" / f"{persona.active()}.json"
+
     # ------------------------------------------------------------ lifecycle
     def _use_initial_password(self) -> None:
         if self.config.initial_password and not self.auth.has_password():
@@ -128,6 +140,9 @@ class House:
                 self.events.log("security", "Startpasswort nicht verwendet", str(exc))
 
     async def start(self) -> None:
+        persona.use(self.settings.get("assistant.persona"))
+        if persona.is_friday():
+            self.wake_detector = AcousticWake(self._wake_model())
         self._use_initial_password()
         self.miniserver.start()
         self.audioserver.start()
@@ -183,7 +198,7 @@ class House:
 
     async def _warm_light_audio(self) -> None:
         """The light confirmations people hear most, rendered ahead so they start at once."""
-        address = ANREDE_LABELS.get(self.settings.get("house.default_anrede"))
+        address = persona.address(self.settings.get("house.default_anrede"))
         rooms = sorted({e.room for e in self.catalog.entries(only_allowed=True) if e.group == "light" and e.room})
         places = ["", "im ganzen Haus", *(saying.room_phrase(room) for room in rooms)]
         tail = f", {address}" if address else ""
@@ -192,7 +207,7 @@ class House:
             for verb in ("ein", "aus"):
                 sentence = f"Ich schalte das Licht{where} {verb}"
                 await self._warm_line(f"{sentence}{tail}.")
-                for lead in saying.LEADS["de"]:
+                for lead in saying.leads("de"):
                     await self._warm_line(f"{fill(lead, anrede=address)} {sentence}.")
 
     async def _warm_line(self, line: str) -> None:
@@ -308,7 +323,19 @@ class House:
         except Exception as exc:  # noqa: BLE001
             log.warning("Tägliche Sicherung der Datenbank nicht möglich: %s", exc)
 
+    def _change_persona(self) -> None:
+        """Jarvis hands over to Friday, or she to him: name, ears and manner. Voice and prompt come from the settings."""
+        self.wake_detector = AcousticWake(self._wake_model())
+        self.mics.apply_wake_word()
+        # What the other one said does not carry on in the new one's mouth.
+        for session in (*self.coordinator.sessions.values(), *(live.session for live in self.live_sessions)):
+            session.history = []
+        self.events.publish({"type": "persona", "persona": persona.active()})
+        self.events.log("ai", f"{persona.name()} übernimmt", "Name, Stimme, Weckwort und Persönlichkeit umgestellt")
+
     def _settings_changed(self, keys: set[str]) -> None:
+        if "assistant.persona" in keys:
+            self._change_persona()
         if "house.notes" in keys:
             self.events.publish({"type": "notes"})
         if keys & {"loxone.host", "loxone.user", "loxone.tls"}:
@@ -327,11 +354,11 @@ class House:
 
     async def refresh_phrases(self, force: bool = False) -> bool:
         """Let Gemini word the instant answers in the current personality; keeps the old book on failure."""
-        persona = self.settings.get("gemini.system_prompt")
-        if not self.secrets.has("gemini.api_key") or (not force and self.phrases.current_for(persona)):
+        prompt, book = self.settings.get("gemini.system_prompt"), self.phrases
+        if not self.secrets.has("gemini.api_key") or (not force and book.current_for(prompt)):
             return False
         try:
-            await self.phrases.generate(self.brain, persona)
+            await book.generate(self.brain, prompt)
         except Exception as exc:  # noqa: BLE001
             log.warning("instant phrases not refreshed: %s", exc)
             return False
@@ -452,7 +479,7 @@ class House:
             return
         joined = names[0] if len(names) == 1 else ", ".join(names[:-1]) + (" and " if lang == "en" else " und ") + names[-1]
         line = self.phrases.pick("no_response" if len(names) == 1 else "no_response_many", lang,
-                                 anrede=ANREDE_LABELS.get(self.settings.get("house.default_anrede")), wert=joined)
+                                 anrede=persona.address(self.settings.get("house.default_anrede")), wert=joined)
         self.coordinator._note_said(area.id, line)
         self.background(self.speech.say(line, lang, [area]), "silent-device")
 
@@ -460,7 +487,7 @@ class House:
         area = self.areas.get(timer.get("bereich_id"))
         what = "Vorgemerkte Schaltung" if timer.get("kind") == "action" else "Timer"
         self.events.log("timer", f"{what} verpasst: {timer.get('label') or timer.get('text')}",
-                        f"Jarvis war zum Zeitpunkt nicht in Betrieb. {area.name if area else ''}".strip())
+                        f"{persona.name()} war zum Zeitpunkt nicht in Betrieb. {area.name if area else ''}".strip())
 
     async def miniserver_ready(self, seconds: float) -> bool:
         """Wait for the Miniserver after a start or a dropped line. False when it did not come in time."""
@@ -512,7 +539,7 @@ class House:
         lang = timer.get("lang") or "de"
         label = (timer.get("label") or "").strip()
         text = (timer.get("text") or "").strip()
-        anrede = ANREDE_LABELS.get(self.settings.get("house.default_anrede"))
+        anrede = persona.address(self.settings.get("house.default_anrede"))
         # A plain timer has fitting sentences in the phrase book. Only a reminder in the person's own words is
         # worth a request from the daily Gemini budget.
         if self.secrets.has("gemini.api_key") and timer.get("kind") == "reminder" and text:

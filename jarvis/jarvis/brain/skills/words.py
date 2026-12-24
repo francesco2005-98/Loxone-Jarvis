@@ -32,7 +32,7 @@ NUM = r"(?:(?:minus )?\d+(?:\.\d+)?|ein(?:e[nmrs]?)?(?: halbe[nrs]?)?|halbe[nrs]
 _LEADS = re.compile(
     r"^(?:(?:kannst|könntest|würdest|magst) du (?:mir |uns |bitte |mal |eben |kurz |schnell )*(?:sagen|verraten|ausrechnen)?|(?:sage?|verrate?|nenne?) (?:mir|uns)(?= (?:wie|was|wann|wer|wo|ob|welche\w*|der|auf|in)\b)|"
     r"sag mal|weißt du(?: denn)?(?= (?:wie|was|wann|wer|wo|ob|welche\w*|der|auf|in)\b)|ich (?:möchte|will|würde gerne?) (?:gern |gerne )?wissen|ich wüsste gerne?|"
-    r"hey|okay|ok|also|so|ach|äh|ähm|hm|na|ja|bitte|mal|du(?= (?:jarvis|sag|sage|weißt|kannst|könntest|was|wie|wann|wo|wer|rechne|wir|ich)\b)|jarvis)(?: |$)(?:mal |bitte |denn )*")
+    r"hey|okay|ok|also|so|ach|äh|ähm|hm|na|ja|bitte|mal|du(?= (?:jarvis|friday|sag|sage|weißt|kannst|könntest|was|wie|wann|wo|wer|rechne|wir|ich)\b)|jarvis|friday)(?: |$)(?:mal |bitte |denn )*")
 _FILLERS = re.compile(r"\b(?:bitte|doch|denn|eigentlich|jetzt|gerade|nochmal|eben|momentan|aktuell|derzeit|überhaupt)\b ?")
 _TAIL = re.compile(rf" (?:bitte|danke|dankeschön|mal|{WAKE_WORD})$")
 

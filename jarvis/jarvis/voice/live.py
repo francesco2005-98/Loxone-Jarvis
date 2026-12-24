@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import re
 import time
 from collections import deque
 from typing import TYPE_CHECKING, Awaitable, Callable
@@ -22,12 +23,12 @@ from . import ear
 from .arbitration import AreaSession
 from .sentence_output import SentenceOutput
 from .timing import mark, voice_trace, measure_switch, turn_stats
-from .. import voicelog
+from .. import persona, voicelog
 from .stt import KROKO
 from .vad import FRAME_BYTES, Endpointer, VadConfig, high_pass
 from ..brain.tools import Turn
 from .coordinator import NO_RECOGNITION, STT_TIMEOUT, TURN_TIMEOUT, _failed, _missed, _too_long, hold_line
-from .wake import WAKE, has_words, split_wake
+from .wake import has_words, says_name, split_wake
 
 if TYPE_CHECKING:
     from ..house import House
@@ -37,6 +38,8 @@ log = logging.getLogger(__name__)
 LISTEN_SECONDS = 8.0
 # Seconds of audio after a located "Jarvis" that count as a spoken sentence rather than a pause.
 SPOKEN_AFTER_WAKE_S = 0.8
+# Sounds like "Friday" to the wake word model. At the start of a sentence it may well be how Kroko spells her name.
+_WEEKDAY = re.compile(r"(?<=\w)\W+freitag", re.I)
 MAX_BACKLOG = 2
 PREROLL_FRAMES = 10
 # While a sentence is still running, the start is checked for the wake word,
@@ -317,7 +320,7 @@ class LiveSession:
                 high_pass(pcm, int(house.settings.get("mic.noise_filter"))),
                 model=early_model(house.settings.get("stt.model")),
                 language=language if language in ("de", "en") else "de",
-                prompt="Jarvis",
+                prompt=persona.name(),
             )
         except Exception:  # noqa: BLE001
             log.debug("early wake check failed", exc_info=True)
@@ -452,6 +455,9 @@ class LiveSession:
             self._wake_tail_s = max(0, len(pcm) - offset) / 32000
         if offset is not None and not woke:
             suffix = await self._transcribe(pcm[offset:])
+            if persona.is_friday() and _WEEKDAY.search(transcript.text) and not _WEEKDAY.search(suffix.text):
+                # The model woke on the weekday: "Heute ist Freitag" names nobody.
+                return transcript, False, ""
             return suffix, True, suffix.text if suffix.usable else ""
         return transcript, woke and transcript.usable, rest
 
@@ -537,7 +543,7 @@ class LiveSession:
         if self.phase == "idle":
             if not woke:
                 mark("rejected", "no_wake")
-                if WAKE.search(transcript.text or ""):
+                if says_name(transcript.text):
                     self._nothing("Weckwort erkannt, aber nicht am Satzanfang", transcript.text)
                 await self._state("idle")
                 return
@@ -641,7 +647,7 @@ class LiveSession:
             return
         if not reply and not done:
             if followup:
-                house.events.log("voice", f"Live, nicht an Jarvis: „{text}“", "Gespräch beendet")
+                house.events.log("voice", f"Live, nicht an {persona.name()}: „{text}“", "Gespräch beendet")
                 self._nothing("Nicht an Jarvis gerichtet, Gespräch beendet", text)
                 await self._end()
                 return
@@ -710,6 +716,7 @@ class LiveSession:
         """One short line on this device. Used when a search runs long, or nothing was understood."""
         if not self._current(gen):
             return
+        text = persona.voiced(text)
         audio, duration = await self._render(text, lang)
         if not self._current(gen):
             return

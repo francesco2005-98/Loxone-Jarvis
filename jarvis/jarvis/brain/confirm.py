@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from enum import Enum
 
-_FILLER = {"jarvis", "bitte", "please", "sir", "ok", "okay", "dann", "then", "ja,"}
+_FILLER = {"jarvis", "friday", "bitte", "please", "sir", "boss", "ok", "okay", "dann", "then", "ja,"}
 _YES = {
     ("ja",),
     ("jawohl",),

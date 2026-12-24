@@ -20,6 +20,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .. import persona
+
 if TYPE_CHECKING:
     from .gemini import Brain
 
@@ -342,6 +344,40 @@ DEFAULT: dict[str, dict[str, list[str]]] = {
     },
 }
 
+def _friday_book() -> dict[str, dict[str, list[str]]]:
+    """Friday's built-in book: the same facts in her words. Two butler's phrases may turn into the same one."""
+    book = {lang: {intent: list(dict.fromkeys(persona.hers(line) for line in lines)) for intent, lines in section.items()}
+            for lang, section in DEFAULT.items()}
+    for lang, section in FRIDAY_OWN.items():
+        for intent, lines in section.items():
+            book[lang][intent] = list(lines)
+    return book
+
+
+# Where turning the butler's words around is not enough.
+FRIDAY_OWN: dict[str, dict[str, list[str]]] = {
+    "de": {
+        "switch_ack": [
+            "Alles klar{, anrede}.", "Geht klar{, anrede}.", "Mach ich{, anrede}.", "Bin dran{, anrede}.", "Schon dabei{, anrede}.",
+            "Verstanden{, anrede}.", "Kommt sofort{, anrede}.", "Läuft{, anrede}.", "Ist unterwegs{, anrede}.", "Übernehme ich{, anrede}.",
+        ],
+        "offline": [
+            "Sorry{, anrede}, ich komme gerade nicht ins Netz. Licht und Rollos schalte ich trotzdem.",
+            "Meine Leitung nach draußen ist weg{, anrede}. Das Haus habe ich weiter im Griff.",
+        ],
+        "failed": [
+            "Sorry{, anrede}, das hat nicht geklappt.", "Das ging schief{, anrede}.", "Kein Glück{, anrede}, das ließ sich nicht ausführen.",
+        ],
+        "offer_done": ["Alles klar{, anrede}.", "Erledigt{, anrede}.", "Geht klar{, anrede}.", "Schon passiert{, anrede}."],
+        "offer_declined": ["Alles klar{, anrede}.", "Auch gut{, anrede}.", "Dann lasse ich es so{, anrede}."],
+        "timer_due": ["Hey{, anrede}, die Zeit für {wert} ist um.", "Ihr Timer für {wert} ist durch{, anrede}."],
+        "timer_due_plain": ["Hey{, anrede}, Ihr Timer ist durch.", "Die Zeit ist um{, anrede}."],
+        "reminder_due": ["Kurze Erinnerung{, anrede}: {wert}.", "Sie wollten daran denken{, anrede}: {wert}."],
+        "state": ["{wert}{, anrede}.", "Aktueller Stand{, anrede}: {wert}.", "So sieht es aus{, anrede}: {wert}.", "Im Moment{, anrede}: {wert}."],
+        "confirm_ask": ["Soll ich {wert}{, anrede}?", "Nur zur Sicherheit{, anrede}: Soll ich {wert}?", "Ich würde {wert}{, anrede}. In Ordnung?"],
+    },
+}
+
 GENERATE = """Formuliere Bestätigungssätze für einen Sprachassistenten, genau in deinem Stil und deiner Persönlichkeit.
 Jede Situation bekommt 8 kurze Sätze (höchstens 12 Wörter), die gesprochen werden.
 Die 8 Sätze einer Situation müssen sich in der Satzform unterscheiden. Nicht denselben Kernsatz mit anderem Vorspann wiederholen, also nicht mehrfach „Das Licht ist an“ oder „Sehr wohl, das Licht ist an“.
@@ -411,7 +447,10 @@ def _good(intent: str, text: str) -> bool:
     return subject is None or re.search(subject, text, re.I) is not None
 
 
-def validate(data: Any) -> dict[str, dict[str, list[str]]]:
+FRIDAY_DEFAULT = _friday_book()
+
+
+def validate(data: Any, base: dict[str, dict[str, list[str]]] = DEFAULT) -> dict[str, dict[str, list[str]]]:
     """Keep only well-formed variants; an intent with too few falls back to the defaults."""
     book: dict[str, dict[str, list[str]]] = {}
     for lang in ("de", "en"):
@@ -431,14 +470,15 @@ def validate(data: Any) -> dict[str, dict[str, list[str]]]:
                 if not _good(intent, text):
                     continue
                 good.append(text.strip())
-            book[lang][intent] = good if len(good) >= MIN_VARIANTS else list(DEFAULT[lang][intent])
+            book[lang][intent] = good if len(good) >= MIN_VARIANTS else list(base[lang][intent])
     return book
 
 
 class PhraseBook:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, base: dict[str, dict[str, list[str]]] = DEFAULT):
         self.path = path
-        self._book = DEFAULT
+        self.base = base
+        self._book = base
         self.persona_hash: str | None = None
         self.generated_at: float | None = None
         self._recent: dict[tuple[str, str], list[str]] = {}
@@ -449,21 +489,21 @@ class PhraseBook:
             data = json.loads(self.path.read_text("utf-8"))
         except (OSError, ValueError):
             return
-        self._book = validate(data.get("book"))
+        self._book = validate(data.get("book"), self.base)
         self.persona_hash = data.get("persona_hash")
         self.generated_at = data.get("generated_at")
 
     @staticmethod
-    def hash_of(persona: str) -> str:
+    def hash_of(prompt: str) -> str:
         # The version changes with GENERATE, so a book written from older instructions is rewritten once.
-        return hashlib.sha256(f"{BOOK_VERSION}\n{persona.strip()}".encode("utf-8")).hexdigest()[:16]
+        return hashlib.sha256(f"{BOOK_VERSION}\n{prompt.strip()}".encode("utf-8")).hexdigest()[:16]
 
     def variants(self, intent: str, lang: str) -> list[str]:
         lang_key = "en" if lang == "en" else "de"
         if intent == "switch_ack":
-            return DEFAULT[lang_key][intent]  # Receipt wording also applies to previously generated books.
+            return self.base[lang_key][intent]  # Receipt wording also applies to previously generated books.
         active = self._book.get(lang_key, {}).get(intent) or []
-        base = DEFAULT.get(lang_key, DEFAULT["de"]).get(intent) or DEFAULT["de"][intent]
+        base = self.base[lang_key].get(intent) or self.base["de"][intent]
         return list(dict.fromkeys([*active, *base]))
 
     def pick(self, intent: str, lang: str, **values: Any) -> str:
@@ -478,30 +518,31 @@ class PhraseBook:
 
     def examples(self, lang: str = "de") -> list[str]:
         book = self._book.get(lang, {})
+        address = persona.address("sir")
         return [
-            fill(book["light_on"][0], raum="im Esszimmer", anrede="Sir"),
-            fill(book["shade_down"][0], raum="im Wohnzimmer", anrede="Sir"),
-            fill(book["time"][0], uhrzeit="10 Uhr 30", anrede="Sir"),
+            fill(book["light_on"][0], raum="im Esszimmer", anrede=address),
+            fill(book["shade_down"][0], raum="im Wohnzimmer", anrede=address),
+            fill(book["time"][0], uhrzeit="10 Uhr 30", anrede=address),
         ]
 
-    def current_for(self, persona: str) -> bool:
-        return self.persona_hash == self.hash_of(persona)
+    def current_for(self, prompt: str) -> bool:
+        return self.persona_hash == self.hash_of(prompt)
 
-    async def generate(self, brain: "Brain", persona: str) -> None:
+    async def generate(self, brain: "Brain", prompt: str) -> None:
         from google.genai import types
 
         config = types.GenerateContentConfig(
-            system_instruction=persona,
+            system_instruction=prompt,
             response_mime_type="application/json",
             thinking_config=brain._thinking(),
             max_output_tokens=brain.tokens(8192),
         )
         response = await brain.generate(
-            [types.Content(role="user", parts=[types.Part.from_text(text=GENERATE)])], config
+            [types.Content(role="user", parts=[types.Part.from_text(text=persona.instructed(GENERATE))])], config
         )
         data = json.loads(response.text or "{}")
-        self._book = validate(data)
-        self.persona_hash = self.hash_of(persona)
+        self._book = validate(data, self.base)
+        self.persona_hash = self.hash_of(prompt)
         self.generated_at = time.time()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(

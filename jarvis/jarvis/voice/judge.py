@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import tryout
+from .. import persona, tryout
 from .arbitration import AreaSession
 from .timing import active_switch, voice_trace
 
@@ -54,7 +54,7 @@ class Judge:
         self._gemini: list = []
 
     def _revision(self) -> tuple:
-        return self.house.catalog.revision, self.house.areas.revision
+        return self.house.catalog.revision, self.house.areas.revision, persona.active()
 
     def prepare(self) -> None:
         """Make the copy if there is none or the old one is stale. Runs in a thread; about a tenth of a second."""

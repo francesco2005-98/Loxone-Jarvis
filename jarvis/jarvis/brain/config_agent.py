@@ -6,6 +6,7 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
+from .. import persona
 from .tools import Pending, Turn
 
 if TYPE_CHECKING:
@@ -155,7 +156,7 @@ class ConfigAgent:
                     return {
                         "status": "needs_confirmation",
                         "summary": summary,
-                        "hint": "Jarvis liest die Zusammenfassung vor und fragt selbst.",
+                        "hint": persona.named("Jarvis liest die Zusammenfassung vor und fragt selbst."),
                     }
                 tool = by_name.get(call.name)
                 if tool is None:

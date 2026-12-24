@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .. import persona
 from ..brain import quick, slots
 from . import grammar, wording
 from .correct import correct
@@ -93,7 +94,7 @@ _SWALLOWED = 4.0  # how much worse a longer reading may fit and still say that a
 _ARTICLES = {"das", "die", "den", "der", "alles"}
 _ASKING = {"ist", "sind", "war", "waren", "warum", "wann", "wieso", "ob", "wenn", "nicht", "kein", "keine"}
 _WHOLE = re.compile(r"(?:mach|schalt|fahr|stell|dimm|lass|setz|dreh|spiel|öffne|schließ|kannst|könntest|würdest|bitte|im$|in$)")
-_LEADS = {"und", "so", "ja", "ach", "ähm", "also", "dann", "okay", "bitte", "hey", "jarvis", "das", "die", "den", "der", "ein", "mach", "schalte", "schalt", "in", "machen"}
+_LEADS = {"und", "so", "ja", "ach", "ähm", "also", "dann", "okay", "bitte", "hey", "jarvis", "friday", "das", "die", "den", "der", "ein", "mach", "schalte", "schalt", "in", "machen"}
 _KEEPS = re.compile(r"\b(?:morgens?|abends?|nachts?|heute|später|gleich|wenn|falls|sobald|täglich|werktags|\w+tags|uhr|minuten?|stunden?|sekunden?|"
                     r"bescheid|erinnere?|timer|wecker|nur|außer|statt|oder|gestern)\b")
 
@@ -216,7 +217,11 @@ def _swallowed(found: list[Reading], taken: Reading, weights: dict[str, float]) 
 
 # ------------------------------------------------------------------------------ when all that led to nothing
 # The end of "Jarvis" in front of the sentence, and the light that lost its first letter.
-_WAKE_TAIL = re.compile(r"(?:ist|bis|is|es|wis|vis|sa|wies|dies|des)\s+(?=\w+\s+\w)", re.I)
+_WAKE_TAIL = {
+    persona.JARVIS: re.compile(r"(?:ist|bis|is|es|wis|vis|sa|wies|dies|des)\s+(?=\w+\s+\w)", re.I),
+    persona.FRIDAY: re.compile(r"(?:(?:frei|fei|weil|beide?|eide|heidi|i)\s*)?(?:day|dei|dai|die|dir|di|de|tag|tei|ey|ei|the|sei)\s+(?=\w+\s+\w)|"
+                               r"(?:beide|feinde|heidi|feudi|fahrdi)\s+(?=\w+\s+\w)", re.I),
+}
 _BARE_LIGHT = re.compile(r"nicht (?P<how>an|aus)")
 # "Auf 21 Grad" without what it is for, "Zimmer Licht aus" for the Esszimmer. Something in front was lost, and it
 # would go to whatever is in this room.
@@ -317,7 +322,7 @@ def _sense(house: "House", area: "Area", session, heard: list[str], cut: bool) -
     """The first version of these words that Jarvis knows what to do with. `cut`: the words as such are known to lead nowhere."""
     tries = [] if cut else list(heard)
     for text in heard:
-        stripped = _WAKE_TAIL.sub("", text, count=1) if _WAKE_TAIL.match(text) else ""
+        stripped = tail.sub("", text, count=1) if (tail := _WAKE_TAIL[persona.active()]).match(text) else ""
         tries += [t for t in (stripped, *(() if cut and not stripped else (_by_sound(house, area, network(house), stripped or text),))) if t]
     tries = list(dict.fromkeys(tries))
     verdicts = house.judge.ask(tries, area, session) if tries else []
@@ -393,4 +398,4 @@ async def _settle(house, area_id, transcript, addressed, session=None):
     if not better or wording.plain(better) == wording.plain(text):
         return transcript
     mark("misheard", how)
-    return replace(transcript, text=f"Jarvis, {better}" if woke else better, confidence=max(transcript.confidence, -1.0), no_speech=0.0)
+    return replace(transcript, text=f"{persona.name()}, {better}" if woke else better, confidence=max(transcript.confidence, -1.0), no_speech=0.0)

@@ -11,6 +11,7 @@ import logging
 import time
 from typing import Any
 
+from . import persona
 from .db import Database, dumps, loads
 
 log = logging.getLogger(__name__)
@@ -100,7 +101,7 @@ def dropped(*, source: str, area: str, reason: str, text: str = "", pause_ms: fl
     return {
         "kind": "drop", "ts": time.time(), "source": source, "area": area, "text": (text or "")[:200], "reply": "",
         "actions": [], "path": "drop", "total_ms": sum(steps.values()), "steps": steps,
-        "slowest": max(steps, key=steps.get) if steps else "", "notes": [reason[:200], *[str(n)[:200] for n in (notes or [])[:4]]],
+        "slowest": max(steps, key=steps.get) if steps else "", "notes": [persona.named(reason)[:200], *[str(n)[:200] for n in (notes or [])[:4]]],
     }
 
 

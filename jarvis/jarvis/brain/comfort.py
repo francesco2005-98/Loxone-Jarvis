@@ -18,7 +18,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from .. import overview, undo
+from .. import overview, persona, undo
 from ..agenda import date_text
 from ..loxone.catalog import ACTIONS
 from . import dialog, quick, saying, slots, when
@@ -216,7 +216,7 @@ class Comfort:
         if match and re.search(r"\balles\b", base) and re.search(r" (?:auf|zu|hoch|runter)$", base):
             return "„Alles“ ist mir dafür zu ungenau. Sagen Sie zum Beispiel „Alle Rollos außer im Büro runter“."
         if match and "," not in turn.text and (group_word := _ALL.search(base)):
-            lead = [w for w in re.findall(r"[a-zäöüß]+", base[:group_word.start()]) if w not in slots.VERBS | slots.FILLER | {"jarvis", "nur", "dann", "so", "ok", "okay", "also", "nun", "los"}]
+            lead = [w for w in re.findall(r"[a-zäöüß]+", base[:group_word.start()]) if w not in slots.VERBS | slots.FILLER | {"jarvis", "friday", "nur", "dann", "so", "ok", "okay", "also", "nun", "los"}]
             if lead:
                 return None  # Something was said before it that nobody understood. The whole house does not hang on a guess.
         words = [("heizung" if w == "heizungen" else w) for w in base.split()]
@@ -436,7 +436,7 @@ class Comfort:
         turn.done.append(f"Langsam dimmen: {', '.join(e.name for e, _ in going)}")
         anrede = f", {name}" if (name := self._co._anrede(turn)) else ""
         end = "bis es aus ist" if target == 0 else f"auf {target} Prozent"
-        return f"Sehr wohl{anrede}. Ich dimme {thing}{where} über {when.human_duration(seconds)}{',' if target == 0 else ''} {end}."
+        return f"{persona.voiced('Sehr wohl')}{anrede}. Ich dimme {thing}{where} über {when.human_duration(seconds)}{',' if target == 0 else ''} {end}."
 
     @staticmethod
     def _pack(state: dict) -> str:

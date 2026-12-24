@@ -385,7 +385,7 @@ _PLACE = re.compile(r"\b(?:nord|ost|süd|west|links|rechts|vorne|hinten|mitte|er
 _COMPOUND = re.compile(r"\w{2}(?:licht|lampe|leuchte)\b", re.I)
 _NUMBER = re.compile(r"\d|zwanzig|dreißig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig|hundert|zehn", re.I)
 _REQUEST = re.compile(r"^\W*(?:bitte |es )?(?:kannst|könntest|würdest|machst)\b", re.I)
-_ASKS = re.compile(r"^\W*(?:jarvis\W+)?(?:wie|was|wer|wen|wem|wann|wo|woher|wohin|warum|wieso|weshalb|welche\w*|ist|sind|hat|hast|habe?|haben|"
+_ASKS = re.compile(r"^\W*(?:(?:jarvis|friday)\W+)?(?:wie|was|wer|wen|wem|wann|wo|woher|wohin|warum|wieso|weshalb|welche\w*|ist|sind|hat|hast|habe?|haben|"
                    r"brennt|läuft|gibt?|war|wird|darf|soll|muss)\b", re.I)
 
 # From one version of the sentence, and from two that were heard independently: cost for each sound, distance to the

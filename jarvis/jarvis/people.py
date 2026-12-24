@@ -7,6 +7,7 @@ import uuid
 
 import numpy as np
 
+from . import persona
 from .db import Database
 from .voice.speaker import from_blob, to_blob
 
@@ -90,7 +91,7 @@ class People:
         row = self._db.one("SELECT name, anrede, notes FROM people WHERE id = ?", (person_id,))
         if not row:
             return None, "", ""
-        anrede = {"sir": "Sir", "mam": "Ma'am"}.get(row["anrede"], row["name"])
+        anrede = persona.address(row["anrede"]) or row["name"]
         return anrede, row["name"], row["notes"]
 
     @staticmethod

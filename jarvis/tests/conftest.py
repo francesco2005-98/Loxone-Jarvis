@@ -8,6 +8,16 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+@pytest.fixture(autouse=True)
+def jarvis_at_work():
+    """Who is at work is one choice for the whole process. No test leaves Friday behind for the next one."""
+    from jarvis import persona
+
+    persona.use(persona.JARVIS)
+    yield
+    persona.use(persona.JARVIS)
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_SECRET_KEY", "test-secret-key-0123456789abcdef")

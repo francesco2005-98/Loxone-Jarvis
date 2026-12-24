@@ -297,7 +297,7 @@ def polish(text: str) -> str:
 # "Licht" heard as "Nicht" at the start of an order. Only where "nicht" cannot be meant: no verb, just a
 # place and an or aus ("Nicht im Wohnzimmer an"). "Mach das Licht nicht an" stays a refusal.
 _NICHT = re.compile(
-    r"^(?P<lead>(?:(?:hey |ok |okay )?jarvis[,.!]? )?(?:(?:mach|mache|schalte|schalt|dreh)(?: mal)? (?:bitte )?)?(?:das |die )?)"
+    r"^(?P<lead>(?:(?:hey |ok |okay )?(?:jarvis|friday)[,.!]? )?(?:(?:mach|mache|schalte|schalt|dreh)(?: mal)? (?:bitte )?)?(?:das |die )?)"
     r"(?P<word>nicht)(?P<rest> (?:im|in der|in dem|am|auf der|auf dem|beim|überall|im ganzen haus)\b[^,;]*? (?:an|aus|ein)[.!]?)$",
     re.IGNORECASE,
 )
@@ -317,7 +317,7 @@ def _mend_licht(text: str) -> str:
 
 
 # The first word is the weakest spot. These starts mean only one thing: nobody says "Weg mich um sieben Uhr".
-_LEAD = r"^(?P<lead>(?:(?:hey |ok |okay )?jarvis[,.!]? )?)"
+_LEAD = r"^(?P<lead>(?:(?:hey |ok |okay )?(?:jarvis|friday)[,.!]? )?)"
 _MISHEARD_START = tuple((re.compile(_LEAD + heard, re.IGNORECASE), r"\g<lead>" + meant) for heard, meant in (
     (r"(?:weg|deck|leck|reck|wecker|bitte),? mich (?=(?:um|morgen|heute|in|gegen|jeden|nächsten|täglich|werktags)\b)(?!.*\bwe[ck]+en\b)", "Weck mich "),
     (r"(?:sagt|sah|sage|sagte|seid|sach|sagst) bescheid(?=,? wenn\b|,? sobald\b)", "Sag Bescheid"),

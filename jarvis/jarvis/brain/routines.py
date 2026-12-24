@@ -16,7 +16,7 @@ from .tools import Pending, spoken_action
 TEACH = re.compile(r"merk(?:e)? dir[,: ]+(.{2,60}?) (?:bedeutet|heißt|heisst)[,: ]+(.{3,240})", re.I)
 FORGET = re.compile(r"vergiss (?:den satz|die routine|den befehl|den ablauf) (.{2,60})", re.I)
 _SCENE = re.compile(r"(?:die )?(?:szene|stimmung)\b", re.I)
-_RESERVED = {"ja", "nein", "stopp", "stop", "jarvis", "okay", "ok", "danke", "bitte", "hallo"}
+_RESERVED = {"ja", "nein", "stopp", "stop", "jarvis", "friday", "okay", "ok", "danke", "bitte", "hallo"}
 SPLIT = re.compile(r"(?<!\d)\s*,\s*(?:und\s+)?(?!\d)|\s+und(?: dann| auch| danach)?\s+", re.I)
 
 

@@ -13,8 +13,8 @@ Sprachassistent mit Jarvis-Persönlichkeit für ein Loxone-Haus. Wakeword-Mikrof
 - **Gespräche:** Passt eine Folgeaktion, fragt Jarvis nach, etwa abends nach dem Fernsehlicht „Soll ich außerdem die Beschattung herunterfahren?“. Ein einfaches „Ja“ (auch „gerne“, „klar“) führt sie sofort lokal aus, „Nein“ merkt er sich für einige Stunden. Bei Sofortbefehlen und ausdrücklich aktiven Vorschlägen fragt Jarvis Gemini parallel im Hintergrund, die Frage folgt direkt nach der Bestätigung. Stufe zurückhaltend, aktiv oder aus auf der KI-Seite. Freies Weiterreden nach jeder Antwort lässt sich einschalten. Ist ein Satz nicht an ihn gerichtet (Gespräch im Raum, Fernseher, Satzfetzen), schweigt er und schläft wieder ein. Spätestens eine Minute nach dem letzten „Jarvis“ (einstellbar unter „Gespräch endet nach“) muss er neu geweckt werden. Dann beginnt auch der Gesprächsverlauf von vorn.
 - **Lichtbausteine:** Jarvis kennt die Lichtkreise eines Lichtbausteins, ihre Lichtart (direkt/indirekt, aus Loxone und den Namen, auf der Loxone-Seite übersteuerbar) und die Stimmungen. „Mach die indirekte Beleuchtung im Wohnzimmer am Fernseher an“ oder „Stimmung Fernsehen“ schaltet er sofort. „Struktur herunterladen“ auf der Loxone-Seite liefert die bereinigte Loxone-Struktur für die Fehlersuche.
 - **Feinabstimmung (KI-Seite):** Satzende-Pause, Vorab-Erkennung, Nachfrage-Fenster, Sofortantworten an/aus, Nachdenken von Gemini und frühes Hinhören in Live. Die Loxone-Seite zeigt beim letzten Satz, wie lange Erkennung, KI und Stimme gebraucht haben.
-- **Stimmen:** 29 Piper-Modelle, davon mehrere mit verschiedenen Sprechern (Thorsten emotional, MLS, Semaine, VCTK, Aru). Dazu kommen drei Jarvis-Stimmen, beide nur für private Nutzung: auf Deutsch „Jarvis“ von [ufozone](https://huggingface.co/ufozone/piper-de_DE-jarvis-medium) in medium und high (CC BY-NC-SA 4.0), auf Englisch die an den Film angelehnte Stimme von [jgkawell](https://huggingface.co/jgkawell/jarvis) in medium und high (laut Autor MIT, aus Spielaufnahmen trainiert). Auswahl und Probehören auf der KI-Seite.
-- **Persönlichkeit:** Jarvis spricht als britischer Butler, ruhig, knapp und mit trockenem Humor. Erkennt er die Stimme nicht, nutzt er die Anrede aus „Haushalt“ (Sir, Ma'am oder keine). Ein eigener Text auf der KI-Seite ersetzt die Vorgabe.
+- **Stimmen:** 30 Piper-Modelle, davon mehrere mit verschiedenen Sprechern (Thorsten emotional, MLS, Semaine, VCTK, Aru). Dazu kommen drei Jarvis-Stimmen, beide nur für private Nutzung: auf Deutsch „Jarvis“ von [ufozone](https://huggingface.co/ufozone/piper-de_DE-jarvis-medium) in medium und high (CC BY-NC-SA 4.0), auf Englisch die an den Film angelehnte Stimme von [jgkawell](https://huggingface.co/jgkawell/jarvis) in medium und high (laut Autor MIT, aus Spielaufnahmen trainiert). Auswahl und Probehören auf der KI-Seite.
+- **Persönlichkeit:** Jarvis spricht als britischer Butler, ruhig, knapp und mit trockenem Humor. Erkennt er die Stimme nicht, nutzt er die Anrede aus „Haushalt“ (Sir, Ma'am oder keine). Ein eigener Text auf der KI-Seite ersetzt die Vorgabe. Statt Jarvis kann dort auch Friday übernehmen, siehe [Jarvis oder Friday](#jarvis-oder-friday).
 - **Live:** Menüpunkt „Live“ auf Tablet oder Handy. Nur Hintergrund und Uhr, Jarvis hört über das Mikrofon des Geräts auf „Jarvis“ und antwortet über dessen Lautsprecher, nicht über den Audioserver. Das Mikrofon ist nur offen, solange Live geöffnet ist. Tippen blendet das Menü ein.
 
 ### Weckwort und Antwortzeiten
@@ -204,6 +204,24 @@ Der reproduzierbare Softwaretest startet einen simulierten Miniserver auf einer 
 python -m benchmarks.voice_switch --idle-seconds 5
 ```
 
+### Jarvis oder Friday
+
+Auf der KI-Seite steht ganz oben **Wer antwortet**: Jarvis oder Friday. Die Wahl gilt für das ganze Haus und wirkt sofort, ohne Neustart und ohne Neuladen der Seiten.
+
+| | Jarvis | Friday |
+|---|---|---|
+| Art | britischer Butler, „Sehr wohl, Sir.“ | direkt und locker, „Alles klar, Boss.“ |
+| Weckwort (Mikrofone, Server und Live) | „Jarvis“ | „Friday“ |
+| Stimme | wie eingestellt | „Dii“ (`de_DE-dii-high`), auf Englisch die irisch gefärbte Jenny |
+| Gemini | eigener System-Prompt | eigener System-Prompt nach dem FRIDAY-System aus Iron Man, ohne Butler |
+| Oberfläche | Gold und Orange | Grün, alle Beschriftungen auf „Friday“ |
+
+Stimmen, Tempo und System-Prompt werden für beide getrennt gespeichert. Was bei Friday geändert wird, lässt Jarvis unberührt und umgekehrt. Regeln, Abläufe, Listen, Notizen und die lokale Erkennung sind dieselben. Aus der Anrede „Sir“ oder „Ma'am“ wird bei Friday „Boss“, ein eigener Name bleibt.
+
+Die Mikrofone brauchen dafür einmal die Firmware 1.0.4 (Update-Knopf auf der Mikrofonseite). Danach stellt der Server das Weckwort selbst um, das Board merkt es sich. Ein Board mit älterer Firmware hört weiter auf „Jarvis“, die Antwort kommt trotzdem von Friday; die Mikrofonseite weist darauf hin. Kroko schreibt „Friday“ oft falsch, deshalb zählt zusätzlich ein eigenes Weckwort-Modell. „Freitag“ klingt ähnlich und kann ein Board gelegentlich wecken; als Name gilt es im Text nicht.
+
+Die Stimme „Dii“ ist keine Kopie der Filmstimme, sondern eine deutsche Frauenstimme ähnlicher Art. Sie steht unter CC BY-NC-SA 4.0 und ist nur für private Nutzung frei.
+
 ## Aufbau
 
 | Dienst | Aufgabe | Port |
@@ -258,7 +276,7 @@ Jarvis antwortet nur Adressen aus privaten Netzen, auch hinter dem Coolify-Proxy
 
 ## Firmware
 
-`firmware/jarvis-mic.yaml` wird vom Workflow **Firmware** mit ESPHome 2026.10.2 gebaut. Das Abbild landet in `jarvis/jarvis/static/firmware/` und wird von Pair und dem Update-Knopf auf der Mikrofonseite benutzt. Nach einer Änderung an der YAML baut der Workflow neu; manuell über *Actions → Firmware → Run workflow*. Das Wakeword auf dem Board ist „Jarvis“. Schon gekoppelte Boards übernehmen es mit dem Update-Knopf, sobald das neue Abbild vorliegt.
+`firmware/jarvis-mic.yaml` wird vom Workflow **Firmware** mit ESPHome 2026.10.2 gebaut. Das Abbild landet in `jarvis/jarvis/static/firmware/` und wird von Pair und dem Update-Knopf auf der Mikrofonseite benutzt. Nach einer Änderung an der YAML baut der Workflow neu; manuell über *Actions → Firmware → Run workflow*. Auf dem Board liegen die Wakewords „Jarvis“ und „Friday“; aktiv ist immer das eine, das der Server wählt. Schon gekoppelte Boards übernehmen beide mit dem Update-Knopf, sobald das neue Abbild (ab 1.0.4) vorliegt.
 
 ## Entwicklung
 

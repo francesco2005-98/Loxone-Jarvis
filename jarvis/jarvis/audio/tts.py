@@ -14,6 +14,7 @@ from pathlib import Path
 
 import aiohttp
 
+from .. import persona
 from ..settings import Settings
 from . import wav
 from .pronounce import clip, pronounce
@@ -35,6 +36,10 @@ RETRY_AFTER_S = 0.4
 
 # Says only what is certain: what became of the order is not known here.
 VOICE_DOWN = {"de": "Verzeihung, meine Sprachausgabe ist gerade gestört.", "en": "My apologies, my voice is out of order just now."}
+
+
+def voice_down(lang: str) -> str:
+    return persona.voiced(VOICE_DOWN["en" if lang == "en" else "de"])
 
 
 class TtsError(RuntimeError):
@@ -114,13 +119,13 @@ class Piper:
 
     def spare(self, lang: str) -> bytes | None:
         """The recorded sentence for the moment when Piper does not answer, or None if there was never one."""
-        payload = self._payload(VOICE_DOWN["en" if lang == "en" else "de"], lang)
+        payload = self._payload(voice_down(lang), lang)
         key = (payload["text"], payload["voice"], payload["length_scale"])
         return self._spare.get(key) or self._read_disk(key)
 
     async def keep_spare(self, lang: str) -> None:
         """Record that sentence while Piper works. Costs one short sentence per voice, then nothing."""
-        line = VOICE_DOWN["en" if lang == "en" else "de"]
+        line = voice_down(lang)
         payload = self._payload(line, lang)
         key = (payload["text"], payload["voice"], payload["length_scale"])
         if key in self._spare:

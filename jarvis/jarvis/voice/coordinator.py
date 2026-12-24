@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from ..areas import Area
 from ..loxone.catalog import ACTIONS, ActionError
 from ..brain import confirm, fallback, quick, when
-from .. import undo
+from .. import persona, undo
 from ..brain.household import REPEAT
 from ..brain.orders import words_of
 from ..brain import affair, block_voice, colloquial, dialog, misheard, normalize, saying, slots
@@ -31,7 +31,6 @@ from ..brain.routines import SPLIT, Routines
 from ..brain.phrases import fill
 from ..brain.tools import Pending, Turn
 from ..people import ENROLL_SENTENCES
-from ..settings import ANREDE_LABELS
 from ..location import sun_times
 from . import ear
 from .arbitration import ARBITRATION_WINDOW, AreaSession, Offer, Phase, rms
@@ -41,7 +40,7 @@ from .sentence_output import SentenceOutput, current_output
 from .timing import VoiceTrace, mark, voice_trace, active_switch, measure_switch, output_started, turn_stats
 from .. import voicelog
 from .vad import Endpointer, VadConfig, high_pass
-from .wake import WAKE, has_words, split_wake
+from .wake import has_words, says_name, split_wake, without_name
 
 if TYPE_CHECKING:
     from ..house import House
@@ -94,11 +93,11 @@ _POLITE_IF = re.compile(r"[, ]*\b(?:wenn|falls|sobald) (?:du (?:gerade )?(?:kann
                         r"|es (?:dir )?(?:nichts ausmacht|geht|möglich ist)|möglich)\b[, ]*", re.I)
 _VERBS = r"(?=(?:bitte )?(?:mach|schalt|stell|fahr|dreh|dimm|spiel|start|öffn|schließ|lass|setz)\w*\b)"
 # "Guten Morgen, mach das Licht an" greets and orders. "Mach heute mal die Rollos runter" means now.
-_GREETED = re.compile(rf"^(?:guten (?:morgen|tag|abend)|morgen|hallo|hi)[,.!]? (?:jarvis[,.!]? )?{_VERBS}|(?<=\w) heute (?:mal|einfach|ausnahmsweise)(?= )", re.I)
+_GREETED = re.compile(rf"^(?:guten (?:morgen|tag|abend)|morgen|hallo|hi)[,.!]? (?:(?:jarvis|friday)[,.!]? )?{_VERBS}|(?<=\w) heute (?:mal|einfach|ausnahmsweise)(?= )", re.I)
 # "Nein, mach das Licht aus" after nothing that could be corrected is simply the order.
 _NO_LEAD = re.compile(r"^(?:(?:nein|nee|nö|falsch|quatsch|ach)[,.!]? )+", re.I)
 _UNSPECIFIED_DEVICE = re.compile(
-    r"(?:jarvis[, ]+)?(?:und )?(?P<verb>mache?|schalte?|stelle?|fahre?|drehe?|dimme?|ziehe?|lasse?) (?:bitte )?"
+    r"(?:(?:jarvis|friday)[, ]+)?(?:und )?(?P<verb>mache?|schalte?|stelle?|fahre?|drehe?|dimme?|ziehe?|lasse?) (?:bitte )?"
     r"(?:das da|die da|das|es|die|den|sie|ihn|diese|dieses|diesen|beide|welche)(?: (?:bitte|mal|doch|jetzt|wieder|alle|beide|auch))*"
     r" (?P<state>an|aus|ein|auf|zu|hoch|rauf|runter|herunter|höher|niedriger|auf [\wäöüß]+ ?(?:prozent|%))[.!?]*", re.I,
 )
@@ -107,7 +106,7 @@ _HUSH = re.compile(
     r"^(?:(?:ok(?:ay)?|ja|nein|danke|bitte)[ ,]+)*"
     r"(?:stopp?|halt|ruhe|still|sei (?:still|ruhig)|genug|schon gut|(?:das )?reicht|abbrechen|vergiss es|hör auf|danke|"
     r"stop|quiet|enough|never ?mind|that'?s (?:enough|fine)|thanks?)"
-    r"(?:[ ,]+(?:danke|bitte|jarvis))*[.!]*$"
+    r"(?:[ ,]+(?:danke|bitte|jarvis|friday))*[.!]*$"
 )
 
 
@@ -216,6 +215,7 @@ class Coordinator:
         area = self.house.areas.get(area_id) if area_id else None
         if area is None:
             return
+        line = persona.voiced(line)
         self._note_said(area.id, line)
         self.house.background(self.house.speech.say(line, "de", [area]), "voice explanation")
 
@@ -269,7 +269,7 @@ class Coordinator:
             # The tail of the announcement still reaches the microphone. Not after an interruption: that one
             # already removed the Bereich, and the "Jarvis" at the other boards there is the speaker's.
             self._quiet_until[area_id] = time.monotonic() + QUIET_AFTER_SPEECH
-        self.house.mics.speaking(area_id, active, mute=active and bool(WAKE.search(text)))
+        self.house.mics.speaking(area_id, active, mute=active and says_name(text))
         self._phase(area_id)
 
     @property
@@ -308,7 +308,12 @@ class Coordinator:
         trace = self.new_trace("esp", mic.area_id, mic.id)
         trace.mark("wake" if wake_word else "listen")
         self._active_at = time.monotonic()
-        if wake_word is not None and wake_word != "jarvis":
+        if wake_word is not None and wake_word in persona.NAMES and wake_word != persona.active():
+            # The switch has not reached this board yet, or its firmware knows only the other name. Whoever called is
+            # heard either way: a board that turns people away is worse than one that answers to the old name.
+            if persona.active() in (mic.wake_words or (persona.active(),)):
+                mics.apply_wake_word(mic)
+        elif wake_word is not None and wake_word != persona.active():
             trace.mark("rejected", "unknown_wake")
             self._nothing(mic, f"Das Board meldet ein unbekanntes Weckwort: „{wake_word}“")
             return None
@@ -851,7 +856,7 @@ class Coordinator:
             return names
 
         local = [e for e in entries if e.room and e.room.casefold() in here]
-        ordered = ["Jarvis"]
+        ordered = [persona.name()]
         if area is not None:
             ordered += [area.name, *area.rooms]
             for entry in local:
@@ -925,7 +930,7 @@ class Coordinator:
                               "Der Server ist überlastet oder die Erkennung hängt. Hält das an, den Dienst neu starten.",
                               pause_ms=run.endpointer.silence_ms, stt_ms=STT_TIMEOUT * 1000)
                 if self._fresh(run.area_id, run.gen) and area is not None:
-                    await house.speech.say(NO_RECOGNITION, "de", [area])
+                    await house.speech.say(persona.voiced(NO_RECOGNITION), "de", [area])
                 if self._fresh(run.area_id, run.gen):
                     session.reset()
                     self._phase(run.area_id)
@@ -946,7 +951,7 @@ class Coordinator:
             said = self._recent_said(area.id)
             # Never as the answer to an open question: a gate needs a yes that was really spoken.
             if run.faint and (session.pending is not None or not transcript.usable
-                              or quick.parse(split_wake(transcript.text)[1] or transcript.text) is None):
+                              or quick.parse(split_wake(transcript.text, either=True)[1] or transcript.text) is None):
                 self._unheard(run, audio, transcript.text)
                 return
             if not transcript.usable:
@@ -959,7 +964,7 @@ class Coordinator:
                                      transcript.text, stt_ms, started)
                 return
             session.missed = 0
-            woke, rest = split_wake(transcript.text)
+            woke, rest = split_wake(transcript.text, either=True)
             spoken = rest if woke else transcript.text
             if woke and not has_words(rest):
                 # Just "Jarvis": keep the conversation and listen for the command.
@@ -972,7 +977,7 @@ class Coordinator:
                 await self._drop(area, run, "Zu kurz für einen Befehl")
                 return
             if session.pending is None and _hush(spoken) and not dialog.stops(spoken, session.last_order):
-                house.events.log("voice", f"„{transcript.text}“", "Jarvis schweigt")
+                house.events.log("voice", f"„{transcript.text}“", f"{persona.name()} schweigt")
                 self._nothing(run.mic, "Jarvis sollte schweigen", text=transcript.text,
                               pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms)
                 session.reset()
@@ -1040,7 +1045,7 @@ class Coordinator:
                 return
             if not reply and not done:
                 if followup and not session.awaiting_command:
-                    house.events.log("voice", f"Nicht an Jarvis: „{transcript.text}“", "Gespräch beendet")
+                    house.events.log("voice", f"Nicht an {persona.name()}: „{transcript.text}“", "Gespräch beendet")
                     self._nothing(run.mic, "Nicht an Jarvis gerichtet, Gespräch beendet", text=transcript.text,
                                   pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms)
                     session.reset()
@@ -1283,7 +1288,7 @@ class Coordinator:
             # who can say it again. The yes of somebody else who was recognised still ends it, below.
             session.route = {"text": text[:200]}
             self._routed(session, "lokal", "Ja von einer unbekannten Stimme")
-            return "Verzeihung, die Stimme habe ich nicht erkannt. Bitte bestätigen Sie es noch einmal.", []
+            return persona.voiced("Verzeihung, die Stimme habe ich nicht erkannt. Bitte bestätigen Sie es noch einmal."), []
         if pending and (time.monotonic() - pending.created > 30 or
                         (pending.area_id and pending.area_id != area.id) or
                         (pending.station and pending.station != station) or
@@ -1532,8 +1537,8 @@ class Coordinator:
                     return reply, done
             elif answer == confirm.Answer.YES:
                 if person_id is None:
-                    return ("Verzeihung, die Stimme habe ich nicht erkannt. Ich habe nichts ausgeführt." if lang == "de"
-                            else "I'm sorry, I did not recognise the voice. Nothing was done."), []
+                    return persona.voiced("Verzeihung, die Stimme habe ich nicht erkannt. Ich habe nichts ausgeführt." if lang == "de"
+                                          else "I'm sorry, I did not recognise the voice. Nothing was done."), []
                 return await self._confirmed(pending, session, area, lang, person_id, origin)
             elif answer == confirm.Answer.NO:
                 return ("Abgebrochen." if lang == "de" else "Cancelled."), []
@@ -2253,7 +2258,7 @@ class Coordinator:
             part = saying.clause(entries[0], command.action, value, place)
             if part and part.startswith("Ich "):
                 verb, _, rest = part[4:].partition(" ")
-                lead = fill(random.choice(saying.LEADS["de"]), anrede=anrede)
+                lead = fill(random.choice(saying.leads("de")), anrede=anrede)
                 return f"{lead} {wert[:1].upper()}{wert[1:]} {verb} ich {rest}.", planned
         return self.house.phrases.pick("action_set", lang, anrede=anrede, wert=wert), planned
 
@@ -2837,7 +2842,7 @@ class Coordinator:
 
     def _anrede(self, turn: Turn) -> str | None:
         anrede = self.house.people.address(turn.person_id)[0] if turn.person_id else None
-        return anrede or ANREDE_LABELS.get(self.house.settings.get("house.default_anrede"))
+        return anrede or persona.address(self.house.settings.get("house.default_anrede"))
 
     def _unavailable_line(self, turn: Turn, error: BrainUnavailable | None) -> str | None:
         """Why Gemini gave no answer, said plainly: an exhausted budget, a refused key, a timeout."""
@@ -2876,7 +2881,7 @@ class Coordinator:
     async def _fallback(self, turn: Turn, error: BrainUnavailable | None = None) -> str:
         command = fallback.parse(turn.text)
         if command is None:
-            said = self._unavailable_line(turn, error)
+            said = persona.voiced(self._unavailable_line(turn, error) or "")
             return said or self.house.phrases.pick("offline", turn.lang, anrede=self._anrede(turn))
         house = self.house
         runner = house.brain.runner
@@ -2931,7 +2936,7 @@ class Coordinator:
             self._enroll_publish(job, "failed")
 
     def _enroll_publish(self, job: EnrollJob, state: str) -> None:
-        sentence = ENROLL_SENTENCES[job.step] if job.step < len(ENROLL_SENTENCES) else ""
+        sentence = persona.named(ENROLL_SENTENCES[job.step]) if job.step < len(ENROLL_SENTENCES) else ""
         self.house.events.publish(
             {
                 "type": "enroll",
@@ -3009,16 +3014,16 @@ def _remember_model(session: AreaSession, text: str) -> None:
 
 
 def _missed(lang: str) -> str:
-    return "I'm sorry, I didn't catch that." if lang == "en" else "Verzeihung, das habe ich nicht verstanden."
+    return persona.voiced("I'm sorry, I didn't catch that." if lang == "en" else "Verzeihung, das habe ich nicht verstanden.")
 
 
 def _failed(lang: str) -> str:
-    return "I'm sorry, that didn't work." if lang == "en" else "Verzeihung, das hat gerade nicht geklappt."
+    return persona.voiced("I'm sorry, that didn't work." if lang == "en" else "Verzeihung, das hat gerade nicht geklappt.")
 
 
 def _too_long(lang: str) -> str:
-    return ("I'm sorry, that took too long. I stopped waiting." if lang == "en"
-            else "Verzeihung, das hat zu lange gedauert. Ich habe abgebrochen.")
+    return persona.voiced("I'm sorry, that took too long. I stopped waiting." if lang == "en"
+                          else "Verzeihung, das hat zu lange gedauert. Ich habe abgebrochen.")
 
 
 def hold_line(lang: str, anrede: str | None) -> str:
@@ -3030,7 +3035,7 @@ def hold_line(lang: str, anrede: str | None) -> str:
 
 def _echo(heard: str, spoken: str, shortest: int = 8) -> bool:
     """True when the microphone picked up a stretch of the sentence Jarvis just said."""
-    heard_words = " ".join(re.findall(r"[a-zäöüß0-9]+", WAKE.sub(" ", heard or "").lower()))
+    heard_words = " ".join(re.findall(r"[a-zäöüß0-9]+", without_name(heard, " ").lower()))
     spoken_words = " ".join(re.findall(r"[a-zäöüß0-9]+", (spoken or "").lower()))
     if len(heard_words) < shortest or len(spoken_words) < 8:
         return False
@@ -3039,7 +3044,7 @@ def _echo(heard: str, spoken: str, shortest: int = 8) -> bool:
 
 def _hush(text: str) -> bool:
     """ "Stopp", "Danke, das reicht": the sentence only asks Jarvis to be quiet."""
-    text = WAKE.sub("", text or "").strip(" ,.!?").lower()
+    text = without_name(text).strip(" ,.!?").lower()
     return bool(text) and _HUSH.match(text) is not None
 
 
@@ -3073,11 +3078,11 @@ def _explain(error: str, lang: str = "de") -> str:
     if "windschutz" in text:
         return "Der Windschutz ist aktiv, deshalb bewegt sich die Beschattung nicht." if lang == "de" else "The wind protection is active."
     if "freigabe" in text or "freigegeben" in text:
-        return ("Dieses Gerät ist für Jarvis nicht mehr freigegeben." if lang == "de"
-                else "This device is no longer enabled for Jarvis.")
+        return persona.named("Dieses Gerät ist für Jarvis nicht mehr freigegeben." if lang == "de"
+                             else "This device is no longer enabled for Jarvis.")
     if lang == "de" and (reason := _reason(error)):
         return f"{reason} {NOTHING_DONE}"
-    return "Verzeihung, das hat gerade nicht geklappt." if lang == "de" else "I'm sorry, that didn't work."
+    return persona.voiced("Verzeihung, das hat gerade nicht geklappt." if lang == "de" else "I'm sorry, that didn't work.")
 
 
 NOTHING_DONE = "Ich habe nichts geschaltet."

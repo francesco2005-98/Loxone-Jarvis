@@ -1,9 +1,37 @@
-import { busy, card, clear, confirmDialog, form, h, number, pageHead, pill, selectEl, timeAgo, toast, toggle } from "../dom.js";
+import { busy, card, clear, confirmDialog, form, h, isFriday, named, number, pageHead, persona, said, pill, selectEl, timeAgo, toast, toggle } from "../dom.js";
 
 export default function ai(view, ctx) {
   const root = h("div", { class: "page" });
   view.append(root);
   root.append(pageHead("Sprachmodell, lokale Hausbefehle und Sprachausgabe"));
+
+  // ------------------------------------------------------ Jarvis or Friday
+  const WHO = [
+    { key: "jarvis", name: "Jarvis", text: "Der britische Butler. Höflich, trocken, mit ruhiger Männerstimme." },
+    { key: "friday", name: "Friday", text: "Seine Nachfolgerin. Direkt, locker, mit klarer Frauenstimme." },
+  ];
+  const whoHint = h("p", { class: "hint", role: "status" }, "Stellt Name, Weckwort, Stimme, Persönlichkeit und Farbe für das ganze Haus um. Stimme, Tempo und System-Prompt darunter gehören immer zur gewählten KI.");
+  const who = h("div", { class: "who", role: "radiogroup", "aria-label": "Wer antwortet" });
+  for (const { key, name, text } of WHO) {
+    const on = persona() === key;
+    const button = h("button", { type: "button", role: "radio", "aria-checked": String(on), class: key },
+      h("span", { class: "orb" }), h("span", { class: "huge" }, said(name)), h("span", { class: "is" }, on ? "AKTIV" : ""), h("span", { class: "hint" }, text));
+    button.addEventListener("click", async () => {
+      if (persona() === key) return;
+      for (const b of who.children) b.disabled = true;
+      try {
+        await ctx.api("/settings", { method: "PUT", body: { values: { "assistant.persona": key } } });
+        ctx.setPersona(key);
+        toast(`${name} übernimmt.`);
+      } catch (e) {
+        toast(e.message, "bad");
+      } finally {
+        for (const b of who.children) b.disabled = false;
+      }
+    });
+    who.append(button);
+  }
+  root.append(h("div", { class: "grid" }, card("Wer antwortet", who, whoHint)));
 
   // --------------------------------------------------------------- gemini
   const statePill = h("span", {}, pill("Nicht geprüft", "dim"));
@@ -65,7 +93,7 @@ export default function ai(view, ctx) {
       h("div", { class: "label" }, "Tempo"),
       h("div", { class: "row" }, speed, speedLabel),
     ),
-    h("p", { class: "hint" }, "Jarvis antwortet mit der Stimme der Sprache, in der du ihn ansprichst. Die Stimmen liegen im Container, nichts geht ins Netz."),
+    h("p", { class: "hint" }, "Jarvis antwortet mit der Stimme der Sprache, in der du fragst. Die Stimmen liegen im Container, nichts geht ins Netz."),
     voiceHint,
     h("div", { class: "row" }, h("span", { class: "spacer" }), voiceSave),
   );
@@ -104,8 +132,8 @@ export default function ai(view, ctx) {
   const fastEnd = toggle(false, () => {});
   const confirmStyle = selectEl(
     [
-      { value: "satz", label: "Ganzer Satz · „Sehr wohl, Sir. Ich schalte das Licht im Esszimmer ein.“" },
-      { value: "kurz", label: "Kurz · „Sehr wohl, Sir.“" },
+      { value: "satz", label: `Ganzer Satz · „${isFriday() ? "Alles klar, Boss" : "Sehr wohl, Sir"}. Ich schalte das Licht im Esszimmer ein.“` },
+      { value: "kurz", label: `Kurz · „${isFriday() ? "Alles klar, Boss" : "Sehr wohl, Sir"}.“` },
     ],
     "satz",
   );
@@ -134,7 +162,7 @@ export default function ai(view, ctx) {
       { class: "kv" },
       ...row("Satzende nach", endSilence.row, "So lange Stille gilt als Satzende, Vorgabe 700 ms. Kürzer antwortet schneller, schneidet aber Sätze mit kurzen Denkpausen ab."),
       ...row("Schnelles Satzende", fastEnd, "Ist ein Befehl vollständig und eindeutig, etwa „Licht im Esszimmer an“, beginnt Jarvis nach 0,4 s Stille statt nach der vollen Satzende-Pause. Nie bei Tor und Alarm. Wer nach „Licht an“ kurz absetzt und dann den Raum nennt, schaltet mit dieser Option das Licht des eigenen Raums."),
-      ...row("Bestätigung", confirmStyle, "Wie Jarvis eine Schaltung bestätigt. Fehler und Teilerfolge sagt er immer vollständig."),
+      ...row("Bestätigung", confirmStyle, "Wie Jarvis eine Schaltung bestätigt. Fehler und Teilerfolge werden immer vollständig gesagt."),
       ...row("Vorab-Erkennung", speculative, "Bereitet das Transkript in Sprechpausen vor. Bei Schaltbefehlen wartet Jarvis auf das Satzende, damit du dich korrigieren kannst, außer „Schnelles Satzende“ ist eingeschaltet."),
       ...row("Nur bekannte Stimmen", knownSpeakers, "Befehle nur bei erkanntem Stimmprofil verarbeiten. Zuerst unter Übersicht ein Profil aufnehmen. Sehr kurze Antworten können unerkannt bleiben."),
       ...row("Hinweisbereiche", noticeAreas, "Für Regenhinweise und aktive Vorschläge. Bereichsnamen mit Komma trennen. Leer gilt für alle Bereiche."),
@@ -143,13 +171,13 @@ export default function ai(view, ctx) {
       ...row("Regenhinweis", rainSensor, "Kennung eines freigegebenen digitalen Regenkontakts (aktiv = Regen). Bei offenem Fenster einmal im betroffenen Bereich ansagen. Leer lassen zum Abschalten."),
       ...row("Freies Weiterreden", freeFollowup, "Ohne Weckwort nach jeder Antwort weiterreden. Aus: nur nach einer Frage oder einem offenen Hinweis."),
       ...row("Nachfrage-Fenster", followup.row, "So lange hört Jarvis nach einer Antwort ohne erneutes „Jarvis“ zu."),
-      ...row("Gespräch endet nach", conversation.row, "So lange nach dem letzten „Jarvis“ gehen Rückfragen ohne Aktivierungswort. Danach, und sobald ein Satz nicht an Jarvis gerichtet ist (Gespräch im Raum, Fernseher), muss er wieder mit „Jarvis“ geweckt werden. Der Gesprächsverlauf wird dann geleert."),
+      ...row("Gespräch endet nach", conversation.row, "So lange nach dem letzten „Jarvis“ gehen Rückfragen ohne Aktivierungswort. Danach, und sobald ein Satz nicht an Jarvis gerichtet ist (Gespräch im Raum, Fernseher), ist wieder ein „Jarvis“ nötig. Der Gesprächsverlauf wird dann geleert."),
       ...row("Sofortantworten", quickToggle, "Licht, Lichtkreise, Stimmungen, Dimmen, Rollos, Uhrzeit und Datum ohne Gemini, in Jarvis' Persönlichkeit."),
       ...row("Licht im Raum still schalten", quietLights, "Bei lokalen Sofortbefehlen am Raummikrofon genügt die sichtbare Änderung. Fehler werden angesagt."),
       ...row("Nachdenken von Gemini", thinking, "Weniger Nachdenken antwortet schneller, mehr hilft bei komplexen Fragen."),
       ...row("Vorschläge & Gegenfragen", suggestions, "Jarvis bietet passende Folgeaktionen an, etwa abends die Rollos zu den Lichtern. Ein einfaches „Ja“ genügt, ausgeführt wird sofort und lokal."),
       ...row("Abgelehnte Vorschläge merken", declineHours.row, "So lange schlägt Jarvis nach einem „Nein“ dasselbe nicht erneut vor."),
-      ...row("Live: früh hinhören", earlyWake, "Erkennt „Jarvis“ schon während du sprichst und zeigt sofort, dass er zuhört."),
+      ...row("Live: früh hinhören", earlyWake, "Erkennt „Jarvis“ schon während du sprichst und zeigt sofort, dass jemand zuhört."),
     ),
     h("hr", { class: "sep" }),
     h("div", { class: "row between" }, h("span", { class: "label" }, "So klingen Sofortantworten"), phraseBtn),
@@ -168,7 +196,7 @@ export default function ai(view, ctx) {
     for (const text of res.examples) phraseList.append(h("div", { class: "notice" }, `„${text}“`));
     phraseState.textContent = res.generated_at
       ? `Von Gemini aus der Persönlichkeit formuliert, ${timeAgo(res.generated_at)}${res.current ? "" : " · Persönlichkeit seitdem geändert, wird neu formuliert"}.`
-      : "Eingebaute Butler-Sätze. Mit Gemini-Schlüssel formuliert Jarvis sie aus deiner Persönlichkeit.";
+      : named("Eingebaute Sätze. Mit Gemini-Schlüssel formuliert Jarvis sie aus deiner Persönlichkeit.");
   }
 
   phraseBtn.addEventListener("click", () =>

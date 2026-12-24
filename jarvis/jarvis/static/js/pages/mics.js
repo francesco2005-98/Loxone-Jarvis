@@ -1,4 +1,4 @@
-import { busy, card, clear, confirmDialog, form, h, modal, pageHead, pill, redraw, selectEl, toast } from "../dom.js";
+import { busy, card, clear, confirmDialog, form, goldRgb, h, isFriday, modal, named, pageHead, pill, redraw, selectEl, toast } from "../dom.js";
 import { pair, pairSupported } from "../flasher.js";
 
 const NOISE = [
@@ -301,7 +301,7 @@ export default function micsPage(view, ctx) {
         });
         buttons.append(button);
       }
-      if (testing) result.textContent = (trial.mode === "tv" ? "Fernseher laufen lassen, Jarvis nicht ansprechen." :
+      if (testing) result.textContent = named(trial.mode === "tv" ? "Fernseher laufen lassen, Jarvis nicht ansprechen." :
         "Zehnmal aus normaler Entfernung Jarvis sagen. Zwischen Versuchen auf Bereitschaft warten.") + " Auslösungen: " + trial.wakes;
       const remove = h("button", { class: "btn small danger", type: "button" }, "Entfernen");
       remove.addEventListener("click", async () => {
@@ -326,6 +326,7 @@ export default function micsPage(view, ctx) {
             h("span", { class: "label" }, mic.area_id ? "Bereich zugewiesen" : "Ohne Bereich"),
           ),
           h("div", { class: "row wrap", style: { "margin-top": "12px" } }, h("span", { class: "hint" }, `Firmware ${mic.firmware || "–"}`), h("span", { class: "spacer" }), outdated ? update : null, remove),
+          mic.knows_name === false ? h("p", { class: "hint gold-text" }, `Hört noch auf „${isFriday() ? "Jarvis" : "Friday"}“. Für den neuen Namen bitte einmal die Firmware aktualisieren.`) : null,
           diagnosis(mic),
         ),
       );
@@ -334,6 +335,7 @@ export default function micsPage(view, ctx) {
   }
 
   // ----------------------------------------------------------- waveform
+  const gold = goldRgb();
   function drawWave() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = wave.clientWidth;
@@ -352,7 +354,7 @@ export default function micsPage(view, ctx) {
       const v = history[i];
       const bh = Math.max(2, v * (hgt * 0.92));
       const recent = i / (BARS - 1);
-      g.fillStyle = `rgba(242, 194, 27, ${0.25 + 0.75 * Math.pow(recent, 0.6)})`;
+      g.fillStyle = `rgba(${gold}, ${0.25 + 0.75 * Math.pow(recent, 0.6)})`;
       g.fillRect(i * (bw + gap), mid - bh / 2, bw, bh);
     }
   }

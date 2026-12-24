@@ -1,10 +1,12 @@
-import { busy, card, clear, confirmDialog, countUp, form, h, modal, pageHead, pill, selectEl, timeAgo, toast } from "../dom.js";
+import { busy, card, clear, confirmDialog, countUp, form, h, isFriday, modal, named, pageHead, pill, selectEl, timeAgo, toast } from "../dom.js";
 
 const ANREDE = [
   { value: "name", label: "Eigener Name" },
   { value: "sir", label: "Sir" },
   { value: "mam", label: "Ma'am" },
 ];
+// Friday calls everybody Boss who is a Sir or a Ma'am to Jarvis. The choice itself stays what it was.
+const anredeName = (label) => (isFriday() && /^(Sir|Ma'am)$/.test(label) ? `Boss (${label})` : label);
 
 export default function overview(view, ctx) {
   const root = h("div", { class: "page" });
@@ -54,7 +56,7 @@ export default function overview(view, ctx) {
   const peopleList = h("div", {});
   const peopleCard = card(
     h("span", {}, "Personen"),
-    h("p", { class: "hint" }, "Erkennt Jarvis die Stimme sicher, benutzt er die Anrede und die Notizen dieser Person. Sonst bleibt er neutral und fragt nicht nach."),
+    h("p", { class: "hint" }, "Erkennt Jarvis die Stimme sicher, gelten Anrede und Notizen dieser Person. Sonst bleibt die Antwort neutral, ohne Nachfrage."),
     peopleList,
     h("div", { class: "row", style: { "margin-top": "14px" } }, h("button", { class: "btn", type: "button", on: { click: () => editPerson() } }, "Person anlegen")),
   );
@@ -62,8 +64,8 @@ export default function overview(view, ctx) {
   const tzSelect = selectEl(timezones(), "Europe/Berlin");
   const anredeSelect = selectEl(
     [
-      { value: "sir", label: "Sir" },
-      { value: "mam", label: "Ma'am" },
+      { value: "sir", label: anredeName("Sir") },
+      { value: "mam", label: anredeName("Ma'am") },
       { value: "", label: "Keine Anrede" },
     ],
     "sir",
@@ -334,7 +336,7 @@ export default function overview(view, ctx) {
 
   function editPerson(person = null) {
     const name = h("input", { class: "input", value: person ? person.name : "", maxlength: 60, placeholder: "Name" });
-    const anrede = selectEl(ANREDE, person ? person.anrede : "name");
+    const anrede = selectEl(ANREDE.map((a) => ({ ...a, label: anredeName(a.label) })), person ? person.anrede : "name");
     const notesField = h("textarea", { class: "input", rows: 5, maxlength: 4000, placeholder: "Vorlieben, z. B. mag es abends gedimmt, hört gern Jazz." });
     notesField.value = person ? person.notes : "";
     modal({
@@ -499,9 +501,9 @@ export default function overview(view, ctx) {
       if (msg.type === "connection" && !msg.online) {
         for (const item of [sysAi, sysVoice, sysLox]) {
           item.el.classList.add("off");
-          item.sub.textContent = "Keine Verbindung zu Jarvis";
+          item.sub.textContent = named("Keine Verbindung zu Jarvis");
         }
-        leadEl.textContent = "Keine Verbindung zu Jarvis. Es wird weiter versucht.";
+        leadEl.textContent = named("Keine Verbindung zu Jarvis. Es wird weiter versucht.");
         coreLabel.textContent = "Keine Verbindung";
         coreLabel.classList.add("idle");
       }

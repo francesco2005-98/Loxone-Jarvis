@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from ..voice.sentence_output import current_output, first_sentences, speakable, split_sentences
 from ..voice.timing import turn_stats
 from ..location import sun_times
-from ..settings import ANREDE_LABELS
+from .. import persona
 from ..loxone.catalog import ACTIONS
 from .prompt import SpeakerInfo, build_system
 from .quota import Block, Quota
@@ -714,7 +714,7 @@ class Brain:
             favorites=house.cached_favorites(area),
             config_available=config_available,
             location=self.location_line(),
-            default_anrede=ANREDE_LABELS.get(house.settings.get("house.default_anrede")),
+            default_anrede=persona.address(house.settings.get("house.default_anrede")),
             states=states,
             suggestions=house.settings.get("brain.suggestions"),
             declined=house.coordinator.declined_labels(area.id),
@@ -872,8 +872,8 @@ class Brain:
             elif turn.done:
                 text = turn.completed_reply()
             else:
-                text = ("Verzeihung, darauf habe ich gerade keine Antwort." if turn.lang == "de"
-                        else "I'm sorry, I have no answer to that just now.")
+                text = persona.voiced("Verzeihung, darauf habe ich gerade keine Antwort." if turn.lang == "de"
+                                      else "I'm sorry, I have no answer to that just now.")
         if turn.failed_devices and (turn.done or unfounded(text)):
             text = turn.completed_reply()
             if turn.pending:
@@ -1042,16 +1042,16 @@ def claims_state(text: str) -> bool:
 
 # "Ich schalte das Licht aus", "Sehr wohl, Sir.": words that fit only when a tool has run.
 _LEAD = (r"(?:sehr wohl|sehr gern[e]?|gern[e]?|natürlich|selbstverständlich|wird gemacht|in ordnung|okay|ok|jawohl|ja|erledigt|"
-         r"alles klar|wie sie wünschen)(?:[,]? (?:sir|ma'am|madam))?[.,!:]*\s*")
+         r"alles klar|wie sie wünschen|geht klar|mach ich|bin dran|schon dabei|klar|verstanden|sorry)(?:[,]? (?:sir|ma'am|madam|boss))?[.,!:]*\s*")
 _ACTION_CLAIM = re.compile(
     rf"^\s*(?:\[antwort\]\s*)?(?:{_LEAD})*(?:und )?(?:ich|dann) (?:(?:ich )?(?:schalte|dimme|öffne|schließe|aktiviere|deaktiviere|starte|pausiere|"
     r"stoppe|notiere|speichere|fahre|lösche|benenne)\b|(?:stelle|setze) (?!mir|mich|voraus|mal voraus)|merke mir\b|füge\b.*\bhinzu\b|"
     r"richte\b.*\bein\b|spiele\b(?!.*\bgern))", re.I)
-_BARE_LEAD = re.compile(rf"^\s*(?:\[antwort\]\s*)?(?:sehr wohl|wird gemacht|erledigt|jawohl)(?:[,]? (?:sir|ma'am|madam))?[.!]*\s*$", re.I)
+_BARE_LEAD = re.compile(rf"^\s*(?:\[antwort\]\s*)?(?:sehr wohl|wird gemacht|erledigt|jawohl|geht klar|mach ich|bin dran|schon dabei)(?:[,]? (?:sir|ma'am|madam|boss))?[.!]*\s*$", re.I)
 _PAST_CLAIM = re.compile(
     rf"^\s*(?:\[antwort\]\s*)?(?:{_LEAD})*ich habe\b.*\b(?:(?:ein|aus|um)?geschaltet|gedimmt|geöffnet|geschlossen|(?:ein)?gestellt|gestartet|"
     r"hinzugefügt|notiert|gemerkt|gespeichert|eingerichtet|gelöscht)\b", re.I)
-_ASKED = re.compile(r"\?\s*$|^\W*(?:(?:und|aber|jarvis),? )*(?:hast|hat|haben|ist|sind|war|waren|was|wer|wie|wann|warum|wieso|weshalb|welche\w*|"
+_ASKED = re.compile(r"\?\s*$|^\W*(?:(?:und|aber|jarvis|friday),? )*(?:hast|hat|haben|ist|sind|war|waren|was|wer|wie|wann|warum|wieso|weshalb|welche\w*|"
                     r"wo|wurde\w*|kannst|könntest|bist|gibt|erzähl\w*|erklär\w*)\b", re.I)
 
 
@@ -1070,8 +1070,8 @@ def claims_action(text: str, asked: str = "") -> bool:
 
 
 def _not_done(turn: Turn) -> str:
-    return ("Verzeihung, das habe ich nicht ausgeführt. Nennen Sie mir bitte das Gerät und was damit geschehen soll." if turn.lang == "de"
-            else "My apologies, I have not done that. Please name the device and what it should do.")
+    return persona.voiced("Verzeihung, das habe ich nicht ausgeführt. Nennen Sie mir bitte das Gerät und was damit geschehen soll." if turn.lang == "de"
+                          else "My apologies, I have not done that. Please name the device and what it should do.")
 
 
 def _reads_only(call: Any) -> bool:

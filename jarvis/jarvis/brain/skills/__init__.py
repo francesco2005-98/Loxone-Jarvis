@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from ... import __version__, undo
+from ... import __version__, persona, undo
 from .. import quick, when
 from ..confirm import Answer, classify
 from ..phrases import fill
@@ -99,7 +99,7 @@ class Skills:
         template, key = found
         if key in _MAYBE_SCENE and self._scene(turn, text):
             return None
-        reply = fill(template, anrede=self.house.coordinator._anrede(turn))
+        reply = fill(persona.hers(template) if persona.is_friday() else template, anrede=self.house.coordinator._anrede(turn))
         if key == "morgen" and (extra := memory.birthday_today(self.house.household.note_lines(turn), self.now().date())):
             reply += f" {extra}"
         return reply, key
@@ -209,7 +209,7 @@ class Skills:
         return sky.answer(text, self.now(), (self.house.settings.get("house.lat"), self.house.settings.get("house.lon")))
 
     def _chance(self, text: str, turn: Turn, last: Last | None) -> str | None:
-        said = re.sub(r"^(?:jarvis|hey jarvis|okay jarvis)[,.! ]+|^(?:bitte|mal)[, ]+", "", turn.text.strip(), flags=re.I)
+        said = re.sub(r"^(?:hey |okay )?(?:jarvis|friday)[,.! ]+|^(?:bitte|mal)[, ]+", "", turn.text.strip(), flags=re.I)
         return chance.answer(text, said, self.rng)
 
     def _letters(self, text: str, turn: Turn, last: Last | None) -> str | None:

@@ -16,7 +16,7 @@ from ..areas import Area
 from ..loxone.catalog import ACTIONS, ALL_ACTIONS, ActionError, Entry, _number
 from ..loxone.client import NotConnected
 from ..agenda import RuleError
-from .. import undo
+from .. import persona, undo
 from ..lists import list_name
 
 if TYPE_CHECKING:
@@ -380,7 +380,7 @@ class ToolRunner:
         self.config_task: Callable[[str, Turn], Awaitable[dict]] | None = None
 
     def declarations(self, config_available: bool) -> list[dict]:
-        return DECLARATIONS + ([CONFIG_DECLARATION] if config_available else [])
+        return persona.instructed(DECLARATIONS + ([CONFIG_DECLARATION] if config_available else []))
 
     async def run(self, name: str, args: dict, turn: Turn) -> dict:
         handler = getattr(self, f"_tool_{name}", None)
@@ -500,7 +500,7 @@ class ToolRunner:
                 {
                     "status": "needs_confirmation",
                     "devices": [e.name for e, *_ in critical],
-                    "hint": "Jarvis stellt die Frage selbst. Erst ein Ja führt es aus.",
+                    "hint": persona.named("Jarvis stellt die Frage selbst. Erst ein Ja führt es aus."),
                 }
             )
         return {"results": results}

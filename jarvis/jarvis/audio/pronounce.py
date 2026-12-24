@@ -28,6 +28,8 @@ _ENGLISH: dict[str, str] = {
     'mam':   'mˈæm',
     # Name
     'jarvis': 'dʒˈɑːvɪs',
+    'friday': 'fɹˈaɪdeɪ',
+    'boss':   'bˈɔs',
     # Alltag
     'ok':      'ˌəʊkˈeɪ',
     'okay':    'əʊkˈeɪ',

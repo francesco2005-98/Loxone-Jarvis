@@ -56,8 +56,10 @@ vec3 form(vec3 p, float dice) {
 `;
 
 const PLANE = `attribute vec2 aPos; varying vec2 vAt; void main() { vAt = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
-const SHOW = `${HIGH}varying vec2 vAt; uniform sampler2D uFrom; uniform sampler2D uGlow; uniform vec2 uPart; uniform vec2 uMiddle; uniform float uGain;
+const SHOW = `${HIGH}varying vec2 vAt; uniform sampler2D uFrom; uniform sampler2D uGlow; uniform vec2 uPart; uniform vec2 uMiddle; uniform float uGain; uniform float uTint;
+// Every light is mixed in the warm tones of Jarvis. For Friday the finished picture turns green; white stays white.
 vec3 finish(vec3 c) {
+  c = mix(c, vec3(c.b, c.r, c.g * 0.6 + c.b * 0.4), uTint);
   vec2 d = vAt - 0.5;
   c *= 1.0 - 0.55 * dot(d, d);
   float grain = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))));
@@ -478,6 +480,7 @@ export class Scene {
     this.energy = 0;
     this.energyTarget = IDLE_ENERGY;
     this.phase = "idle";
+    this.tint = this.tintTo = document.documentElement.dataset.persona === "friday" ? 1 : 0;
     this.view = new Float32Array(16);
     this.eye = [0, 0, 5];
     this.streak = [0, 0, 0];
@@ -784,6 +787,16 @@ export class Scene {
     this.kick();
   }
 
+  // Jarvis is made of warm light, Friday of green. The change runs through the whole picture like a wave of light.
+  persona(key) {
+    const to = key === "friday" ? 1 : 0;
+    if (to === this.tintTo) return;
+    this.tintTo = to;
+    if (still.matches) this.tint = to;
+    this.beat(1);
+    this.kick();
+  }
+
   // How bright a station is: 1 in order, less when something is missing there.
   setStation(id, state) {
     this.states[STATIONS.indexOf(id)] = state;
@@ -963,6 +976,7 @@ export class Scene {
     this.rot = (this.rot + dt * tempo * (0.24 + this.energy * 0.3)) % (Math.PI * 2);
     this.energy += (this.energyTarget - this.energy) * (1 - Math.exp(-dt * (this.energyTarget > this.energy ? 13 : 4))); // A voice jumps in and rings out.
     this.energyTarget += ((RESTING[this.phase] ?? IDLE_ENERGY) - this.energyTarget) * (1 - Math.exp(-dt * 1.8));
+    this.tint += clamp(this.tintTo - this.tint, -dt * 0.9, dt * 0.9);
     this.calm = this.settled(this.move(dt));
     if (this.mode === "gl") this.draw();
     else this.drawFlat();
@@ -1071,11 +1085,11 @@ export class Scene {
     gl.activeTexture(gl.TEXTURE0);
     gl.useProgram(pr.p);
     gl.uniform1i(pr.u.uGlow, 1);
-    plane(name, { uPart: part, uGain: 0.34 + this.energy * 0.2, uWarp: warp, uMiddle: [0.5 + q.sx / 2, 0.5 + q.sy / 2] }, world, null);
+    plane(name, { uPart: part, uGain: 0.34 + this.energy * 0.2, uWarp: warp, uTint: this.tint, uMiddle: [0.5 + q.sx / 2, 0.5 + q.sy / 2] }, world, null);
   }
 
   drawFlat() {
-    const c = this.flat, { w, h } = this.css, q = this.pose;
+    const c = this.flat, { w, h } = this.css, q = this.pose, color = this.tintTo ? "47, 224, 138" : "255, 140, 40";
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.fillStyle = "#06080a";
     c.fillRect(0, 0, w, h);
@@ -1091,7 +1105,7 @@ export class Scene {
       c.stroke();
     };
     c.lineWidth = 1;
-    c.strokeStyle = `rgba(255, 140, 40, ${0.22 * q.dim})`;
+    c.strokeStyle = `rgba(${color}, ${0.22 * q.dim})`;
     if (q.stations > 0.1) lines(this.figures.wires, 5, (d, i) => this.project([d[i], d[i + 1], d[i + 2]]));
     // Of the six corners of a nerve the first knows both ends.
     c.beginPath();
@@ -1101,10 +1115,10 @@ export class Scene {
     }
     c.stroke();
     if (q.stations > 0.1) {
-      c.strokeStyle = `rgba(255, 140, 40, ${0.7 * q.dim * q.stations})`;
+      c.strokeStyle = `rgba(${color}, ${0.7 * q.dim * q.stations})`;
       lines(this.figures.lines, 7, (d, i) => turned(d[i], d[i + 1], d[i + 2], this.time * 0.5 + d[i + 6] * 2.1, [d[i + 3], d[i + 4], d[i + 5]]));
     }
-    c.fillStyle = `rgba(255, 140, 40, ${0.7 * q.dim})`;
+    c.fillStyle = `rgba(${color}, ${0.7 * q.dim})`;
     for (let i = 0, d = this.figures.points; i < d.length; i += 5) {
       const p = turned(d[i], d[i + 1], d[i + 2], this.rot);
       if (p) c.fillRect(p.x, p.y, 1.6, 1.6);

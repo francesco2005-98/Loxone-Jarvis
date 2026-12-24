@@ -1,10 +1,10 @@
-import { busy, card, clear, confirmDialog, h, pageHead, toast } from "../dom.js";
+import { busy, card, clear, confirmDialog, h, pageHead, said, toast } from "../dom.js";
 
 // One colour per step, the same in the bar, the legend and the details.
 const COLORS = {
   pause: "#6f6c66",
   stt: "#5fa8d3",
-  gemini: "#f2c21b",
+  gemini: "var(--gold)",
   local: "#b9d36a",
   tts: "#c58af9",
   upload: "#e59a4f",
@@ -173,8 +173,8 @@ export default function logsPage(view, ctx) {
     const head = h("button", { class: "logs-head", type: "button", "aria-expanded": open.has(id) ? "true" : "false" },
       h("span", { class: "when" }, clockTime(entry.ts), h("small", {}, [entry.area, entry.source].filter(Boolean).join(" · "))),
       h("span", { class: "what" },
-        h("span", { class: "said" }, entry.text ? `„${entry.text}“` : entry.kind === "drop" ? "Weckwort ohne Satz" : "Kein Satz erkannt"),
-        h("span", { class: "reply" }, entry.kind === "drop" ? (entry.notes || [])[0] || "" : entry.reply || "Keine gesprochene Antwort")),
+        h("span", { class: "said" }, entry.text ? said(`„${entry.text}“`) : entry.kind === "drop" ? "Weckwort ohne Satz" : "Kein Satz erkannt"),
+        h("span", { class: "reply" }, entry.kind === "drop" ? (entry.notes || [])[0] || "" : entry.reply ? said(entry.reply) : "Keine gesprochene Antwort")),
       h("span", { class: "path" }, paths[entry.path] || entry.path),
       h("span", { class: `total ${speed}` }, entry.kind === "drop" && !entry.total_ms ? "–" : seconds(entry.total_ms)));
     const item = h("div", { class: `logs-row ${open.has(id) ? "open" : ""} ${entry.kind === "drop" ? "drop" : ""}` }, head, bar(entry));
