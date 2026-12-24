@@ -17,7 +17,7 @@ import aiohttp
 from .. import persona
 from ..settings import Settings
 from . import wav
-from .pronounce import clip, pronounce
+from .pronounce import clip, plain, pronounce
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +33,9 @@ DISK_ENTRIES = 2000
 # Piper is restarted by an update now and then. A refused connection is tried again after this pause.
 RETRY_AFTER_S = 0.4
 
+
+# The natural voices (Supertonic) in the piper container. They take plain words instead of phonemes.
+NATURAL = "-supertonic_"
 
 # Says only what is certain: what became of the order is not known here.
 VOICE_DOWN = {"de": "Verzeihung, meine Sprachausgabe ist gerade gestört.", "en": "My apologies, my voice is out of order just now."}
@@ -89,9 +92,10 @@ class Piper:
         return self.settings.get("voice.en" if lang == "en" else "voice.de")
 
     def _payload(self, text: str, lang: str, voice: str | None = None) -> dict:
+        voice = voice or self.voice_for(lang)
         return {
-            "text": clip(pronounce(text, lang)),
-            "voice": voice or self.voice_for(lang),
+            "text": clip((plain if NATURAL in voice else pronounce)(text, lang)),
+            "voice": voice,
             "length_scale": round(1.0 / float(self.settings.get("voice.speed")), 3),
         }
 
@@ -229,6 +233,7 @@ class Piper:
         """Another installed voice of the same language: better than an answer nobody hears."""
         self._voices_at = float("-inf")
         same = [v["id"] for v in await self.voices() if v.get("lang") == missing[:2] and v.get("id") != missing]
+        same.sort(key=lambda other: (NATURAL in other) != (NATURAL in missing))  # The text is written for one kind.
         return same[0] if same else None
 
     async def _post(self, payload: dict) -> bytes:

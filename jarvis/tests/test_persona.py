@@ -41,7 +41,7 @@ def test_each_has_an_own_voice_and_prompt(house):
     his = {key: house.settings.get(key) for key in ("voice.de", "voice.en", "voice.speed", "gemini.system_prompt")}
     friday(house)
     assert persona.is_friday()
-    assert house.settings.get("voice.de") == "de_DE-dii-high"
+    assert house.settings.get("voice.de") == "de_DE-supertonic_f4-high"
     assert house.settings.get("gemini.system_prompt") == persona.FRIDAY_PROMPT
     house.settings.update({"voice.speed": 1.2, "gemini.system_prompt": "Du bist Friday und kurz angebunden."})
     house.settings.update({"assistant.persona": "jarvis"})

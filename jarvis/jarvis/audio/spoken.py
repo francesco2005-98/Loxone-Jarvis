@@ -274,3 +274,40 @@ def spoken(text: str) -> str:
         text = re.sub(r"(?<= Uhr )0(?=[1-9]\b)", "", text)  # "8 Uhr 05" is said as 8 Uhr 5.
         text = _SINGLE.sub(_single, text)
     return _LONE_UNIT.sub(lambda m: _UNITS[m[1]][1], text)
+
+
+_FIGURE = re.compile(r"(?<![\d,])(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(?!\d)( (?:Uhr|Grad|Prozent|Komma)\b)?")
+
+
+def whole(number: int) -> str:
+    """Any number in words: 2026 -> "zweitausendsechsundzwanzig"."""
+    if number < 100:
+        return _word(number)
+    if number < 1000:
+        many, rest = divmod(number, 100)
+        return f"{_ONES[many]}hundert{whole(rest) if rest else ''}"
+    if number < 10**6:
+        many, rest = divmod(number, 1000)
+        return f"{re.sub('eins$', 'ein', whole(many))}tausend{whole(rest) if rest else ''}"
+    many, rest = divmod(number, 10**6)
+    return ("eine Million" if many == 1 else f"{whole(many)} Millionen") + (f" {whole(rest)}" if rest else "")
+
+
+def figures(text: str) -> str:
+    """Every figure that is left, in words. For voices that read figures in English inside a German sentence."""
+
+    def written(match: re.Match) -> str:
+        digits, places, noun = match[1].replace(".", ""), match[2], match[3] or ""
+        if len(digits) > 9 or (len(digits) > 1 and digits[0] == "0"):
+            said = " ".join(_word(int(d)) for d in digits)
+        else:
+            said = whole(int(digits))
+        if places:
+            said += " Komma " + " ".join(_word(int(d)) for d in places)
+        elif said == "eins" and noun:
+            said = "ein"
+        before = " " if match.start() and match.string[match.start() - 1].isalpha() else ""
+        after = " " if match.end() < len(match.string) and match.string[match.end()].isalpha() else ""
+        return f"{before}{said}{noun}{after}"
+
+    return re.sub(r"\s*%", " Prozent", _FIGURE.sub(written, text))

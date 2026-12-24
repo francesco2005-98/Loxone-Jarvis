@@ -22,18 +22,40 @@ from pathlib import Path
 
 from piper import PiperVoice, SynthesisConfig
 
+try:
+    import numpy as np
+    import sherpa_onnx
+except ImportError:  # The natural voices are missing then, Piper still speaks.
+    sherpa_onnx = None
+
 VOICES_DIR = Path(os.environ.get("PIPER_VOICES", "/voices"))
 PORT = int(os.environ.get("PIPER_PORT", "5000"))
 MAX_TEXT = 1500
 VOICE_ID = re.compile(r"^([a-z]{2}_[A-Z]{2}-[A-Za-z0-9_]+-(?:x_low|low|medium|high))(?:#([A-Za-z0-9_]+))?$")
 MAX_SPEAKERS = 12
+FEMALE = {"dii", "kerstin", "ramona", "eva_k", "glados", "glados_turret", "jenny_dioco", "southern_english_female", "alba", "cori",
+          "hfc_female", "amy", "kristin", "ljspeech", "kathleen", "lessac"}
 SKIP_SPEAKERS = {"angry", "disgusted", "drunk"}
 # A loaded voice takes 60 to 150 MB. Somebody trying out all voices in the settings must not fill the memory.
 MAX_LOADED = 3
 
+# Supertonic 3: ten voices in one model, for both languages. Slower than Piper and far more natural.
+SUPERTONIC_DIR = VOICES_DIR / "supertonic"
+SUPERTONIC = {
+    "f1": "Clara · ruhig und etwas tiefer", "f2": "Mia · hell und lebhaft", "f3": "Nora · klar wie eine Sprecherin",
+    "f4": "Lena · bestimmt und deutlich", "f5": "Emma · sanft und freundlich",
+    "m1": "Jonas · lebhaft", "m2": "Viktor · tief und ernst", "m3": "Adrian · souverän",
+    "m4": "Felix · weich und jung", "m5": "Theo · warm und ruhig",
+}
+SUPERTONIC_ID = re.compile(r"^(de_DE|en_GB)-supertonic_([fm][1-5])-high$")
+SUPERTONIC_STEPS = max(2, min(12, int(os.environ.get("SUPERTONIC_STEPS", "5"))))
+PHONEMES = re.compile(r"\[\[[^\]]*\]\]")
+
 log = logging.getLogger("piper")
 _cache: OrderedDict[str, PiperVoice] = OrderedDict()
 _lock = threading.Lock()
+_natural = None
+_natural_lock = threading.Lock()
 
 
 def installed() -> list[dict]:
@@ -55,16 +77,55 @@ def installed() -> list[dict]:
             "quality": quality,
             "sample_rate": config.get("audio", {}).get("sample_rate", 22050),
         }
-        title = name.replace("_", " ").title()
+        title = {"glados": "GLaDOS", "glados_turret": "GLaDOS Geschützturm"}.get(name, name.replace("_", " ").title())
         speakers = [s for s in (config.get("speaker_id_map") or {}) if s not in SKIP_SPEAKERS][:MAX_SPEAKERS]
         if len(speakers) > 1:
             for speaker in speakers:
                 numbered = speaker.isdigit() or (speaker[:1] == "p" and speaker[1:].isdigit())
                 label = f"Sprecher {speaker}" if numbered else speaker.title()
-                voices.append({**base, "id": f"{voice_id}#{speaker}", "name": f"{title} · {label}"})
+                voices.append({**base, "id": f"{voice_id}#{speaker}", "name": f"{title} · {label}", "gender": ""})
         else:
-            voices.append({**base, "id": voice_id, "name": title})
+            voices.append({**base, "id": voice_id, "name": title, "gender": "f" if name in FEMALE else "m"})
+    if sherpa_onnx is not None and (SUPERTONIC_DIR / "voice.bin").exists():
+        for locale in ("de_DE", "en_GB"):
+            for key, title in SUPERTONIC.items():
+                voices.append({"lang": locale[:2], "locale": locale, "quality": "high", "sample_rate": 44100, "natural": True, "gender": key[0],
+                               "id": f"{locale}-supertonic_{key}-high", "name": title})
     return voices
+
+
+def natural(text: str, voice_id: str, length_scale: float) -> bytes:
+    """A sentence from Supertonic. One at a time: two at once would only take the processor from each other."""
+    global _natural
+    match = SUPERTONIC_ID.match(voice_id)
+    if match is None or sherpa_onnx is None or not (SUPERTONIC_DIR / "voice.bin").exists():
+        raise KeyError(voice_id)
+    text = PHONEMES.sub(" ", text)
+    with _natural_lock:
+        if _natural is None:
+            part = lambda name: str(SUPERTONIC_DIR / name)  # noqa: E731
+            _natural = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(
+                supertonic=sherpa_onnx.OfflineTtsSupertonicModelConfig(
+                    duration_predictor=part("duration_predictor.int8.onnx"), text_encoder=part("text_encoder.int8.onnx"),
+                    vector_estimator=part("vector_estimator.int8.onnx"), vocoder=part("vocoder.int8.onnx"),
+                    tts_json=part("tts.json"), unicode_indexer=part("unicode_indexer.bin"), voice_style=part("voice.bin")),
+                num_threads=2, provider="cpu")))
+        config = sherpa_onnx.GenerationConfig()
+        config.sid = list(SUPERTONIC).index(match.group(2))
+        config.num_steps = SUPERTONIC_STEPS
+        config.speed = 1.05 / length_scale
+        config.extra["lang"] = match.group(1)[:2]
+        audio = _natural.generate(text, config)
+    samples = np.asarray(audio.samples, dtype=np.float32)
+    if not samples.size:
+        raise ValueError("no speech in this text")
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(audio.sample_rate)
+        wav.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
+    return buffer.getvalue()
 
 
 def load(voice_id: str) -> PiperVoice:
@@ -98,6 +159,8 @@ def speaker_id(voice: PiperVoice, voice_id: str) -> int | None:
 
 
 def synthesize(text: str, voice_id: str, length_scale: float) -> bytes:
+    if "-supertonic_" in voice_id:
+        return natural(text, voice_id, length_scale)
     voice = load(voice_id)
     config = SynthesisConfig(speaker_id=speaker_id(voice, voice_id), length_scale=length_scale)
     buffer = io.BytesIO()

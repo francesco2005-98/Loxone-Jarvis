@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from .spoken import spoken
+from .spoken import figures, spoken
 
 # Whole words only. Plurals ("Apps", "Meetings", "Storys") and the possessive
 # "Sir's" add the plural sound inside the marker. "Tipps" is not "tip",
@@ -251,6 +251,12 @@ def pronounce(text: str, lang: str) -> str:
     if lang == "en" or not text:
         return text
     return _separate(_join(_BLOCK.split(text), _BLOCK.findall(text), _apply))
+
+
+def plain(text: str, lang: str) -> str:
+    """The same preparation for a voice that knows no phoneme markers but says English names well by itself."""
+    text = _BLOCK.sub("", compose(text))
+    return text if lang == "en" or not text else figures(_SPOTS.sub(r"-\1", spoken(text)))
 
 
 def compose(text: str) -> str:

@@ -9,7 +9,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-RUN pip install "piper-tts==1.8.0"
+RUN pip install "piper-tts==1.8.0" "sherpa-onnx==2.0.1" numpy
 
 # Voices are baked into the image so the container never downloads at runtime.
 # Format: <lang>/<lang_CC>/<name>/<quality>. Extend in Coolify as build argument.
@@ -48,14 +48,10 @@ RUN for quality in medium high; do \
     done \
  && chmod a+r /voices/*jarvis*
 
-# "Dii", the clear female voice of Friday, from the k2-fsa collection of Piper voices.
-# CC BY-NC-SA 4.0: free for private, non-commercial use. Python unpacks it, the slim image has no bzip2.
-ARG DII_SHA256=64d46d39afb0f53a49871f5415259ffe474f443696148930b34a003612b69110
-RUN curl -fsSL --retry 3 -o /tmp/dii.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-de_DE-dii-high.tar.bz2 \
- && echo "${DII_SHA256}  /tmp/dii.tar.bz2" | sha256sum -c - \
- && python -c "import tarfile; t = tarfile.open('/tmp/dii.tar.bz2'); [open('/voices/' + n, 'wb').write(t.extractfile('vits-piper-de_DE-dii-high/' + n).read()) for n in ('de_DE-dii-high.onnx', 'de_DE-dii-high.onnx.json')]" \
- && rm /tmp/dii.tar.bz2 \
- && chmod a+r /voices/*dii*
+# More voices from the k2-fsa collection, most of them female. Python unpacks them, the slim image has no bzip2.
+# Dii, Miro (OpenVoiceOS): CC BY-NC-SA 4.0. GLaDOS (systemofapwne): trained on game audio. Both for private use only.
+COPY fetch.py /app/fetch.py
+RUN python /app/fetch.py /voices && chmod -R a+rX /voices
 
 COPY server.py /app/server.py
 

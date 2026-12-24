@@ -155,6 +155,9 @@ VOICE = r"[a-z]{2}_[A-Z]{2}-[A-Za-z0-9_]+-(x_low|low|medium|high)(#[A-Za-z0-9_]+
 FIELDS: dict[str, Field] = {
     # Who answers, under which name, with which voice and manner: see persona.py.
     "assistant.persona": Field(persona.JARVIS, _choice(*persona.NAMES)),
+    # The deploy webhook of the application in Coolify. With it Jarvis updates himself, see updater.py.
+    "deploy.url": Field("", _str(400, r"https?://[^\s/@]+(?:/[^\s@]*)?/deploy\?\S*uuid=[^\s@]+")),
+    "deploy.auto": Field(True, _bool),
     "gemini.model": Field(DEFAULT_MODEL, _str(80, MODEL, required=True)),
     # "auto" picks a light current Flash model, "off" asks no second model.
     "gemini.fallback_model": Field("auto", _str(80, MODEL)),
@@ -208,8 +211,8 @@ FIELDS: dict[str, Field] = {
 # and Jarvis finds his own untouched when he comes back.
 FRIDAY_FIELDS: dict[str, Field] = {
     "gemini.system_prompt": Field(persona.FRIDAY_PROMPT, FIELDS["gemini.system_prompt"].validate),
-    "voice.de": Field("de_DE-dii-high", FIELDS["voice.de"].validate),
-    "voice.en": Field("en_GB-jenny_dioco-medium", FIELDS["voice.en"].validate),
+    "voice.de": Field("de_DE-supertonic_f4-high", FIELDS["voice.de"].validate),
+    "voice.en": Field("en_GB-supertonic_f4-high", FIELDS["voice.en"].validate),
     "voice.speed": Field(1.05, FIELDS["voice.speed"].validate),
 }
 _FRIDAY = "friday/"
@@ -218,6 +221,7 @@ SECRET_KEYS = {
     "gemini.api_key",
     "loxone.password",
     "mics.wifi_password",
+    "coolify.token",
 }
 
 
