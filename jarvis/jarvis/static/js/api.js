@@ -8,7 +8,7 @@ export class ApiError extends Error {
 
 // How the interface calls a setting, for messages about a value the server refuses.
 const FIELD_NAMES = {
-  "assistant.persona": "Assistent",
+  "assistant.persona": "Assistent", "deploy.url": "Deploy-Webhook",
   "gemini.model": "Modell", "gemini.fallback_model": "Ausweichmodell", "gemini.system_prompt": "System-Prompt",
   "voice.de": "Deutsche Stimme", "voice.en": "Englische Stimme", "voice.speed": "Tempo", "voice.end_silence_ms": "Satzende nach",
   "voice.followup_s": "Nachfrage-Fenster", "voice.conversation_s": "Gespräch endet nach", "brain.decline_hours": "Abgelehnte Vorschläge merken",

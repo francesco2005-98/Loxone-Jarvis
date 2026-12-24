@@ -19,6 +19,8 @@ services:
       JARVIS_DEVICE_PORT: ${JARVIS_DEVICE_PORT:-8765}
       # Session cookie over plain HTTP, so http://<server>:8500 can log in.
       JARVIS_INSECURE_COOKIES: ${JARVIS_INSECURE_COOKIES:-1}
+      # Filled in by Coolify: the version that runs.
+      SOURCE_COMMIT: ${SOURCE_COMMIT:-}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - jarvis-data:/data

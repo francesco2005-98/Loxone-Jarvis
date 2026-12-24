@@ -1,4 +1,5 @@
 import { busy, card, clear, confirmDialog, countUp, form, h, isFriday, modal, named, pageHead, pill, selectEl, timeAgo, toast } from "../dom.js";
+import { updateCard } from "../update.js";
 
 const ANREDE = [
   { value: "name", label: "Eigener Name" },
@@ -214,6 +215,8 @@ export default function overview(view, ctx) {
     ),
   );
   root.append(h("div", { class: "grid lower" }, peopleCard, houseCard));
+  const updates = updateCard(ctx);
+  root.append(h("div", { class: "grid", style: { "margin-top": "clamp(14px, 1.2vw, 24px)" } }, updates));
 
   // ------------------------------------------------------------------ data
   function sysItem(label) {

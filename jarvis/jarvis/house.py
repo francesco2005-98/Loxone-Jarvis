@@ -41,6 +41,7 @@ from .tls import Certificates
 from .brain.phrases import FRIDAY_DEFAULT, PhraseBook, fill
 from .brain import saying
 from .brain.aliases import Aliases
+from .updater import Updater
 from .usage import Usage
 from .voicelog import VoiceLog
 from .voice.coordinator import Coordinator
@@ -105,6 +106,7 @@ class House:
         self._favorites: dict[str, tuple[float, list[dict]]] = {}  # by zone: two Audioservers may both have a player 1
         self.live_sessions: set = set()
         self.certs = Certificates(config.data_dir / "tls")
+        self.updater = Updater(self, config.data_dir / "update.json")
         self._books = {
             persona.JARVIS: PhraseBook(config.data_dir / "phrases.json"),
             persona.FRIDAY: PhraseBook(config.data_dir / "phrases-friday.json", FRIDAY_DEFAULT),
@@ -157,6 +159,7 @@ class House:
         self.background(self._warm_voices(), "voice-warmup")
         self.background(self.brain.keep_warm(), "gemini-warm")
         self.background(self.refresh_phrases(), "phrases")
+        self.background(self.updater.run(), "updater")
 
     def _preload_recognition(self) -> None:
         model = self.settings.get("stt.model")

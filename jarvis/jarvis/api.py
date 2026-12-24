@@ -18,7 +18,7 @@ from starlette.websockets import WebSocketState
 
 from . import __version__, examples, location, tryout
 from .areas import Area
-from .brain.gemini import BrainUnavailable
+from .brain.gemini import KNOWN_MODELS, BrainUnavailable
 from .brain.tools import Turn
 from .events import OVERFLOW
 from .house import House
@@ -29,6 +29,7 @@ from .people import ENROLL_SENTENCES
 from .crypto import new_token
 from .security import SESSION_COOKIE, SESSION_TTL, LoginLimiter
 from .settings import SECRET_KEYS, SettingsError
+from .updater import UpdateError
 from .voice.live import LiveSession
 from .voice.mics import PairError
 
@@ -515,14 +516,38 @@ def build_router(house: House) -> APIRouter:
         house.events.log("security", f"Zugang {body.key} {'gesetzt' if body.value else 'gelöscht'}")
         return {"ok": True, "set": house.secrets.has(body.key)}
 
+    @router.get("/update", dependencies=auth)
+    async def update_state() -> dict:
+        return house.updater.public()
+
+    @router.post("/update/check", dependencies=auth)
+    async def update_check() -> dict:
+        if house.updater.ready:
+            await house.updater.check()
+        return house.updater.public()
+
+    @router.post("/update/deploy", dependencies=auth)
+    async def update_deploy() -> dict:
+        try:
+            await house.updater.deploy_now()
+        except UpdateError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return house.updater.public()
+
     # --------------------------------------------------------------------- ai
     @router.get("/ai/models", dependencies=auth)
     async def models() -> dict:
         try:
-            return {"models": await house.brain.models(), "current": house.settings.get("gemini.model"),
-                    "fallback": house.settings.get("gemini.fallback_model")}
+            models = await house.brain.models()
+            failed = house.brain.models_error
+            if failed:
+                models = list(dict.fromkeys([*models, *KNOWN_MODELS]))
+            error = (f"Google nennt seine Modelle gerade nicht ({failed}). Zur Wahl stehen bekannte Namen, bitte danach "
+                     "„Verbindung prüfen“.") if failed else ""
         except BrainUnavailable as exc:
-            return {"models": [house.settings.get("gemini.model")], "current": house.settings.get("gemini.model"), "error": str(exc)}
+            models, error = list(KNOWN_MODELS), str(exc)
+        return {"models": models, "error": error, "current": house.settings.get("gemini.model"),
+                "fallback": house.settings.get("gemini.fallback_model")}
 
     @router.post("/ai/test", dependencies=auth)
     async def ai_test() -> dict:
