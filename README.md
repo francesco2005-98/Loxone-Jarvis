@@ -226,7 +226,7 @@ Keine der Stimmen ist eine Kopie der Filmstimme. „Dii“ und „Miro“ (CC BY
 
 | Dienst | Aufgabe | Port |
 |---|---|---|
-| `jarvis` | Oberfläche, Mikrofone, Erkennung, Gemini, Loxone, Audioserver, Config-MCP | 8500 (direkt `http://<Server>:8500`, optional HTTPS über eine Domain), 8501 (HTTPS mit eigenem Zertifikat für Live), 8765 (nur für die Mikrofone im Hausnetz) |
+| `jarvis` | Oberfläche, Mikrofone, Erkennung, Gemini, Loxone, Audioserver, Config-MCP | 8510 (direkt `http://<Server>:8510`, HTTPS über eine Domain), 8765 (nur für die Mikrofone im Hausnetz) |
 | `piper` | Sprachausgabe, nur intern | 5000 |
 
 Daten liegen im Volume `jarvis-data` (SQLite). Zugangsdaten sind dort mit AES-GCM verschlüsselt, der Schlüssel kommt aus `JARVIS_SECRET_KEY` und liegt nur in Coolify.
@@ -245,13 +245,13 @@ Der Token wird verschlüsselt gespeichert, nie wieder angezeigt und nur an diese
 
 1. Neue Ressource → **Docker Compose** → dieses GitHub-Repo, Branch `main`, Datei `docker-compose.yml`.
 2. Umgebungsvariable `JARVIS_SECRET_KEY` als Secret setzen, zum Beispiel aus `openssl rand -base64 48`. Den Wert aufbewahren: ohne ihn lassen sich die gespeicherten Zugänge nicht mehr entschlüsseln.
-3. Keine Domain nötig. Nach dem Deploy die Oberfläche im Hausnetz unter `http://<IP-des-Servers>:8500` öffnen. Pair über USB funktioniert dort ebenfalls.
+3. Keine Domain nötig. Nach dem Deploy die Oberfläche im Hausnetz unter `http://<IP-des-Servers>:8510` öffnen. Pair über USB funktioniert dort ebenfalls.
 4. Deployen. Der erste Bau lädt die Erkennungsmodelle (Kroko, Parakeet, VoxLock und Whisper), das Sprechermodell und die Piper-Stimmen in die Images (einige Minuten, danach braucht der Betrieb kein Internet außer Gemini).
 5. Die Seite öffnen und das Oberflächen-Passwort festlegen (mindestens 10 Zeichen).
 
-**Über eine Domain:** Die Oberfläche läuft auch hinter einem Reverse Proxy auf Port 443. Lässt der Proxy keine WebSockets durch, holt sie ihre Meldungen mit normalen Anfragen. Nur das Sprechen auf der Live-Seite braucht WebSockets; dafür im Proxy einschalten (Nginx Proxy Manager: „Websockets Support“).
+**Über eine Domain:** Die Oberfläche läuft auch hinter einem Reverse Proxy auf Port 443, der auch das Zertifikat liefert (zum Beispiel Let's Encrypt). In Coolify die Domain mit dem Port der Anwendung eintragen, `https://<Domain>:8510`; geöffnet wird sie ohne Port. Lässt der Proxy keine WebSockets durch, holt sie ihre Meldungen mit normalen Anfragen. Nur das Sprechen auf der Live-Seite braucht WebSockets; dafür im Proxy einschalten (Nginx Proxy Manager: „Websockets Support“).
 
-Jarvis antwortet nur Adressen aus privaten Netzen, auch hinter dem Coolify-Proxy. Keine Portweiterleitung im Router einrichten, auch keine IPv6-Freigabe für den Server: Docker kann IPv6-Anfragen über eine interne Adresse weiterreichen, die dann wie das Hausnetz aussieht. Wer das ausschließen möchte, bindet die Ports in `docker-compose.yml` an die IPv4-Adresse des Servers, zum Beispiel `"192.168.1.10:8500:8500"`. Das Passwort lässt sich oben rechts in der Oberfläche ändern; danach sind alle anderen Sitzungen abgemeldet. Wer zusätzlich sperren will: ausgehend nur `generativelanguage.googleapis.com` erlauben.
+Jarvis antwortet nur Adressen aus privaten Netzen, auch hinter dem Coolify-Proxy. Keine Portweiterleitung im Router einrichten, auch keine IPv6-Freigabe für den Server: Docker kann IPv6-Anfragen über eine interne Adresse weiterreichen, die dann wie das Hausnetz aussieht. Wer das ausschließen möchte, bindet die Ports in `docker-compose.yml` an die IPv4-Adresse des Servers, zum Beispiel `"192.168.1.10:8510:8510"`. Das Passwort lässt sich oben rechts in der Oberfläche ändern; danach sind alle anderen Sitzungen abgemeldet. Wer zusätzlich sperren will: ausgehend nur `generativelanguage.googleapis.com` erlauben.
 
 ### Neustart, Sicherung und Störungen
 
@@ -265,16 +265,13 @@ Jarvis antwortet nur Adressen aus privaten Netzen, auch hinter dem Coolify-Proxy
 1. **KI:** Gemini-API-Schlüssel aus Google AI Studio setzen, Modell wählen, „Verbindung prüfen“. Stimmen für Deutsch und Englisch wählen.
 2. **Loxone:** In Loxone Config einen Benutzer `jarvis` **ohne Admin-Recht** anlegen, mit Zugriff auf die Räume und Bausteine, die Jarvis schalten soll. Adresse, Benutzer und Passwort eintragen, „Verbinden“. Danach in der Topologie Bausteine freigeben und Sprechweisen ergänzen. Alle Audioserver werden aus dem Miniserver erkannt. Jede Zone spricht über ihren eigenen Server, Spotify muss an jedem Server angemeldet sein, dessen Zonen Musik spielen sollen. Sind die Adressen aus Loxone Config vom Jarvis-Server nicht erreichbar, alle Audioserver-Adressen auf der Loxone-Seite mit Komma getrennt eintragen.
 3. **Mikrofone:** WLAN (2,4 GHz) und die Adresse des Mini-Servers im Hausnetz eintragen. Bereiche anlegen: je Bereich eine Audio-Zone, das Hauptlicht und die Loxone-Räume.
-4. **Pair:** Board per USB an den Rechner mit Chrome oder Edge, „Pair“. Über `http://<IP>:8500` lädt die Seite einmal `jarvis-pair.py`. Das Programm mit `python3 jarvis-pair.py` starten (Windows: `py -3 jarvis-pair.py`). Es öffnet eine lokale Seite, schreibt die Firmware, übergibt das WLAN, und Jarvis setzt einen eigenen Schlüssel. Danach USB ab, Board an ein USB-C-Netzteil im Raum, Bereich zuordnen.
+4. **Pair:** Board per USB an den Rechner mit Chrome oder Edge, „Pair“. Über `http://<IP>:8510` lädt die Seite einmal `jarvis-pair.py`. Das Programm mit `python3 jarvis-pair.py` starten (Windows: `py -3 jarvis-pair.py`). Es öffnet eine lokale Seite, schreibt die Firmware, übergibt das WLAN, und Jarvis setzt einen eigenen Schlüssel. Danach USB ab, Board an ein USB-C-Netzteil im Raum, Bereich zuordnen.
 5. **Übersicht:** Personen mit Anrede (Name, Sir, Mam) und Notizen anlegen, optional Stimmprofil mit drei Sätzen aufnehmen. Unter Haushalt den Standort des Hauses festlegen (Adresse suchen oder „Aktuellen Standort verwenden“), dazu Notizen und Zeitzone. Jarvis bezieht Wetter, Sonnenauf- und -untergang und Fragen zur Umgebung auf diesen Ort. Die Adresssuche fragt OpenStreetMap, nur beim Suchen.
 6. Optional **Loxone Config · MCP:** In Config den MCP-Server in der Titelleiste einschalten und die Adresse eintragen. Dann legt Jarvis neue Logik an, nach Ansage und „Ja“. Bietet Config ein Werkzeug zum Speichern auf den Miniserver an, nutzt Jarvis es, sonst bleibt die Änderung im offenen Projekt.
 7. Optional **Live auf Tablet oder Handy, als App:**
-   - Einmal pro Gerät das Zertifikat von Jarvis installieren: `http://<IP-des-Servers>:8500/jarvis-ca.crt` öffnen.
-     - **Android:** Einstellungen → Sicherheit → Verschlüsselung und Anmeldedaten → Zertifikat installieren → CA-Zertifikat → `jarvis-ca.crt`.
-     - **iPhone/iPad:** Profil laden, unter Einstellungen → Allgemein → VPN und Geräteverwaltung installieren, dann unter Allgemein → Info → Zertifikatsvertrauenseinstellungen „Jarvis Hausnetz“ einschalten.
-   - Danach `https://<IP-des-Servers>:8501/#live` öffnen (ohne Warnung), anmelden, Mikrofon erlauben.
+   - Jarvis über die Domain mit `https://` öffnen, `https://<Domain>/#live`, anmelden und das Mikrofon erlauben. Der Browser gibt das Mikrofon nur über HTTPS frei.
    - **Als App:** Chrome „App installieren“ (auch über das Menü in Live, Tippen blendet es ein), Safari Teilen → „Zum Home-Bildschirm“. Die App heißt „Jarvis“, startet direkt in Live und im Vollbild.
-   - Das Zertifikat deckt automatisch jede Adresse ab, unter der Jarvis geöffnet wurde. Ohne Installation geht Live auch mit einmal bestätigter Warnung, dann aber nicht als App.
+   - Ohne Domain: `JARVIS_HTTPS_PORT` in `docker-compose.yml` auf einen freien Port setzen und ihn unter `ports` eintragen. Jarvis erstellt dann ein eigenes Zertifikat, das einmal pro Gerät zu installieren ist (`http://<IP-des-Servers>:8510/jarvis-ca.crt`).
    - Im Menü lässt sich ein Raum für Sätze ohne Raumangabe wählen. Timer und Erinnerungen aus Live klingeln auf dem Gerät, solange Live offen ist, sonst über den Audioserver.
 
 ## Mikrofon kaufen

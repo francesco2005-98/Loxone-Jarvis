@@ -22,11 +22,11 @@ def client(house):
 @pytest.mark.parametrize("headers, allowed", [
     ({"host": "jarvis.example", "origin": "https://jarvis.example"}, True),
     ({"host": "Jarvis.Example:443", "origin": "https://jarvis.example"}, True),
-    ({"host": "jarvis:8500", "x-forwarded-host": "jarvis.example", "origin": "https://jarvis.example"}, True),
-    ({"host": "jarvis:8500", "sec-fetch-site": "same-origin", "origin": "https://jarvis.example"}, True),
-    ({"host": "192.168.1.10:8500", "origin": "http://192.168.1.10:8500"}, True),
-    ({"host": "jarvis:8500", "origin": "https://jarvis.example"}, False),
-    ({"host": "jarvis:8500", "x-forwarded-host": "jarvis.example", "sec-fetch-site": "cross-site", "origin": "https://boese.example"}, False),
+    ({"host": "jarvis:8510", "x-forwarded-host": "jarvis.example", "origin": "https://jarvis.example"}, True),
+    ({"host": "jarvis:8510", "sec-fetch-site": "same-origin", "origin": "https://jarvis.example"}, True),
+    ({"host": "192.168.1.10:8510", "origin": "http://192.168.1.10:8510"}, True),
+    ({"host": "jarvis:8510", "origin": "https://jarvis.example"}, False),
+    ({"host": "jarvis:8510", "x-forwarded-host": "jarvis.example", "sec-fetch-site": "cross-site", "origin": "https://boese.example"}, False),
     ({"host": "jarvis.example", "sec-fetch-site": "same-site", "origin": "https://andere.example"}, False),
     ({"host": "jarvis.example", "origin": "null"}, False),
     ({"host": "jarvis.example:8443", "origin": "https://jarvis.example"}, False),
@@ -36,7 +36,7 @@ def test_only_own_pages_open_the_live_channel(headers, allowed):
 
 
 def test_the_channel_opens_behind_a_proxy_that_rewrites_the_host(client):
-    headers = {"cookie": f"{SESSION_COOKIE}={client.cookies[SESSION_COOKIE]}", "origin": "https://jarvis.example", "host": "jarvis:8500",
+    headers = {"cookie": f"{SESSION_COOKIE}={client.cookies[SESSION_COOKIE]}", "origin": "https://jarvis.example", "host": "jarvis:8510",
                "x-forwarded-host": "jarvis.example", "x-forwarded-for": "192.168.1.7"}
     with client.websocket_connect("/api/live", headers=headers) as ws:
         assert ws.receive_json()["type"] == "hello"

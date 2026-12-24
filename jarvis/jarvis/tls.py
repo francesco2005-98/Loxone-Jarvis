@@ -1,4 +1,4 @@
-"""Certificates for the HTTPS port.
+"""Certificates for the HTTPS port. Off unless JARVIS_HTTPS_PORT is set: a domain with a proxy brings its own.
 
 Browsers only hand out the microphone, and only install an app, on a trusted
 secure origin. Jarvis keeps its own small certificate authority in the data

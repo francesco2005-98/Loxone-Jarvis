@@ -59,7 +59,7 @@ def create_app(house: House) -> FastAPI:
 
     @app.get("/jarvis-ca.crt", include_in_schema=False)
     async def ca_certificate() -> Response:
-        if not house.certs.ca_cert.exists():
+        if not house.config.https_port or not house.certs.ca_cert.exists():
             return Response("HTTPS ist ausgeschaltet", status_code=404)
         return Response(
             house.certs.ca_cert.read_bytes(),

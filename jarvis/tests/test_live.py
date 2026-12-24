@@ -185,7 +185,9 @@ def client(house):
     return TestClient(create_app(house), client=("192.168.1.5", 50000))
 
 
-def test_live_voice_needs_a_session_and_reports_https_port(client):
+def test_live_voice_needs_a_session_and_reports_https_port(client, house):
+    assert client.get("/api/session").json()["https_port"] is None and client.get("/jarvis-ca.crt").status_code == 404
+    object.__setattr__(house.config, "https_port", 8501)
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/api/live/voice") as ws:
             ws.receive_json()
@@ -242,6 +244,8 @@ def test_pwa_files_and_ca_download(client, house):
     assert client.get("/sw.js").headers["content-type"].startswith("text/javascript")
     assert client.get("/jarvis-ca.crt").status_code == 404
     house.certs.ensure()
+    assert client.get("/jarvis-ca.crt").status_code == 404, "left over from before, no longer in use"
+    object.__setattr__(house.config, "https_port", 8501)
     ca = client.get("/jarvis-ca.crt")
     assert ca.status_code == 200 and ca.content.startswith(b"-----BEGIN CERTIFICATE")
     assert ca.headers["content-type"] == "application/x-x509-ca-cert"

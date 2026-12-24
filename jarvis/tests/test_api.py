@@ -113,10 +113,11 @@ def test_local_pair_helper_works_without_https(client, house, tmp_path):
     assert client.get(f"/api/mics/pair/helper/{token}").status_code == 401
 
 
-def test_http_port_defaults_to_8500(env):
+def test_http_port_defaults_to_8510_without_a_certificate_of_its_own(env):
     from jarvis.config import Config
 
-    assert Config.from_env().http_port == 8500
+    config = Config.from_env()
+    assert config.http_port == 8510 and config.https_port == 0
 
 
 def test_index_has_strict_csp(client):

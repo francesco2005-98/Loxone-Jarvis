@@ -1,8 +1,7 @@
 # One Coolify application: "Docker Compose" build pack, this repository.
-# Without a domain the web interface is http://<server>:8500. The Live page
-# with the tablet microphone runs on https://<server>:8501 with a self-signed
-# certificate (confirm it once in the browser). Set JARVIS_SECRET_KEY as a
-# secret. Everything else is set in the web interface.
+# The web interface is http://<server>:8510. For HTTPS (the microphone of the
+# Live page needs it) put a domain in front; the proxy brings the certificate.
+# Set JARVIS_SECRET_KEY as a secret. Everything else is set in the interface.
 
 services:
   jarvis:
@@ -14,10 +13,12 @@ services:
       JARVIS_INITIAL_PASSWORD: ${JARVIS_INITIAL_PASSWORD:-}
       JARVIS_TRUSTED_NETWORKS: ${JARVIS_TRUSTED_NETWORKS:-}
       JARVIS_PIPER_URL: http://piper:5000
-      JARVIS_HTTP_PORT: ${JARVIS_HTTP_PORT:-8500}
-      JARVIS_HTTPS_PORT: ${JARVIS_HTTPS_PORT:-8501}
+      # A new name on purpose: Coolify may have stored the old value of JARVIS_HTTP_PORT (8500).
+      JARVIS_HTTP_PORT: ${JARVIS_WEB_PORT:-8510}
+      # No certificate of its own, the proxy in front of the domain has one.
+      JARVIS_HTTPS_PORT: "0"
       JARVIS_DEVICE_PORT: ${JARVIS_DEVICE_PORT:-8765}
-      # Session cookie over plain HTTP, so http://<server>:8500 can log in.
+      # Session cookie over plain HTTP, so http://<server>:8510 can log in.
       JARVIS_INSECURE_COOKIES: ${JARVIS_INSECURE_COOKIES:-1}
       # Filled in by Coolify: the version that runs.
       SOURCE_COMMIT: ${SOURCE_COMMIT:-}
@@ -26,9 +27,7 @@ services:
       - jarvis-data:/data
     ports:
       # Web interface, reachable on the host without a domain.
-      - "${JARVIS_HTTP_PORT:-8500}:${JARVIS_HTTP_PORT:-8500}"
-      # Same interface over HTTPS, needed for the microphone on the Live page.
-      - "${JARVIS_HTTPS_PORT:-8501}:${JARVIS_HTTPS_PORT:-8501}"
+      - "${JARVIS_WEB_PORT:-8510}:${JARVIS_WEB_PORT:-8510}"
       # Microphones: address hello and firmware updates.
       - "${JARVIS_DEVICE_PORT:-8765}:${JARVIS_DEVICE_PORT:-8765}"
     depends_on:

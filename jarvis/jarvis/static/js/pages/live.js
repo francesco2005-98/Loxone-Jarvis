@@ -34,7 +34,7 @@ export default function live(view, ctx) {
     h("span", { class: "label" }, "Raum für Sätze ohne Raumangabe"),
     areaSelect,
     installBox,
-    h("a", { class: "hint", href: "/jarvis-ca.crt" }, "Zertifikat für dieses Gerät laden"),
+    ctx.httpsPort ? h("a", { class: "hint", href: "/jarvis-ca.crt" }, "Zertifikat für dieses Gerät laden") : null,
   );
   const heardLine = h("div", { class: "heard" });
   const replyLine = h("div", { class: "reply" });
@@ -197,7 +197,7 @@ export default function live(view, ctx) {
         {},
         url
           ? "Einmal pro Gerät: Zertifikat laden und als vertrauenswürdig installieren, dann Live über die sichere Adresse öffnen. Danach gibt es keine Warnung mehr und Jarvis lässt sich als App installieren."
-          : "Der Browser gibt das Mikrofon nur über HTTPS frei.",
+          : "Der Browser gibt das Mikrofon nur über HTTPS frei. Bitte Jarvis über die Domain mit https:// öffnen.",
       ),
       url ? h("div", { class: "row wrap", style: { "justify-content": "center" } },
         h("a", { class: "btn", href: "/jarvis-ca.crt" }, "1 · Zertifikat laden"),
@@ -292,7 +292,7 @@ export default function live(view, ctx) {
         clearTimeout(lost);
         lost = 1;
         notice.dataset.kind = "lost";
-        showNotice([h("div", { class: "big" }, "Kein Sprechen über diese Adresse"), h("p", {}, "Der Proxy vor dieser Domain lässt keine WebSockets durch. Dort „WebSockets“ einschalten oder die Seite direkt im Hausnetz über Port 8501 mit https öffnen.")]);
+        showNotice([h("div", { class: "big" }, "Kein Sprechen über diese Adresse"), h("p", {}, "Der Proxy vor dieser Domain lässt keine WebSockets durch. Dort „WebSockets“ einschalten, dann geht es hier von selbst weiter.")]);
       }
       retry = setTimeout(connect, 2000);
     };
