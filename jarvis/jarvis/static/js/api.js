@@ -28,8 +28,9 @@ export function api(path, options = {}) {
   return running.get(key);
 }
 
-async function request(path, { method = "GET", body, raw = false } = {}) {
+async function request(path, { method = "GET", body, raw = false, timeout = 0 } = {}) {
   const options = { method, headers: {}, credentials: "same-origin", cache: "no-store" };
+  if (timeout) options.signal = AbortSignal.timeout(timeout);
   if (method !== "GET") options.headers["X-Jarvis"] = "1";
   if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
@@ -77,6 +78,12 @@ export async function socketUrl(path) {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api${path}?ticket=${ticket}`;
 }
 
+// In a dead network a request neither succeeds nor fails for minutes. The server answers a waiting one within 20 s.
+const POST_MS = 5000;
+const WAIT_MS = 25000;
+const MAX_WAITING = 125; // packets, 5 s of sound
+const GATHER_MS = 60;
+
 // Behaves like the WebSocket of the Live page but uses ordinary requests, for proxies that let no WebSocket through.
 export class HttpVoice {
   constructor() {
@@ -88,7 +95,7 @@ export class HttpVoice {
 
   async start() {
     try {
-      this.id = (await api("/live/voice", { method: "POST" })).id;
+      this.id = (await api("/live/voice", { method: "POST", timeout: POST_MS })).id;
       if (this.readyState === 3) {
         this.post(JSON.stringify({ type: "bye" })).catch(() => {});
         return;
@@ -96,7 +103,7 @@ export class HttpVoice {
       this.readyState = 1;
       if (this.onopen) this.onopen();
       while (this.readyState === 1) {
-        const { messages } = await api(`/live/voice/${this.id}`);
+        const { messages } = await api(`/live/voice/${this.id}`, { timeout: WAIT_MS + POST_MS });
         for (const msg of messages) if (this.readyState === 1 && this.onmessage) this.onmessage({ data: JSON.stringify(msg) });
       }
     } catch {
@@ -107,6 +114,7 @@ export class HttpVoice {
   async post(data) {
     const res = await fetch(`/api/live/voice/${this.id}`, {
       method: "POST", body: data, credentials: "same-origin", cache: "no-store", keepalive: typeof data === "string",
+      signal: AbortSignal.timeout(POST_MS),
       headers: { "X-Jarvis": "1", "Content-Type": typeof data === "string" ? "application/json" : "application/octet-stream" },
     });
     if (!res.ok) throw new Error(String(res.status));
@@ -115,6 +123,10 @@ export class HttpVoice {
   // One request at a time keeps the sound in order. What gathers meanwhile goes out together.
   async send(data) {
     this.waiting.push(data);
+    if (this.waiting.length > MAX_WAITING) {
+      this.end();
+      return;
+    }
     if (this.busy) return;
     this.busy = true;
     try {
@@ -125,6 +137,7 @@ export class HttpVoice {
         }
         const end = this.waiting.findIndex((item) => typeof item === "string");
         await this.post(new Blob(this.waiting.splice(0, Math.min(end < 0 ? this.waiting.length : end, 60))));
+        await new Promise((done) => setTimeout(done, GATHER_MS)); // A request per packet would keep the server busy.
       }
     } catch {
       this.end();
@@ -185,7 +198,14 @@ export class Live {
     let opened = false;
     // A proxy that knows no WebSocket may also just never answer.
     const patience = setTimeout(() => !opened && ws.close(), 6000);
+    // The server says something every 20 seconds. Longer silence is a dead line the browser has not noticed.
+    let quiet = 0;
+    const heard = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => ended(), 45000);
+    };
     ws.onmessage = (event) => {
+      heard();
       let msg;
       try {
         msg = JSON.parse(event.data);
@@ -196,11 +216,15 @@ export class Live {
     };
     ws.onopen = () => {
       opened = true;
+      heard();
       this.delay = 1000;
       this.emit({ type: "connection", online: true });
     };
-    ws.onclose = async () => {
+    const ended = (ws.onclose = async () => {
+      ws.onclose = ws.onmessage = null;
+      ws.close();
       clearTimeout(patience);
+      clearTimeout(quiet);
       if (this.closed) return;
       if (!opened && (await this.poll())) return;
       if (this.closed) return;
@@ -208,7 +232,7 @@ export class Live {
       if (await sessionEnded()) return;
       setTimeout(() => this.connect(), this.delay);
       this.delay = Math.min(this.delay * 2, 15000);
-    };
+    });
   }
 
   // The way around a proxy without WebSocket: the same messages by ordinary requests, each waiting for news.
@@ -221,7 +245,7 @@ export class Live {
     while (going()) {
       let answer;
       try {
-        answer = await api(`/live/poll?id=${encodeURIComponent(id)}`);
+        answer = await api(`/live/poll?id=${encodeURIComponent(id)}`, { timeout: WAIT_MS + POST_MS });
       } catch {
         if (!online) return false;
         break;

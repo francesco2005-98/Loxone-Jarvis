@@ -4,12 +4,16 @@ import { h } from "../dom.js";
 // Live: this device is microphone and speaker. The microphone is only open while this page is.
 const AREA_KEY = "jarvis.live.area";
 const MENU_MS = 6000;
-// Local voice detection on 100 ms packets: the globe notices a voice before the server has heard the wake word.
+// Local voice detection on 40 ms packets: the globe notices a voice before the server has heard the wake word.
 const VOICE_FLOOR = 0.012;
 const VOICE_RATIO = 3.2;
-const VOICE_ON_PACKETS = 2;
-const VOICE_OFF_PACKETS = 8;
+const VOICE_ON_PACKETS = 5;
+const VOICE_OFF_PACKETS = 20;
 const LOST_MS = 3000;
+// A phone that changed from WLAN to mobile, a router that restarted: the browser calls such a line open for minutes.
+// So after a silence the server is asked for a sign of life, and has this long to answer.
+const SILENCE_MS = 5000;
+const ANSWER_MS = 2500;
 const CAPTION_MS = 12000;
 
 const installed = () =>
@@ -53,13 +57,16 @@ export default function live(view, ctx) {
   let stream = null;
   let audio = null;
   let ws = null;
+  let hangUp = () => {};
+  let asked = 0;
+  let heardAt = 0;
   let retry = 0;
-  let muted = false;
   let phase = "connecting";
   let menuTimer = 0;
   let wakeLock = null;
   let playing = Promise.resolve();
   let sourceNode = null;
+  let microphone = null;
   let playGen = 0;
   let fullscreen = false;
   let noise = VOICE_FLOOR;
@@ -68,6 +75,8 @@ export default function live(view, ctx) {
   let attention = false;
   let lost = 0;
   let viaHttp = false; // the proxy in front lets no WebSocket through
+  let sockets = 0; // how often a WebSocket has worked
+  let failed = 0; // and how often in a row it has not
   let captionTimer = 0;
   let captionTurn = null;
 
@@ -97,10 +106,10 @@ export default function live(view, ctx) {
 
   function hearLocally(level) {
     const loud = level > Math.max(VOICE_FLOOR, noise * VOICE_RATIO);
-    if (!loud) noise += (level - noise) * 0.05;
+    if (!loud) noise += (level - noise) * 0.02;
     voicePackets = loud ? voicePackets + 1 : 0;
     quietPackets = loud ? 0 : quietPackets + 1;
-    if (phase !== "idle" || muted) return;
+    if (phase !== "idle") return;
     if (!attention && voicePackets >= VOICE_ON_PACKETS) {
       attention = true;
       ctx.livePhase("attention");
@@ -219,33 +228,18 @@ export default function live(view, ctx) {
       document.documentElement.requestFullscreen().then(() => (fullscreen = true)).catch(() => {});
     }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-      });
+      await openMicrophone();
     } catch (err) {
       started = false;
+      closeMicrophone();
+      if (stopped) return;
       showNotice([h("div", { class: "big" }, "Kein Zugriff auf das Mikrofon"), h("p", {}, `${err.message || err.name}. Tippen, um es erneut zu versuchen.`)]);
       return;
     }
     if (stopped) {
-      stream.getTracks().forEach((t) => t.stop());
+      closeMicrophone();
       return;
     }
-    audio = new AudioContext();
-    await audio.audioWorklet.addModule("/static/js/live-worklet.js");
-    const source = audio.createMediaStreamSource(stream);
-    const node = new AudioWorkletNode(audio, "jarvis-mic");
-    const sink = audio.createGain();
-    sink.gain.value = 0;
-    source.connect(node);
-    node.connect(sink);
-    sink.connect(audio.destination);
-    node.port.onmessage = (event) => {
-      const { pcm, level } = event.data;
-      hearLocally(level);
-      if (phase === "listening" || phase === "followup") ctx.liveLevel(level * 3);
-      if (!muted && ws && ws.readyState === 1) ws.send(pcm);
-    };
     await audio.resume().catch(() => {});
     if (audio.state !== "running") {
       showNotice([h("div", { class: "big" }, "Tippen, um Jarvis zu starten"), h("p", {}, "Der Browser verlangt einmal eine Berührung, bevor er Ton abspielt.")]);
@@ -253,6 +247,63 @@ export default function live(view, ctx) {
     }
     keepAwake();
     connect();
+  }
+
+  function closeMicrophone() {
+    if (!stream) return;
+    for (const track of stream.getTracks()) {
+      track.onended = null;
+      track.stop();
+    }
+    stream = null;
+  }
+
+  async function openMicrophone() {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    });
+    if (!audio) audio = new AudioContext();
+    if (!microphone) {
+      await audio.audioWorklet.addModule("/static/js/live-worklet.js");
+      microphone = new AudioWorkletNode(audio, "jarvis-mic");
+      const sink = audio.createGain();
+      sink.gain.value = 0;
+      microphone.connect(sink);
+      sink.connect(audio.destination);
+      microphone.port.onmessage = (event) => {
+        const { pcm, level } = event.data;
+        hearLocally(level);
+        if (phase === "listening" || phase === "followup") ctx.liveLevel(level * 3);
+        if (ws && ws.readyState === 1) ws.send(pcm);
+      };
+    }
+    audio.createMediaStreamSource(stream).connect(microphone);
+    stream.getAudioTracks()[0].onended = microphoneGone;
+  }
+
+  // Unplugged, or taken by a call. The page would go on looking awake and hear nothing.
+  async function microphoneGone() {
+    closeMicrophone();
+    while (!stopped && !stream) {
+      try {
+        await openMicrophone();
+        if (notice.dataset.kind === "mic") showNotice(null);
+      } catch {
+        closeMicrophone();
+        notice.dataset.kind = "mic";
+        showNotice([h("div", { class: "big" }, "Mikrofon nicht mehr verfügbar"), h("p", {}, "Es wird weiter versucht.")]);
+        await new Promise((done) => setTimeout(done, 2000));
+      }
+    }
+    if (stopped) closeMicrophone();
+  }
+
+  // Back from the background, or in another network: is anybody still there?
+  function checkLine() {
+    if (!ws || ws.readyState !== 1) return;
+    clearTimeout(asked);
+    ws.send(JSON.stringify({ type: "hello", area: localStorage.getItem(AREA_KEY) || "" }));
+    asked = setTimeout(hangUp, ANSWER_MS);
   }
 
   async function connect() {
@@ -263,9 +314,12 @@ export default function live(view, ctx) {
     const line = (ws = url ? new WebSocket(url) : new HttpVoice());
     ws.binaryType = "arraybuffer";
     let opened = false;
-    const patience = setTimeout(() => !opened && line.close(), 5000);
+    let ended = false;
+    const patience = setTimeout(() => !opened && hangUp(), 5000);
     ws.onopen = () => {
       opened = true;
+      failed = 0;
+      if (url) sockets += 1;
       clearTimeout(lost);
       lost = 0;
       if (notice.dataset.kind === "lost") showNotice(null);
@@ -273,6 +327,7 @@ export default function live(view, ctx) {
       ws.send(JSON.stringify({ type: "hello", area: localStorage.getItem(AREA_KEY) || "" }));
     };
     ws.onmessage = (event) => {
+      heardAt = Date.now();
       let msg;
       try {
         msg = JSON.parse(event.data);
@@ -281,8 +336,15 @@ export default function live(view, ctx) {
       }
       onMessage(msg);
     };
-    ws.onclose = async () => {
+    hangUp = () => {
+      line.close(); // On a dead line the browser tells the end of it only much later.
+      gone();
+    };
+    const gone = (ws.onclose = async () => {
+      if (ended) return;
+      ended = true;
       clearTimeout(patience);
+      clearTimeout(asked);
       if (stopped) return;
       setPhase("connecting");
       // A short break heals unnoticed, a longer one must be visible: a silent tablet looks like a deaf one.
@@ -292,18 +354,24 @@ export default function live(view, ctx) {
       }, LOST_MS);
       if ((await sessionEnded()) || stopped) return;
       if (!opened) {
-        viaHttp = !viaHttp && !!url;
+        // One failure of a WebSocket that has worked here before is a restart of the server, not a proxy without them.
+        failed += url ? 1 : 0;
+        viaHttp = !viaHttp && !!url && (!sockets || failed > 2);
         if (viaHttp) {
           connect();
           return;
         }
+      } else if (sockets) {
+        viaHttp = false;
       }
-      retry = setTimeout(connect, 2000);
-    };
+      retry = setTimeout(connect, opened ? 300 : 2000);
+    });
   }
 
   function onMessage(msg) {
-    if (msg.type === "state") {
+    if (msg.type === "ready") {
+      clearTimeout(asked);
+    } else if (msg.type === "state") {
       setPhase(msg.phase);
     } else if (msg.type === "stop") {
       stopPlayback();
@@ -323,7 +391,6 @@ export default function live(view, ctx) {
   // ----------------------------------------------------------- speaker
   function stopPlayback() {
     playGen += 1;
-    muted = false;
     const src = sourceNode;
     sourceNode = null;
     if (!src) return;
@@ -346,44 +413,41 @@ export default function live(view, ctx) {
 
   async function play(b64, gen, turn) {
     if (!audio || stopped || gen !== playGen) return;
-    // The microphone stays open, so "Jarvis" during the answer cuts it off.
-    // A short mute after the answer keeps the speaker's tail out of the next sentence.
-    try {
-      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-      const buffer = await audio.decodeAudioData(bytes.buffer.slice(0));
-      if (gen !== playGen) return;
-      const src = audio.createBufferSource();
-      const analyser = audio.createAnalyser();
-      analyser.fftSize = 512;
-      src.buffer = buffer;
-      src.connect(analyser);
-      analyser.connect(audio.destination);
-      sourceNode = src;
-      const data = new Float32Array(analyser.fftSize);
-      let raf = 0;
-      const meter = () => {
-        analyser.getFloatTimeDomainData(data);
-        let sum = 0;
-        for (const v of data) sum += v * v;
-        ctx.liveLevel(Math.sqrt(sum / data.length) * 2.2);
-        raf = requestAnimationFrame(meter);
-      };
-      await new Promise((resolve) => {
-        src.onended = resolve;
-        src.start();
-        if (turn && ws?.readyState === 1) ws.send(JSON.stringify({type: "playback_started", turn}));
-        meter();
-      });
-      cancelAnimationFrame(raf);
-      if (sourceNode === src) sourceNode = null;
-      return gen === playGen;
-    } finally {
-      if (gen === playGen) {
-        muted = true;
-        await new Promise((r) => setTimeout(r, 200));
-        if (gen === playGen) muted = false;
-      }
+    // The microphone stays open, so "Jarvis" during the answer cuts it off, and an answer may follow at once.
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const buffer = await audio.decodeAudioData(bytes.buffer.slice(0));
+    if (gen !== playGen) return;
+    const src = audio.createBufferSource();
+    const analyser = audio.createAnalyser();
+    analyser.fftSize = 512;
+    src.buffer = buffer;
+    src.connect(analyser);
+    analyser.connect(audio.destination);
+    sourceNode = src;
+    const data = new Float32Array(analyser.fftSize);
+    let raf = 0;
+    const meter = () => {
+      analyser.getFloatTimeDomainData(data);
+      let sum = 0;
+      for (const v of data) sum += v * v;
+      ctx.liveLevel(Math.sqrt(sum / data.length) * 2.2);
+      raf = requestAnimationFrame(meter);
+    };
+    const ended = await new Promise((resolve) => {
+      src.onended = () => resolve(true);
+      // A page in the background may stand still. An answer that never ends would hold back all the following ones.
+      setTimeout(() => resolve(false), buffer.duration * 1000 + 3000);
+      src.start();
+      if (turn && ws?.readyState === 1) ws.send(JSON.stringify({type: "playback_started", turn}));
+      meter();
+    });
+    cancelAnimationFrame(raf);
+    if (!ended) {
+      src.onended = null;
+      src.stop();
     }
+    if (sourceNode === src) sourceNode = null;
+    return ended && gen === playGen;
   }
 
   // ------------------------------------------------------------- awake
@@ -395,8 +459,14 @@ export default function live(view, ctx) {
     }
   }
   const onVisible = () => {
-    if (document.visibilityState === "visible" && started) keepAwake();
+    if (document.visibilityState !== "visible" || !started) return;
+    keepAwake();
+    if (audio && audio.state !== "running") audio.resume().catch(() => {});
+    checkLine();
   };
+  window.addEventListener("online", checkLine);
+  const pulse = setInterval(() => Date.now() - heardAt > SILENCE_MS && checkLine(), SILENCE_MS);
+  navigator.connection?.addEventListener?.("change", checkLine);
   document.addEventListener("visibilitychange", onVisible);
 
   setPhase("connecting");
@@ -407,14 +477,18 @@ export default function live(view, ctx) {
     destroy() {
       stopped = true;
       clearInterval(clockTimer);
+      clearInterval(pulse);
       clearTimeout(retry);
       clearTimeout(lost);
       clearTimeout(captionTimer);
       clearTimeout(menuTimer);
+      clearTimeout(asked);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", checkLine);
+      navigator.connection?.removeEventListener?.("change", checkLine);
       window.removeEventListener("jarvis:installable", refreshInstall);
       if (ws) ws.close();
-      if (stream) stream.getTracks().forEach((t) => t.stop());
+      closeMicrophone();
       if (audio) audio.close().catch(() => {});
       if (wakeLock) wakeLock.release().catch(() => {});
       if (fullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
