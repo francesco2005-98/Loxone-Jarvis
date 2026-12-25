@@ -8,6 +8,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+async def _nothing(*args) -> None:
+    return None
+
+
 @pytest.fixture(autouse=True)
 def jarvis_at_work():
     """Who is at work is one choice for the whole process. No test leaves Friday behind for the next one."""
@@ -35,6 +39,7 @@ def house(env):
     instance = House(Config.from_env())
     # No piper container in tests; a background synthesis would outlive the test loop.
     instance.piper.prerender = lambda text, lang: None
+    instance.piper.keep_spare = _nothing
     audioserver = instance.audioserver
     yield instance
     asyncio.run(instance.brain.close())
