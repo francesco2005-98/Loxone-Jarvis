@@ -280,7 +280,7 @@ offen	gemini	Wenn ich morgen um acht losfahre, wann bin ich in Berlin?
 offen	gemini	Wann geht am Freitag die Sonne in Rom unter?
 mehrfach	do:Raffstore Büro: down;Rollladen Kinderzimmer: down;Raffstore Küche: down;Rollladen Schlafzimmer: down;Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Fahr alle Rollos im Haus runter
 ablauf	say:Um 23 Uhr	Mach um 23 Uhr das Licht im Flur aus
-ablauf	say:Morgen um 6 Uhr	Um 6 Uhr morgens soll das Licht in der Küche angehen
+ablauf	say:um 6 Uhr	Um 6 Uhr morgens soll das Licht in der Küche angehen
 ablauf	say:Regenmelder	Wenn es regnet, sag Bescheid
 #
 # ---------------------------------------------------------------- Haushalt: Listen, Notizen, Rücknahme, Verlauf, Bericht

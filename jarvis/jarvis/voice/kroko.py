@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 import threading
+import weakref
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -24,7 +25,9 @@ if TYPE_CHECKING:
 
 RATE = 16000
 _CHUNK, _SHIFT = 141, 128  # frames the encoder takes, frames it moves on
+_FRAME_S = 0.04  # one step of what the encoder returns
 _TAIL_S = 1.6  # it only writes the last words once it has heard silence after them
+_PIECE = 8
 _BLANK_PENALTY = 0.5
 _MOST = 20  # tokens looked at per step
 
@@ -57,7 +60,9 @@ def features(audio: np.ndarray) -> np.ndarray:
     frames = frames - frames.mean(1, keepdims=True)
     frames = np.concatenate([frames[:, :1] * 0.03, frames[:, 1:] - 0.97 * frames[:, :-1]], 1) * window
     power = np.abs(np.fft.rfft(frames, 512)) ** 2
-    return np.log(np.maximum(power[:, :256] @ bank.T, np.finfo(np.float32).eps)).astype(np.float32)
+    # In small pieces: for a larger product numpy wakes all cores, which costs more than the product.
+    bands = np.concatenate([power[i : i + _PIECE, :256] @ bank.T for i in range(0, max(count, 1), _PIECE)])
+    return np.log(np.maximum(bands, np.finfo(np.float32).eps)).astype(np.float32)
 
 
 # ------------------------------------------------------------------------------ the networks
@@ -68,9 +73,13 @@ class Heard:
     text: str
     score: float  # how well the sounds fit, as a logarithm
     tokens: int
+    starts: float = 0.0  # seconds of the recording before its first word
 
 
 class Kroko:
+    # What the networks said about the last recording: (which one, {(frame, context): (blank, likely tokens)}).
+    _last: tuple = (lambda: None, {})
+
     def __init__(self, folder: Path, threads: int = 4):
         import onnxruntime as ort
 
@@ -123,6 +132,27 @@ class Kroko:
         logits -= np.log(np.exp(logits).sum(1, keepdims=True))
         return logits.reshape(versions, len(contexts), -1).mean(0)
 
+    def _likely(self, sound: np.ndarray) -> dict:
+        """The searches in one recording mostly ask the same things. Gone as soon as the recording is."""
+        of, found = self._last
+        if of() is not sound:
+            found = {}
+            self._last = (weakref.ref(sound, lambda _: found.clear()), found)
+        return found
+
+    def _look(self, found: dict, at: int, frame: np.ndarray, contexts: list[tuple[int, int]]) -> list[tuple[float, list]]:
+        """For each context how likely nothing is, and the likeliest tokens."""
+        missing = [c for c in dict.fromkeys(contexts) if (at, c) not in found]
+        if missing:
+            for context, row in zip(missing, self.chances(frame, missing)):
+                blank = float(row[0])
+                likely = []
+                if blank <= -0.002:
+                    best = np.argpartition(-row, _MOST)[:_MOST]
+                    likely = [(t, c) for t, c in zip(best.tolist(), row[best].tolist()) if t >= 3 and c >= -14]
+                found[at, context] = blank, likely
+        return [found[at, c] for c in contexts]
+
     def habit(self, context: tuple[int, int]) -> np.ndarray:
         """What the model expects to come next without hearing anything: everyday German, not orders."""
         found = self._habit.get(context)
@@ -148,9 +178,11 @@ class Kroko:
     def _search(self, sound: np.ndarray, wording: "Wording | None", lean: "Lean | None", paths: int) -> list[Heard]:
         # tokens -> (rank, score of the sounds, letters so far)
         beam: dict[tuple[int, ...], tuple[float, float, str]] = {(): (0.0, 0.0, "^")}
-        for frame in sound:
+        found = self._likely(sound)
+        begins: dict[int, int] = {}  # first token -> where it was heard first
+        for at, frame in enumerate(sound):
             known = list(beam)
-            chances = self.chances(frame, [((0, 0) + h)[-2:] for h in known])
+            looks = self._look(found, at, frame, [((0, 0) + h)[-2:] for h in known])
             following: dict[tuple[int, ...], tuple[float, float, str]] = {}
 
             def keep(tokens, rank, score, letters):
@@ -159,23 +191,19 @@ class Kroko:
                     rank, score = float(np.logaddexp(old[0], rank)), float(np.logaddexp(old[1], score))
                 following[tokens] = (rank, score, letters)
 
-            for row, tokens in zip(chances, known):
+            for (blank, likely), tokens in zip(looks, known):
                 rank, score, letters = beam[tokens]
-                blank = float(row[0])
                 keep(tokens, rank + blank, score + blank, letters)
-                if blank > -0.002:
-                    continue
                 context = ((0, 0) + tokens)[-2:]
-                for token in np.argpartition(-row, _MOST)[:_MOST].tolist():
-                    chance = float(row[token])
-                    if token < 3 or chance < -14:
-                        continue
+                for token, chance in likely:
                     bonus, after = lean.bonus(self, wording, letters, token, context) if lean and wording else (0.0, letters)
+                    if not tokens:
+                        begins.setdefault(token, at)
                     keep(tokens + (token,), rank + chance + bonus, score + chance, after)
             beam = dict(sorted(following.items(), key=lambda item: -item[1][0])[:paths])
         ends = [(rank + (lean.end(wording, letters) if lean and wording and tokens else 0.0), score, tokens)
                 for tokens, (rank, score, letters) in beam.items()]
-        return [Heard(self.text(tokens), score, len(tokens)) for _, score, tokens in sorted(ends, reverse=True)]
+        return [Heard(self.text(tokens), score, len(tokens), begins[tokens[0]] * _FRAME_S if tokens else 0.0) for _, score, tokens in sorted(ends, reverse=True)]
 
 
 @dataclass(frozen=True)

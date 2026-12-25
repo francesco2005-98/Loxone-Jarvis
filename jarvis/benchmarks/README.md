@@ -32,6 +32,8 @@ Ab Durchlauf drei ist der Cache für die Schaltbestätigungen vorgewärmt. Ab Du
 
 `python -m benchmarks.stt_eval --models /pfad/modelle` lässt die Sätze der Routing-Prüfung von Piper-Stimmen sprechen, verschlechtert sie wie ein Raummikrofon (Nachhall, Lüfter, Fernseher, leise, übersteuert, angeschnitten) und schickt sie durch Satzerkennung, Kroko, den zweiten Blick (`voice/ear.py`), die Namenskorrektur und die Befehlslogik des simulierten Hauses. Benötigt `piper-tts` und im Modellverzeichnis die Ordner `kroko`, `thorsten`, `kerstin`, `eva`, `ramona`, `karlsson`. Kroko legt dort eine Datei `bpe.vocab` ab, das Verzeichnis muss also nicht schreibgeschützt sein.
 
+`--voices natural` nimmt statt Piper zehn Supertonic-Stimmen, die Menschen deutlich näher kommen (Ordner `supertonic` im Modellverzeichnis). Auch hier kommt keine Stimme in beiden Teilen vor.
+
 `--split dev` ist der Teil zum Abstimmen. Ohne Angabe laufen Sätze aus `routing_holdout.tsv` mit zwei Stimmen, die beim Abstimmen nicht vorkamen. `--per 5` nimmt je Satz fünf der elf Bedingungen, `--misses` zeigt jeden Fehlschlag.
 
 Zurückgehaltener Teil, `--per 5`, 620 Aufnahmen, gleiche Aufnahmen und gleiche Befehlslogik für beide Zeilen, Angaben in Prozent:

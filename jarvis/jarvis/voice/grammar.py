@@ -498,11 +498,13 @@ def _far(a: str, b: str) -> float:
 
 def invented(first: str, second: str) -> bool:
     """Whether the second version has a direction ("aus", "hoch") that nothing in the first one sounds like."""
-    heard = [as_sounds(w) for w in re.findall(r"\w+", first)]
+    there = set(re.findall(r"\w+", second.casefold()))
+    heard = [as_sounds(w) for w in re.findall(r"\w+", first.casefold()) if w not in there or w in _MEANS]
     for word in re.findall(r"\w+", second.casefold()):
         if _MEANS.get(word) in ("on", "off", "up", "down"):
             sound = as_sounds(word)
-            if min((_far(h[-len(sound):], sound) for h in heard), default=9.0) > 0.5 * len(sound):
+            # The end of a word as well, a little longer: "Außenlichtern" is "Außenlicht an".
+            if min((_far(h[-size:], sound) for h in heard for size in range(len(sound), len(sound) + 3)), default=9.0) > 0.5 * len(sound):
                 return True
     return False
 
@@ -526,6 +528,16 @@ def may_be_order(text: str) -> bool:
 
 
 _TO_ALL = {"macht", "schaltet", "stellt", "dreht", "dimmt", "fahrt"}  # "Macht das Licht an" is an order as well.
+
+
+# Rooms many houses have. Where this one has none, the word must not turn into the name of another room.
+_ELSEWHERE = re.compile(r"\b(?:keller|dachboden|speicher|gästezimmer|gäste-?wc|hobbyraum|waschküche|abstellraum|wintergarten|balkon|werkstatt|"
+                        r"carport|schuppen|sauna|heizraum|ankleide|arbeitszimmer|speisekammer|musikzimmer|spielzimmer|treppenhaus)s?\b", re.I)
+
+
+def elsewhere(heard: str, meant: str) -> bool:
+    """Whether a room was named that the second sentence does not have."""
+    return bool({m.casefold() for m in _ELSEWHERE.findall(heard)} - {m.casefold() for m in _ELSEWHERE.findall(meant)})
 
 
 def _within(sound: str, heard: str) -> float:
@@ -571,8 +583,8 @@ def _keeps_the_sense(network: Network, best: Path, said: str, text: str, heard: 
     return all(w in said for w in (first, *others) if w in things)
 
 
-def guess(network: Network, texts: list[str]) -> Guess | None:
-    """The sentence of the house all these versions of one utterance point to, or None."""
+def guess(network: Network, texts: list[str], limits: tuple[float, float, int] | None = None) -> Guess | None:
+    """The sentence of the house all these versions of one utterance point to, or None. `limits`: nothing that is not safe()."""
     texts = [t for t in dict.fromkeys(texts) if t and t.strip()]
     if not texts or any(_KEEPS.search(t) or _TALK.search(t) for t in texts):
         return None
@@ -593,6 +605,22 @@ def guess(network: Network, texts: list[str]) -> Guess | None:
 
     best = min(paths, key=lambda p: price(p.text))
     cost = price(best.text)
+    if any(set(_PLACE.findall(t.casefold())) - set(_PLACE.findall(best.text)) for t in texts):
+        return None  # "Rollo Ost" is one blind, not all of them.
+    if any(_COMPOUND.search(t) for t in texts) and not _COMPOUND.search(best.text):
+        return None  # "Leselicht" is a certain light, not the light of the room.
+    if any("zimmer" in t.lower() for t in texts) and "zimmer" not in best.text:
+        return None  # A room was named, only not which one.
+    if any(_NUMBER.search(t) for t in texts) and not any(w in best.text for w in ("prozent", " auf ", "grad", "lautstärke")):
+        return None  # A number was heard, the sentence has none: "Fardi Jalousienhundert".
+    if any(elsewhere(t, best.text) for t in texts):
+        return None
+    length = max(min(len(h) for h in heard), 1)
+    if not all(_keeps_the_sense(network, best, best.text, t, h) for t, h in zip(texts, heard)):
+        return None
+    unexplained = min(p.unexplained for p in paths if p.text == best.text)
+    if limits is not None and (cost / length > limits[0] or unexplained > limits[2]):
+        return None  # Before the expensive part.
     # The same sentence with another room, device, number or direction must be clearly further away.
     margin = np.inf
     meant = {_meaning(network, network.words[i][2], network.words[i][0]) for i in best.words} - {None}
@@ -602,16 +630,7 @@ def guess(network: Network, texts: list[str]) -> Guess | None:
             other = network.closest(h, kinds, banned)
             if other is not None:
                 margin = min(margin, price(other.text) - cost)
-    if any(set(_PLACE.findall(t.casefold())) - set(_PLACE.findall(best.text)) for t in texts):
-        return None  # "Rollo Ost" is one blind, not all of them.
-    if any(_COMPOUND.search(t) for t in texts) and not _COMPOUND.search(best.text):
-        return None  # "Leselicht" is a certain light, not the light of the room.
-    if any("zimmer" in t.lower() for t in texts) and "zimmer" not in best.text:
-        return None  # A room was named, only not which one.
-    if any(_NUMBER.search(t) for t in texts) and not any(w in best.text for w in ("prozent", " auf ", "grad", "lautstärke")):
-        return None  # A number was heard, the sentence has none: "Fardi Jalousienhundert".
-    length = max(min(len(h) for h in heard), 1)
-    if not all(_keeps_the_sense(network, best, best.text, t, h) for t, h in zip(texts, heard)):
-        return None
+                if limits is not None and margin < limits[1]:
+                    return None
     said = " ".join(network.meanings.get((w[2], w[0]), w[0]) if w[2] == "cover" else w[0] for w in (network.words[i] for i in best.words))
-    return Guess(re.sub(r"^(?:es|nun) ", "", said), cost / length, float(margin), min(p.unexplained for p in paths if p.text == best.text), best.kind)
+    return Guess(re.sub(r"^(?:es|nun) ", "", said), cost / length, float(margin), unexplained, best.kind)
