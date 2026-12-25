@@ -227,6 +227,8 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
         core = re.sub(r"\b(?:halb|viertel|vor|nach|uhr|früh|morgens|vormittags|mittags|nachmittags|abends|nachts)\b", " ", clock).split()
         if not core and "mitternacht" not in clock or not all(re.fullmatch(r"\d{1,2}(?:[:.]\d{2})?|mitternacht|mittag", w) or word_number(w) is not None for w in core):
             return None
+        if re.fullmatch(r"\w+", clock) and clock not in {"mitternacht", "mittag"}:
+            clock = f"{clock} uhr"  # "Um sieben" alone is clear as the answer, inside an order only with "Uhr".
         return template.replace("{}", f"um {clock}")
     if wants == "number":
         index = ordinal(said)

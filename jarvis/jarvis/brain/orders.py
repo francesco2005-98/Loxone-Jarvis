@@ -644,8 +644,15 @@ class Orders:
         if not actions:
             return None
         if moment.trigger is None:
-            return moment.error
+            return self._ask_time(turn, moment)
         return self._store(turn, moment.trigger, actions, "", moment.once)
+
+    @staticmethod
+    def _ask_time(turn: Turn, moment: Moment) -> str:
+        """Whoever asks for the time has to expect "Um sieben" next."""
+        spoken = turn.text.strip(" .!?")
+        turn.pending = Pending("gap", moment.error, person_id=turn.person_id, lang=turn.lang, state={"wants": "clock", "text": f"{spoken} {{}}"})
+        return moment.error
 
     async def _conditional(self, text: str, turn: Turn) -> str | None:
         match = _IF.search(text)
@@ -742,7 +749,7 @@ class Orders:
         if not wake and not reason:
             return None
         if moment.trigger is None:
-            return moment.error
+            return self._ask_time(turn, moment)
         if _LEFT_OVER.search(reason) or (wake and " und " in reason) or _LEFT_LEAD.search(re.split(r"\b(?:ans?|daran|dass)\b", reason, maxsplit=1)[0]):
             return None  # Part of the time was not understood. Half a rule would be wrong without anyone noticing.
         text = quick.reminder_text(turn.text, reason) if reason else ""
@@ -760,7 +767,7 @@ class Orders:
             if (last := undo.record(turn)) is not None:
                 last.timers.append(timer["id"])
             anrede = house.coordinator._anrede(turn)
-            return house.phrases.pick("wake_set" if wake else "reminder_set", turn.lang, anrede=anrede, wert=date_text(at, now))
+            return quick.naming(house.phrases.pick("wake_set" if wake else "reminder_set", turn.lang, anrede=anrede, wert=date_text(at, now)), text, turn.lang)
         say = _GET_UP if wake else _reminding(text)
         return self._store(turn, moment.trigger, [], say, moment.once)
 
