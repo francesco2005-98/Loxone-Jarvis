@@ -124,6 +124,12 @@ def _verdict(expect: str, out: Outcome) -> None:
         if not out.ok:
             out.why = f"erwartet {sorted(wanted)}, gesendet {sorted(got)}"
         return
+    if expect.startswith("send:"):  # what goes out, for music: "send:zone-wz volUp"
+        wanted = {item.strip() for item in expect[5:].split(";")}
+        got = {" ".join(map(str, item[:2])) for item in out.sent}
+        out.ok, out.wrong_switch = wanted == got, bool(got - wanted)
+        out.why = "" if out.ok else f"erwartet {sorted(wanted)}, gesendet {sorted(got)}"
+        return
     if expect == "local":  # music and timers: local is enough, what they send is not checked here
         out.ok = True
         return

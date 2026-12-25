@@ -149,6 +149,8 @@ python -m benchmarks.routing_eval
 python -m benchmarks.routing_eval --cases tests/routing_holdout.tsv
 ```
 
+Die Sätze in `tests/routing_ha_abstimmung.tsv` und `tests/routing_ha_gegenprobe.tsv` stammen aus den deutschen Testsätzen von [OHF-Voice/intents](https://github.com/OHF-Voice/intents) ([CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)), bearbeitet: ausgewählt und an das simulierte Haus angepasst.
+
 Sie zeigt den lokalen Anteil, die exakte Trefferquote (richtige Geräte, Aktionen und Werte), falsch geschaltete Geräte und offene Fragen, die lokal beantwortet wurden. Eigene Sätze ergänzt ihr im selben Format; mit `--structure` lässt sich eine eigene LoxAPP3-Struktur statt des Beispielhauses verwenden. Die Zielwerte (mindestens 90 % lokal, keine Fehlschaltung, unter 2 % Fehlrouting) prüft auch die Testsuite.
 
 ### Eigene Sätze des Haushalts
