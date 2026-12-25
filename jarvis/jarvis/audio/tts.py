@@ -7,6 +7,7 @@ import hashlib
 import io
 import logging
 import os
+import re
 import time
 import wave
 from collections import OrderedDict
@@ -16,6 +17,7 @@ import aiohttp
 
 from .. import persona
 from ..settings import Settings
+from ..voice.sentence_output import split_sentences
 from . import wav
 from .pronounce import clip, plain, pronounce
 
@@ -36,6 +38,11 @@ RETRY_AFTER_S = 0.4
 
 # The natural voices (Supertonic) in the piper container. They take plain words instead of phonemes.
 NATURAL = "-supertonic_"
+
+# A sentence takes the voice about a third of its length, and one request may take 30 s. Longer ones go in pieces.
+PART_CHARS = 280
+# Between two sentences of a natural voice. Piper leaves its own pause at the end of each.
+NATURAL_GAP_MS = 150
 
 # Says only what is certain: what became of the order is not known here.
 VOICE_DOWN = {"de": "Verzeihung, meine Sprachausgabe ist gerade gestört.", "en": "My apologies, my voice is out of order just now."}
@@ -63,6 +70,25 @@ def _usable(audio: bytes) -> bool:
         return False
 
 
+def _portions(sentence: str) -> list[str]:
+    """A sentence, or its pieces at a comma or a space if it is too long for one request. Phoneme marks stay whole."""
+    parts, rest = [], sentence
+    while len(rest) > PART_CHARS:
+        gaps = [m.start() for m in re.finditer(r"\s(?![^\[]*\]\])", rest[:PART_CHARS])]
+        if not gaps:
+            break
+        cut = next((gap for gap in reversed(gaps) if rest[gap - 1] in ",;:–" and gap > PART_CHARS // 3), gaps[-1])
+        parts.append(rest[:cut].strip())
+        rest = rest[cut:].strip()
+    return [part for part in (*parts, rest) if part]
+
+
+def _joined(raws: list[bytes], voice: str) -> bytes:
+    if len(raws) == 1:
+        return raws[0]
+    return wav.encode(wav.concat([wav.decode(raw) for raw in raws], gap_ms=NATURAL_GAP_MS if NATURAL in voice else 0))
+
+
 class Piper:
     def __init__(self, base_url: str, settings: Settings, cache_dir: Path | None = None):
         self.base_url = base_url
@@ -74,7 +100,7 @@ class Piper:
         self._pending: dict[tuple[str, str, float], asyncio.Future] = {}
         self._writes = 0
         self._missing: set[str] = set()
-        self._spare: dict[tuple[str, str, float], bytes] = {}
+        self._spare: dict[tuple[tuple[str, str, float], ...], bytes] = {}
 
     async def voices(self) -> list[dict]:
         if self._voices and time.monotonic() - self._voices_at < 300:
@@ -94,44 +120,63 @@ class Piper:
     def _payload(self, text: str, lang: str, voice: str | None = None) -> dict:
         voice = voice or self.voice_for(lang)
         return {
-            "text": clip((plain if NATURAL in voice else pronounce)(text, lang)),
+            "text": (plain if NATURAL in voice else pronounce)(text, lang),
             "voice": voice,
             "length_scale": round(1.0 / float(self.settings.get("voice.speed")), 3),
         }
 
-    def has(self, text: str, lang: str) -> bool:
-        """The sentence is ready or being made: in memory, on its way, or on disk."""
-        payload = self._payload(text, lang)
-        key = (payload["text"], payload["voice"], payload["length_scale"])
+    def _keys(self, text: str, lang: str, voice: str | None = None) -> list[tuple[str, str, float]]:
+        """The sentences of a text, as they are voiced and kept.
+
+        "Sehr wohl, Sir. Das Licht im Bad ist an." is two sentences: the first is ready since the last order, and what is
+        left is made side by side. Both kinds of voices speak sentence by sentence anyway.
+        """
+        payload = self._payload(text, lang, voice)
+        whole = payload["text"]
+        sentences, rest = split_sentences(whole + " ")
+        parts = [part for sentence in (*sentences, rest) for part in _portions(sentence.strip().lstrip("….,;:!?–-").strip())]
+        # A lone "…" makes the natural voices groan.
+        parts = [part for part in parts if re.search(r"\w", part)] or [whole]
+        return [(clip(part), payload["voice"], payload["length_scale"]) for part in parts]
+
+    def _known(self, key: tuple[str, str, float]) -> bool:
         if key in self._cache or key in self._pending:
             return True
         path = self._path(key)
         return path is not None and path.exists()
 
+    def has(self, text: str, lang: str) -> bool:
+        """Every sentence is ready or being made: in memory, on its way, or on disk."""
+        return all(self._known(key) for key in self._keys(text, lang))
+
     async def synthesize(self, text: str, lang: str, voice: str | None = None) -> bytes:
-        payload = self._payload(text, lang, voice)
-        key = (payload["text"], payload["voice"], payload["length_scale"])
+        keys = self._keys(text, lang, voice)
+        return _joined(await asyncio.gather(*(self._sentence(key) for key in keys)), keys[0][1])
+
+    async def _sentence(self, key: tuple[str, str, float]) -> bytes:
         cached = self._cache.get(key)
         if cached is not None:
             self._cache.move_to_end(key)
             return cached
         running = self._pending.get(key)
         if running is None:
+            payload = dict(zip(("text", "voice", "length_scale"), key))
             running = self._pending[key] = asyncio.ensure_future(self._produce(key, payload))
             running.add_done_callback(lambda _, key=key: self._pending.pop(key, None))
         return await asyncio.shield(running)
 
     def spare(self, lang: str) -> bytes | None:
         """The recorded sentence for the moment when Piper does not answer, or None if there was never one."""
-        payload = self._payload(voice_down(lang), lang)
-        key = (payload["text"], payload["voice"], payload["length_scale"])
-        return self._spare.get(key) or self._read_disk(key)
+        keys = tuple(self._keys(voice_down(lang), lang))
+        if keys in self._spare:
+            return self._spare[keys]
+        parts = [self._read_disk(key) for key in keys]
+        return _joined(parts, keys[0][1]) if all(parts) else None
 
     async def keep_spare(self, lang: str) -> None:
         """Record that sentence while Piper works. Costs one short sentence per voice, then nothing."""
         line = voice_down(lang)
-        payload = self._payload(line, lang)
-        key = (payload["text"], payload["voice"], payload["length_scale"])
+        key = tuple(self._keys(line, lang))
         if key in self._spare:
             return
         try:
@@ -167,8 +212,8 @@ class Piper:
     def _path(self, key: tuple[str, str, float]) -> Path | None:
         if self.cache_dir is None:
             return None
-        # The first natural voices spoke German with English sounds; what was kept of them must not be heard again.
-        told = (*key, "de") if any(NATURAL in str(part) for part in key) else key
+        # What was kept of the natural voices before had English sounds, and later a silent, quiet start.
+        told = (*key, "de", "trimmed") if any(NATURAL in str(part) for part in key) else key
         digest = hashlib.sha256(repr(told).encode("utf-8")).hexdigest()[:32]
         return self.cache_dir / f"{digest}.wav"
 

@@ -50,12 +50,23 @@ SUPERTONIC = {
 SUPERTONIC_ID = re.compile(r"^(de_DE|en_GB)-supertonic_([fm][1-5])-high$")
 SUPERTONIC_STEPS = max(2, min(12, int(os.environ.get("SUPERTONIC_STEPS", "5"))))
 PHONEMES = re.compile(r"\[\[[^\]]*\]\]")
+# Measured: a second thread makes a sentence hardly faster and costs twice the processor. Two sentences side by side
+# (two rooms, or two sentences of one answer) use the cores better.
+NATURAL_AT_ONCE = 2
+# Left alone, onnxruntime takes every core and lets idle threads spin: 2.4 times the processor time for the same sentence.
+PIPER_THREADS = 3
+# Supertonic puts 0.3 to 0.6 s of silence before and after every sentence. Before the first word that is plain waiting.
+SILENT = 0.002
+HEAD_S, TAIL_S = 0.03, 0.08
+# Piper's voices are at this level; Supertonic is 7 dB quieter at the same volume.
+LEVEL, PEAK, MAX_GAIN = 0.16, 0.95, 4.0
 
 log = logging.getLogger("piper")
 _cache: OrderedDict[str, PiperVoice] = OrderedDict()
 _lock = threading.Lock()
 _natural = None
 _natural_lock = threading.Lock()
+_natural_slots = threading.BoundedSemaphore(NATURAL_AT_ONCE)
 
 
 def installed() -> list[dict]:
@@ -94,13 +105,8 @@ def installed() -> list[dict]:
     return voices
 
 
-def natural(text: str, voice_id: str, length_scale: float) -> bytes:
-    """A sentence from Supertonic. One at a time: two at once would only take the processor from each other."""
+def natural_voices():
     global _natural
-    match = SUPERTONIC_ID.match(voice_id)
-    if match is None or sherpa_onnx is None or not (SUPERTONIC_DIR / "voice.bin").exists():
-        raise KeyError(voice_id)
-    text = PHONEMES.sub(" ", text)
     with _natural_lock:
         if _natural is None:
             part = lambda name: str(SUPERTONIC_DIR / name)  # noqa: E731
@@ -109,15 +115,24 @@ def natural(text: str, voice_id: str, length_scale: float) -> bytes:
                     duration_predictor=part("duration_predictor.int8.onnx"), text_encoder=part("text_encoder.int8.onnx"),
                     vector_estimator=part("vector_estimator.int8.onnx"), vocoder=part("vocoder.int8.onnx"),
                     tts_json=part("tts.json"), unicode_indexer=part("unicode_indexer.bin"), voice_style=part("voice.bin")),
-                num_threads=2, provider="cpu")))
-        config = sherpa_onnx.GenerationConfig()
-        config.sid = list(SUPERTONIC).index(match.group(2))
-        config.num_steps = SUPERTONIC_STEPS
-        config.speed = 1.05 / length_scale
-        # As a whole: extra["lang"] = ... changes only a copy, and German would be spoken with English sounds.
-        config.extra = {"lang": match.group(1)[:2]}
-        audio = _natural.generate(text, config)
-    samples = np.asarray(audio.samples, dtype=np.float32)
+                num_threads=1, provider="cpu")))
+        return _natural
+
+
+def natural(text: str, voice_id: str, length_scale: float) -> bytes:
+    """A sentence from Supertonic, without the silence around it and as loud as the Piper voices."""
+    match = SUPERTONIC_ID.match(voice_id)
+    if match is None or sherpa_onnx is None or not (SUPERTONIC_DIR / "voice.bin").exists():
+        raise KeyError(voice_id)
+    config = sherpa_onnx.GenerationConfig()
+    config.sid = list(SUPERTONIC).index(match.group(2))
+    config.num_steps = SUPERTONIC_STEPS
+    config.speed = 1.05 / length_scale
+    # As a whole: extra["lang"] = ... changes only a copy, and German would be spoken with English sounds.
+    config.extra = {"lang": match.group(1)[:2]}
+    with _natural_slots:
+        audio = natural_voices().generate(PHONEMES.sub(" ", text), config)
+    samples = levelled(trimmed(np.asarray(audio.samples, dtype=np.float32), audio.sample_rate))
     if not samples.size:
         raise ValueError("no speech in this text")
     buffer = io.BytesIO()
@@ -127,6 +142,34 @@ def natural(text: str, voice_id: str, length_scale: float) -> bytes:
         wav.setframerate(audio.sample_rate)
         wav.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
     return buffer.getvalue()
+
+
+def trimmed(samples, rate: int):
+    loud = np.flatnonzero(np.abs(samples) > SILENT)
+    if not loud.size:
+        return samples[:0]
+    return samples[max(0, loud[0] - int(HEAD_S * rate)):loud[-1] + 1 + int(TAIL_S * rate)]
+
+
+def levelled(samples):
+    voiced = samples[np.abs(samples) > 0.01]
+    if not voiced.size:
+        return samples
+    gain = min(LEVEL / float(np.sqrt(np.mean(voiced**2))), PEAK / float(np.max(np.abs(voiced))), MAX_GAIN)
+    return samples * gain
+
+
+def open_piper(model: Path) -> PiperVoice:
+    try:
+        import onnxruntime
+        from piper.config import PiperConfig
+    except ImportError:
+        return PiperVoice.load(str(model))
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = PIPER_THREADS
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    return PiperVoice(config=PiperConfig.from_dict(json.loads(Path(f"{model}.json").read_text("utf-8"))),
+                      session=onnxruntime.InferenceSession(str(model), sess_options=options, providers=["CPUExecutionProvider"]))
 
 
 def load(voice_id: str) -> PiperVoice:
@@ -140,7 +183,7 @@ def load(voice_id: str) -> PiperVoice:
             model = VOICES_DIR / f"{voice_id}.onnx"
             if not model.exists():
                 raise KeyError(voice_id)
-            voice = PiperVoice.load(str(model))
+            voice = open_piper(model)
             _cache[voice_id] = voice
             while len(_cache) > MAX_LOADED:
                 _cache.popitem(last=False)
@@ -225,12 +268,21 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, audio, "audio/wav")
 
 
+def warm(voices: set[str]) -> None:
+    """After a restart the first answer must not wait for the model: the voices both assistants start with."""
+    for voice in ("de_DE-supertonic_f4-high", "de_DE-thorsten-high"):
+        if voice in voices:
+            try:
+                synthesize("Guten Tag.", voice, 1.0)
+            except Exception:  # noqa: BLE001
+                log.exception("voice %s could not be loaded ahead", voice)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     voices = installed()
     log.info("%d voices installed: %s", len(voices), ", ".join(v["id"] for v in voices))
-    for voice in voices[:2]:
-        load(voice["id"])
+    threading.Thread(target=warm, args=({v["id"] for v in voices},), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
 

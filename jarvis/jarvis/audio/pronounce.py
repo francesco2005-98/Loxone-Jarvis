@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from .spoken import figures, spoken
+from .spoken import addresses, figures, spoken
 
 # Whole words only. Plurals ("Apps", "Meetings", "Storys") and the possessive
 # "Sir's" add the plural sound inside the marker. "Tipps" is not "tip",
@@ -244,6 +244,9 @@ _HYPHEN_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Names of letters a natural voice slurs into a word: "LED" came out as "Edi", "WLAN" as "wir lernen".
+_SPELLED = re.compile(r"\b(LED|WLAN|ORF|ARD|USB)(s?)\b")
+
 
 def pronounce(text: str, lang: str) -> str:
     """Rewrite German speech so known English words keep their sound."""
@@ -256,7 +259,9 @@ def pronounce(text: str, lang: str) -> str:
 def plain(text: str, lang: str) -> str:
     """The same preparation for a voice that knows no phoneme markers but says English names well by itself."""
     text = _BLOCK.sub("", compose(text))
-    return text if lang == "en" or not text else figures(_SPOTS.sub(r"-\1", spoken(text)))
+    if lang == "en" or not text:
+        return text
+    return _SPELLED.sub(lambda m: ("Weh-Lan" if m[1] == "WLAN" else "-".join(m[1])) + m[2], figures(_SPOTS.sub(r"-\1", spoken(addresses(text)))))
 
 
 def compose(text: str) -> str:
@@ -271,7 +276,7 @@ def _separate(text: str) -> str:
 def _apply(text: str) -> str:
     # Figures and abbreviations first, then hyphenated words ("E-Mail", "Wi-Fi"), then single words.
     # Phoneme markers are skipped, so a marker is never rewritten.
-    rewritten = _hyphen(_SPOTS.sub(r"-\1", spoken(text)))
+    rewritten = _hyphen(_SPOTS.sub(r"-\1", spoken(addresses(text))))
     return _join(_BLOCK.split(rewritten), _BLOCK.findall(rewritten), _words)
 
 

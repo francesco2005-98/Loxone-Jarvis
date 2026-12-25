@@ -1,14 +1,18 @@
 """Supertonic: plain words instead of phonemes, figures written out."""
 
+import asyncio
 import importlib.util
+import io
 import re
 import sys
 import types
+import wave
 from pathlib import Path
 
+import numpy as np
 import pytest
 
-from jarvis.audio import tts
+from jarvis.audio import tts, wav
 from jarvis.audio.pronounce import plain
 from jarvis.audio.spoken import figures, whole
 
@@ -46,10 +50,8 @@ def test_only_the_natural_voices_get_plain_text(house):
     assert "[[" in payload("de_DE-dii-high")
 
 
-def test_german_is_spoken_with_german_sounds(monkeypatch, tmp_path):
-    """The real library hands out a copy of "extra": a language put into it is lost without a word."""
-    import sherpa_onnx
-
+@pytest.fixture
+def server(monkeypatch, tmp_path):
     piper = types.ModuleType("piper")
     piper.PiperVoice = piper.SynthesisConfig = object
     monkeypatch.setitem(sys.modules, "piper", piper)
@@ -57,8 +59,15 @@ def test_german_is_spoken_with_german_sounds(monkeypatch, tmp_path):
     (tmp_path / "supertonic").mkdir()
     (tmp_path / "supertonic" / "voice.bin").write_bytes(b"")
     spec = importlib.util.spec_from_file_location("piper_server_natural", Path(__file__).parents[2] / "piper" / "server.py")
-    server = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(server)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_german_is_spoken_with_german_sounds(server):
+    """The real library hands out a copy of "extra": a language put into it is lost without a word."""
+    import sherpa_onnx
+
     asked = []
 
     def generate(text, config):
@@ -70,3 +79,92 @@ def test_german_is_spoken_with_german_sounds(monkeypatch, tmp_path):
     server.synthesize("Guten Abend.", "de_DE-supertonic_f4-high", 1.0)
     server.synthesize("Good evening.", "en_GB-supertonic_m1-high", 1.0)
     assert asked == [(3, {"lang": "de"}), (5, {"lang": "en"})]
+
+
+def test_a_natural_sentence_starts_at_once_and_is_as_loud_as_piper(server):
+    """Supertonic wraps every sentence in half a second of silence and speaks 7 dB below the Piper voices."""
+    rate = 44100
+    speech = 0.1 * np.sin(np.arange(rate) * 0.05)
+    sound = np.concatenate([np.zeros(rate // 2), speech, np.zeros(rate // 2)])
+    server._natural = types.SimpleNamespace(generate=lambda text, config: types.SimpleNamespace(samples=sound, sample_rate=rate))
+    with wave.open(io.BytesIO(server.synthesize("Guten Abend.", "de_DE-supertonic_f4-high", 1.0))) as clip:
+        heard = np.frombuffer(clip.readframes(clip.getnframes()), "<i2") / 32768
+    assert 1.05 < heard.size / rate < 1.15
+    assert np.flatnonzero(np.abs(heard) > 0.01)[0] / rate < 0.04
+    assert 0.14 < np.sqrt(np.mean(heard[np.abs(heard) > 0.02] ** 2)) < 0.18
+    assert np.abs(server.levelled(np.array([0.02, -0.5, 0.02]))).max() <= 0.95
+
+
+def test_only_silence_is_an_error_and_no_empty_file(server):
+    server._natural = types.SimpleNamespace(generate=lambda text, config: types.SimpleNamespace(samples=[0.0] * 100, sample_rate=44100))
+    with pytest.raises(ValueError):
+        server.synthesize("Guten Abend.", "de_DE-supertonic_f4-high", 1.0)
+
+
+def _client(house, tmp_path, voice):
+    house.settings.update({"voice.de": voice})
+    client, asked = tts.Piper("http://piper", house.settings, cache_dir=tmp_path / "kept"), []
+
+    async def post(payload):
+        asked.append(payload["text"])
+        return wav.encode(wav.Pcm(np.full(1000, 500, dtype="<i2"), 22050))
+
+    client._post = post
+    return client, asked
+
+
+@pytest.mark.parametrize("voice, gap", [("de_DE-supertonic_f4-high", round(22050 * tts.NATURAL_GAP_MS / 1000)), ("de_DE-dii-high", 0)])
+def test_an_opening_that_was_said_before_is_not_made_again(house, tmp_path, voice, gap):
+    client, asked = _client(house, tmp_path, voice)
+
+    async def scenario():
+        await client.synthesize("Wird gemacht. Das Licht im Bad ist an.", "de")
+        assert client.has("Das Licht im Bad ist an. Wird gemacht.", "de")
+        return await client.synthesize("Wird gemacht. Das Licht im Flur ist an.", "de")
+
+    audio = asyncio.run(scenario())
+    assert sorted(asked) == ["Das Licht im Bad ist an.", "Das Licht im Flur ist an.", "Wird gemacht."]
+    assert abs(wav.decode(audio).samples.size - 2000 - gap) <= 1
+
+
+def test_a_text_is_not_cut_at_an_abbreviation_and_marks_alone_are_not_voiced(house, tmp_path):
+    client, asked = _client(house, tmp_path, "de_DE-supertonic_f4-high")
+    asyncio.run(client.synthesize("Morgen in St. Pölten, z. B. bei Dr. Meier. … Bis dann!", "de"))
+    assert sorted(asked, reverse=True) == ["Morgen in Sankt Pölten, zum Beispiel bei Doktor Meier.", "Bis dann!"]
+
+
+@pytest.mark.parametrize("voice", ["de_DE-supertonic_f4-high", "de_DE-dii-high"])
+def test_an_endless_sentence_goes_in_pieces_and_loses_nothing(house, tmp_path, voice):
+    client, asked = _client(house, tmp_path, voice)
+    text = ", ".join(f"das Sir Licht im Raum {name}" for name in "abcdefghijklmnopqrstuvwxyzäöüABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    asyncio.run(client.synthesize(text, "de"))
+    whole = (plain if "supertonic" in voice else tts.pronounce)(text, "de")
+    assert len(asked) > 3 and all(len(part) <= tts.PART_CHARS for part in asked)
+    assert " ".join(sorted(asked, key=whole.index)) == whole, "also beyond 1500 characters"
+    assert all(part.count("[[") == part.count("]]") for part in asked)
+
+
+def test_a_full_disk_costs_only_the_copy(house, tmp_path, monkeypatch):
+    client, asked = _client(house, tmp_path, "de_DE-supertonic_f4-high")
+
+    def full(self, data):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_bytes", full)
+
+    async def scenario():
+        for _ in range(2):
+            assert (await client.synthesize("Das Licht ist an.", "de")).startswith(b"RIFF")
+            await asyncio.sleep(0.05)
+
+    asyncio.run(scenario())
+    assert len(asked) == 1 and not list((tmp_path / "kept").glob("*"))
+
+
+@pytest.mark.parametrize("text, said", [
+    ("Die LED ist an, das WLAN auch.", "Die L-E-D ist an, das Weh-Lan auch."),
+    ("Unter 0664 1234567.", "Unter null sechs sechs vier, eins zwei drei vier fünf sechs sieben."),
+    ("Ich bin 192.168.1.77.", "Ich bin einhundertzweiundneunzig Punkt einhundertachtundsechzig Punkt eins Punkt siebenundsiebzig."),
+])
+def test_letters_and_long_numbers_are_told_one_by_one(text, said):
+    assert plain(text, "de") == said
