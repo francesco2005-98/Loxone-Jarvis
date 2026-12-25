@@ -43,6 +43,8 @@ _TAILS = ("licht", "lampe", "zimer")
 # "Gartentor" is not the "Garagentor", "Klimaanlage" not the "Alarmanlage", even where only the latter exists.
 # As _sound writes them: "fenser" is "fenster", "slos" is "schloss".
 _HEAVY = ("anlage", "fenser", "slos", "luke", "klape", "tur", "tor")
+# Of a lamp beside the bed. "reicht an", "Lichts an" and "Recht an" are a badly heard light, not the one on the right.
+_SIDES = {"links", "rechts"}
 _GUARDED = {"gate", "window", "alarm", "lock"}
 _WORD = re.compile(r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\-]*")
 
@@ -189,6 +191,8 @@ def _fix_token(word: str, spellings: dict, by_length: dict, guarded: frozenset =
     if (head, other) != (sound, meant) and _distance(head, other, limit) > max(len(head), len(other)) / 2:
         return word  # "Kuchenlicht" is not "Außenlicht".
     target = _fold(best[1])
+    if target in _SIDES and (fold[0] != target[0] or not re.search(r"(?:s|z|st)$", fold) or re.findall(r"[aeiou]", fold) != re.findall(r"[aeiou]", target)):
+        return word
     if fold.startswith(target) and fold[len(target):] in _PLURAL:
         return word
     return best[1]
@@ -208,6 +212,35 @@ def _join(first: str, second: str, spellings: dict, by_length: dict, guarded: fr
     if _distance(_sound(joined), _sound(fixed), 1) > 1:
         return None
     return fixed
+
+
+def _spelled(word: str) -> str:
+    """The same for "Hofftor" and "Hoftor", "Rolladen" and "Rollladen"."""
+    word = _fold(word)
+    for one, other in (("ck", "k"), ("th", "t"), ("dt", "t"), ("tz", "z"), ("ph", "f")):
+        word = word.replace(one, other)
+    return re.sub(r"(.)\1+", r"\1", word)
+
+
+@lru_cache(maxsize=1)
+def _spellings(names: tuple[str, ...]) -> dict[str, str]:
+    found: dict[str, set[str]] = {}
+    for name in names:
+        for word in _WORD.findall(unicodedata.normalize("NFC", name or "")):
+            if len(word) > 5:
+                found.setdefault(_spelled(word), set()).add(word)
+    return {key: next(iter(words)) for key, words in found.items() if len({_fold(w) for w in words}) == 1}
+
+
+def respell(text: str, house) -> str:
+    """Names that are only written differently from the house get its spelling. Nothing else changes."""
+    names = _spellings(tuple(_names(house)))
+
+    def one(match: re.Match[str]) -> str:
+        word, name = match[0], names.get(_spelled(match[0]))
+        return word if name is None or _fold(word) in _KEEP or _fold(word) == _fold(name) else name
+
+    return _WORD.sub(one, text)
 
 
 def closest(word: str, candidates: tuple[str, ...], limit: int = 2) -> str | None:

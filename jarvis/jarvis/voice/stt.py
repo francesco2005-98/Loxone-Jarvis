@@ -330,6 +330,7 @@ _MISHEARD_START = tuple((re.compile(_LEAD + heard, re.IGNORECASE), r"\g<lead>" +
 _MISHEARD_ANYWHERE = tuple((re.compile(heard, re.IGNORECASE), meant) for heard, meant in (
     (r"(?<=[a-zäöüß])t(?:eim|eam|aim|im)er\b", "timer"),
     (r"\b(?:tei|tai|thei)m(?:er|e|a|ar)\b|\bteamer\b|\btime(?= (?:laufen|auf|von|für|über|stellen|löschen)\b)|(?<=alle )time\b", "Timer"),
+    (r"\bauf halt(?=[.?!]?$)", "auf halb"),
     (r"(?<= )geradezu(?=[.?!]?$)", "gerade zu"),
     (r"\bunterhalb (?=(?:eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|\d{1,2})\b(?! (?:grad|prozent)))", "um halb "),
 ))

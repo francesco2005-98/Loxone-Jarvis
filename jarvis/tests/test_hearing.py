@@ -1,13 +1,14 @@
 """Hearing a sentence in a room: its start and end, the names the recogniser leans on, and near misses."""
 
 import asyncio
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from benchmarks.routing_eval import Case, evaluate
 from jarvis.voice import ear, grammar, vad
-from jarvis.voice.correct import correct
+from jarvis.voice.correct import correct, respell
 from jarvis.voice.kroko import Heard
 from jarvis.voice.stt import Transcript, polish
 from jarvis.voice.vad import FRAME_BYTES, Endpointer, VadConfig
@@ -190,6 +191,8 @@ def test_the_reading_that_makes_sense_in_this_house_is_taken(eval_house, heard, 
     ("Mach mir den Schreibtisch lampen an", "Mach nur die Schreibtischlampe an"),
     ("Man mag zwei Grad wärmer bitte", "zwei Grad wärmer bitte"),
     ("Schaltet bitte alle Lichter aus meinem Flur nicht", "Schalte bitte alle Lichter aus meinem Flur Licht"),
+    ("Anna machte das Licht im Bad aus", "na machte das Licht im Bad aus"),
+    ("Als das Licht im Flur bitte an", "das Licht im Flur bitte an"),  # "Lass"
     ("Erzähl mir etwas über Rom", "Erzähl mir etwas über Strom"),
 ])
 def test_a_reading_may_not_change_what_was_said(eval_house, heard, other):
@@ -319,3 +322,82 @@ def test_a_misheard_gate_or_alarm_is_still_found(eval_house, heard, meant):
 ])
 def test_a_reading_with_another_gate_is_not_taken(eval_house, heard, other):
     assert taken(eval_house, heard, (other, 0.5)) == heard
+
+
+# ------------------------------------------------------------------ when the second recogniser has to decide
+def both(eval_house, heard, second, *others, confidence=-0.2, starts=0.0) -> Transcript:
+    """What becomes of a recording the first recogniser reads as `heard` and the second one as `second`."""
+    house, area = eval_house
+    readings = [Heard(polish(heard), -5.0, len(heard) // 3, starts)]
+    house.stt._models["kroko"] = Engine(*((text, -5.0 - worse) for text, worse in others))
+    house.stt.second = SimpleNamespace(quick_enough=lambda seconds: True, listen=lambda audio: second)
+    said = Transcript(polish(heard), "de", confidence, 0.0, np.zeros((1, 1, 512), np.float32), readings, (np.zeros(16000, np.float32),))
+    return asyncio.run(ear._settle(house, area.id, said, True))
+
+
+def test_a_lost_room_is_heard_by_the_second_one_or_nothing_is_switched(eval_house):
+    """ "Im Bad zwei Grad wärmer" without its start heated the living room."""
+    assert both(eval_house, "zwei Grad wärmer bitte", "Im Bad zwei Grad wärmer bitte.", starts=0.7).text == "Im Bad zwei Grad wärmer bitte."
+    assert not both(eval_house, "zwei Grad wärmer bitte", "Und mart zwei Gerade wärmer bitte.", starts=0.7).usable
+    assert both(eval_house, "zwei Grad wärmer bitte", "Zwei Grad wärmer, bitte.", starts=0.7).usable  # both agree: it was only a pause
+
+
+def test_a_number_the_two_do_not_agree_on_is_not_set(eval_house):
+    assert not both(eval_house, "Heizung im Bad auf fünfundzwanzig Grad", "Heizung im Bad auf 20 Grad.", confidence=-0.3).usable
+    said = both(eval_house, "Heizung im Bad auf nundzwanzig Grad", "Heizung im Bad auf 25 Grad.", ("Heizung im Bad auf fünfundzwanzig Grad", 0.5))
+    assert "fünfundzwanzig" not in said.text and "25" not in said.text
+
+
+def test_opposite_directions_switch_nothing(eval_house):
+    said = both(eval_house, "Rollo im Kinderzimmer ho", "Rollo im Kinderzimmer hoch.", ("Rollo im Kinderzimmer runter", 0.5))
+    assert "runter" not in said.text
+
+
+def test_an_order_both_have_heard_is_carried_out_however_unsure_the_first_one_was(eval_house):
+    said = both(eval_house, "Licht im Bad an", "Licht im Bad an.", confidence=-1.4)
+    assert said.usable and said.text == "Licht im Bad an"
+    assert not both(eval_house, "Licht im Bad an", "Yeah, I think.", confidence=-1.4).usable
+
+
+def test_a_condition_only_the_second_one_heard_is_not_ignored(eval_house):
+    heard = "im Bad niemand mehr ist und das Licht im Flur an ist mach das Licht im Flur aus"
+    assert both(eval_house, heard, f"Wenn {heard}.").text.startswith("Wenn")
+
+
+def test_an_open_question_both_have_heard_is_no_question_about_the_house(eval_house):
+    heard = "Warum geht das Licht in meinem Auto nicht aus?"
+    assert both(eval_house, heard, heard, ("um geht das Licht in meinem Auto nicht aus", 0.1)).text == heard
+
+
+def test_another_spelling_of_a_name_is_the_name(eval_house):
+    house, _ = eval_house
+    for heard, meant in (("Hofftor", "Hoftor"), ("Garagenthor", "Garagentor"), ("Stehlamppe", "Stehlampe"), ("offen", "offen"), ("Gartentor", "Gartentor")):
+        assert respell(heard, house) == meant
+    assert "Hoftor" in taken(eval_house, "Sag mir Bescheid, wenn das Hofftor offen ist")
+
+
+def test_no_word_becomes_a_side_of_the_bed(eval_house):
+    house, _ = eval_house
+    for heard in ("reicht an", "Lichts an", "Recht an", "das reicht"):
+        assert "rechts" not in correct(heard, house).lower(), heard
+    assert correct("Nachttisch rechst an", house) == "Nachttisch rechts an"
+    assert correct("Nachttisch lings an", house) == "Nachttisch links an"
+
+
+def test_an_unknown_word_in_front_of_the_light_is_a_lost_room(eval_house):
+    house, _ = eval_house
+    for heard in ("öche licht aus", "Unzimmerlicht an"):
+        assert not ear._sound(house, heard, True), heard
+    for heard in ("Küche Licht aus", "bitte Licht aus", "mach das große Licht an", "Nachttischlampe an", "Wohnzimmerlicht an"):
+        assert ear._sound(house, heard, True), heard
+
+
+def test_what_the_second_one_heard_word_for_word_may_replace_a_misheard_start(eval_house):
+    name = "könntest du bitte mal das Licht im Bad anmachen"
+    assert both(eval_house, f"Ja, wies {name}", f"{name}.", (name, 2.0)).text.startswith("könntest")
+    assert not both(eval_house, "Anna macht das Licht im Bad aus", "macht das Licht im Bad aus.", ("macht das Licht im Bad aus", 2.0)).text.startswith("macht")
+
+
+def test_a_number_in_pieces_is_the_same_number(eval_house):
+    heard = both(eval_house, "Heizung im Bad auf neun in zehn Grad", "Heizung im Bad auf 19 Grad.", ("Heizung im Bad auf neunzehn Grad", 1.0))
+    assert "neunzehn" in heard.text and heard.usable

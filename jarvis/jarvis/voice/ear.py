@@ -17,6 +17,7 @@ import math
 import re
 import time
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -24,7 +25,7 @@ import numpy as np
 from .. import persona
 from ..brain import quick, slots
 from . import grammar, wording
-from .correct import correct, other_thing
+from .correct import correct, other_thing, respell
 from .kroko import BOLD, CAREFUL
 from .stt import foreground, polish, step
 from .vad import talks
@@ -78,15 +79,33 @@ def understood(house: "House", area: "Area", text: str) -> bool:
 
 
 # ------------------------------------------------------------------------------ the readings of a recording
-# What speaks for a reading of the recording, learned on spoken test sentences (benchmarks/ear_weights.py).
-_WEIGHTS = {"sounds": 0.043, "tokens": 0.28, "wording": 0.029, "known_sentence": 0.73, "knows": 3.49, "orders": 1.12, "apart": -0.14, "off": -1.4}
+# What speaks for a reading of the recording, learned on spoken test sentences (split dev of benchmarks/stt_eval.py, both sets of voices).
+_WEIGHTS = {"sounds": 0.037, "tokens": 0.233, "wording": 0.048, "known_sentence": 0.97, "knows": 4.54, "orders": 1.1, "apart": -0.25, "off": -2.45}
 # A sentence that switches something and is not what was plainly heard has to be close to it, by sound and by score.
-_NEAR, _GAP, _CLEAR = 0.45, 25.0, 0.0
+_NEAR, _GAP = 0.45, 25.0
 _NEAR_QUESTION = 0.3
 _READINGS = 18
+# When one recogniser is enough: how far the reading leads, how much of it was mended, how clearly it was heard.
+_AHEAD, _MENDED, _FAINT, _NUMBERS_CLEAR = 0.77, 0.32, -0.7, -0.18
+_AHEAD_ALONE = 1.13  # without a second one
+_LONG = 10  # words
+_LATE = 0.45  # seconds of speech before the first word: a word is missing
+# What the second recogniser adds: how far a reading may be from its words, in all and for each sound.
+_FAR, _ECHOES, _SAID = 0.46, 14.0, {"second": 0.46, "guess": 1.0}
+_AHEAD_SECOND, _NEAR_SECOND, _ECHO, _ECHO_LATE, _ECHO_FAINT, _AGREED = 1.26, 0.21, 0.36, 0.2, 0.36, 0.02
+_SAME = 0.1  # The second one heard just this, but for a sound.
+_NAME = 2.0  # how far what stands in front may be from his name
+_WAY = {"an": 1, "ein": 1, "anmachen": 1, "einschalten": 1, "anschalten": 1, "aus": -1, "ausmachen": -1, "ausschalten": -1,
+        "hoch": 2, "rauf": 2, "runter": -2, "heller": 3, "dunkler": -3, "wärmer": 4, "kälter": -4}
+_DIGITS = (r"(?:null|eins?|zwei|zwo|drei|vier|fünf|sechs?|sieb(?:en)?|acht|neun|zehn|elf|zwölf|"
+           r"zwanzig|dreißig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig|hundert)")
+_NUMBERS = re.compile(rf"\b{_DIGITS}(?:(?: ?und ?| )?{_DIGITS})*\b")
 
 
 _ASKS = re.compile(r"(?:wie|was|wer|wen|wem|wann|wo|woher|wohin|warum|wieso|weshalb|welche[rsmn]?|ist|sind|hat|hast|habe?|haben|brennt|läuft|gibt|war|wird|darf|soll|muss)\b")
+_QUESTION = re.compile(_ASKS.pattern + r"|(?:kannst|spielt|geht|kommt|steht)\b")
+_TAIL_WORDS = {"ist", "is", "bis", "es", "dies"}
+_AFTER_IS = {"das", "die", "der", "den", "es", "im", "in", "noch", "jemand", "alles", "irgendwo", "hier", "heute", "am", "beim", "dein", "mein"}
 _NO = re.compile(r"\b(?:kein\w*|nie|niemals|ohne)\b|\w*[ln]icht\w*")
 _LIMITS = re.compile(r"\b(?:nur|bloß|außer|ausser|statt|bis auf|ohne|alle|alles|überall)\b")
 _MOSTLY = 0.82
@@ -105,9 +124,22 @@ class Reading:
     clues: dict[str, float]
     verdict: "Verdict"
     plainly: bool = False  # what the recogniser wrote without any help
+    voice: str = ""  # "second": the second recogniser wrote exactly this, "guess": it only sounds like that
+    other: str = ""  # what the second recogniser heard,
+    far: float = 0.0  # how far this reading is from it by sound,
+    echo: float = 0.0  # and the same for each sound of it
 
-    def worth(self, weights: dict[str, float] = _WEIGHTS) -> float:
-        return sum(weights[name] * value for name, value in self.clues.items())
+    def worth(self) -> float:
+        own = sum(_WEIGHTS[name] * value for name, value in self.clues.items())
+        return own - _FAR * self.far - _ECHOES * self.echo + _SAID.get(self.voice, 0.0)
+
+
+def _clues(words: "wording.Wording", key: str, sounds: float, tokens: int, apart: float, verdict: "Verdict") -> dict[str, float]:
+    return {
+        "sounds": sounds, "tokens": float(tokens), "wording": words.of(key), "known_sentence": float(key in words.sentences),
+        "knows": float(verdict.knows), "orders": float(bool(verdict.orders) or verdict.critical), "apart": apart,
+        "off": apart / max(len(grammar.as_sounds(key)), 1),
+    }
 
 
 def _tidy(text: str) -> str:
@@ -124,9 +156,41 @@ def _faithful(first: str, other: str) -> bool:
     limits = sorted(_LIMITS.findall(first))
     if limits != sorted(_LIMITS.findall(other)) or limits and first.count("nicht") != other.count("nicht"):
         return False  # "Mach mir die Lampe an" is not "Mach nur die Lampe an", and "nur im Flur nicht" keeps every word.
+    if _beheaded(first, other) or grammar.elsewhere(first, other):
+        return False
     if len(grammar.as_sounds(other)) < _MOSTLY * len(grammar.as_sounds(first)):
         return False  # "Man mag zwei Grad wärmer" had a room in front. Leaving it out would warm this one.
     return set(_KEEPS.findall(first)) <= set(_KEEPS.findall(other))
+
+
+def _beheaded(first: str, other: str) -> bool:
+    """ "Anna machte das Licht aus" is not "na machte das Licht aus", "Lass das Licht an" not "das Licht an"."""
+    said, left = first.replace(" ", ""), other.replace(" ", "")
+    if not said.endswith(left) or said == left:
+        return False
+    lost, words = len(said) - len(left), first.split()
+    while words and lost >= len(words[0]):
+        if words[0] not in _LEADS | _TAIL_WORDS:
+            return True
+        lost -= len(words.pop(0))
+    return lost > 0
+
+
+def _may_stand(first: str, key: str) -> bool:
+    """Whether an order the second one heard may replace words of the first that forbid it: "Ja, nur sie runter" for "Jalousie runter"."""
+    if grammar.elsewhere(first, key) or _ASKS.match(first) and not _WHOLE.match(key):
+        return False
+    said, left = first.replace(" ", ""), key.replace(" ", "")
+    if said.endswith(left) and said != left:
+        return grammar.distance(said[: -len(left)], persona.name()) <= _NAME  # "Ja, wie es, könntest du ..."
+    return not _beheaded(first, key) and "nicht" not in first.split() and "kein" not in first
+
+
+def _more_in_front(other: str, key: str) -> bool:
+    """The second one heard somebody in front of the order: "Anna macht das Licht aus"."""
+    lead, _, rest = other.partition(" ")
+    return (len(lead) > 2 and lead not in _LEADS | _TAIL_WORDS and bool(rest)
+            and grammar.distance(rest, key) + 0.5 * len(grammar.as_sounds(lead)) < grammar.distance(other, key))
 
 
 def readings(house: "House", area: "Area", transcript: "Transcript", session=None) -> list[Reading]:
@@ -137,7 +201,7 @@ def readings(house: "House", area: "Area", transcript: "Transcript", session=Non
     plainly = split_wake(transcript.text)[1] if split_wake(transcript.text)[0] else transcript.text
     for reading in (*transcript.readings, *engine.listen(transcript.sound, words, lean=CAREFUL), *engine.listen(transcript.sound, words, lean=BOLD)):
         woke, rest = split_wake(polish(reading.text))
-        text = _tidy(rest if woke else polish(reading.text))
+        text = respell(_tidy(rest if woke else polish(reading.text)), house)
         key = wording.plain(text)
         if key and (key not in heard or heard[key][1] < reading.score):
             heard[key] = (heard[key][0] if key in heard else text, reading.score, reading.tokens)
@@ -154,44 +218,164 @@ def readings(house: "House", area: "Area", transcript: "Transcript", session=Non
     out = []
     for (key, (text, score, tokens)), verdict in zip(ranked, verdicts):
         apart = grammar.distance(first, key)
-        clues = {
-            "sounds": score - top, "tokens": float(tokens), "wording": words.of(key), "known_sentence": float(key in words.sentences),
-            "knows": float(verdict.knows), "orders": float(bool(verdict.orders) or verdict.critical), "apart": apart,
-            "off": apart / max(len(grammar.as_sounds(key)), 1),
-        }
-        out.append(Reading(plainly if key == first else text, clues, verdict, key == first))
+        out.append(Reading(plainly if key == first else text, _clues(words, key, score - top, tokens, apart, verdict), verdict, key == first))
     return out
 
 
-def choose(found: list[Reading], weights: dict[str, float] = _WEIGHTS, near: float = _NEAR, gap: float = _GAP, clear: float = _CLEAR) -> Reading | None:
-    """The best reading. None when it is what was heard in the first place, or when nothing is sure enough."""
-    best = _likeliest(found, weights, near, gap, clear)
-    taken = best or next((r for r in found if r.plainly), None)
-    return (_swallowed(found, taken, weights) if taken else None) or best
+@dataclass(frozen=True)
+class Choice:
+    """What to go on with. Without a reading the sentence stays as it was heard; an order that is not sure is not carried out."""
+
+    reading: Reading | None
+    sure: bool
 
 
-def _likeliest(found: list[Reading], weights: dict[str, float], near: float, gap: float, clear: float) -> Reading | None:
-    first = next((wording.plain(r.text) for r in found if r.plainly), "")
-    asks_gemini = any(r.plainly and r.verdict.open for r in found)
-    allowed = [r for r in found if r.plainly or not (r.verdict.orders or r.verdict.critical) or (
-        r.clues["off"] <= near and -r.clues["sounds"] <= gap and _faithful(first, wording.plain(r.text)))]
-    allowed = [r for r in allowed if r.plainly or not other_thing(first, wording.plain(r.text))]
-    if asks_gemini:  # An open question only becomes one for the house when it nearly was one.
-        allowed = [r for r in allowed if r.plainly or r.verdict.orders or r.verdict.critical or r.clues["off"] <= _NEAR_QUESTION]
+def _best(found: list[Reading], second: bool, tail: bool = False) -> tuple[Reading | None, float]:
+    """The likeliest reading, and how far it is ahead of anything that would do something else."""
+    plain = next((r for r in found if r.plainly), None)
+    first = wording.plain(plain.text) if plain else ""
+    allowed = []
+    for r in found:
+        key = wording.plain(r.text)
+        if not r.plainly:
+            if (r.verdict.orders or r.verdict.critical) and not (
+                    r.clues["off"] <= _NEAR and -r.clues["sounds"] <= _GAP and _faithful(first, key)
+                    or second and r.echo <= _NEAR_SECOND and _faithful(wording.plain(r.other), key)
+                    and (_faithful(first, key) or tail and len(_NO.findall(first)) <= len(_NO.findall(key)) or r.echo <= _SAME and _may_stand(first, key))):
+                continue
+            if r.voice != "second" and other_thing(first, key) and (not second or other_thing(wording.plain(r.other), key)):
+                continue
+            # An open question only becomes one for the house when it nearly was one.
+            if plain and plain.verdict.open and not (r.verdict.orders or r.verdict.critical) and r.clues["off"] > _NEAR_QUESTION and r.voice != "second":
+                continue
+        allowed.append(r)
     if not allowed:
-        return None
-    best = max(allowed, key=lambda r: r.worth(weights))
-    if best.plainly or best.verdict.open:
-        return None  # What Gemini answers stays as it was said: "Halogen" is not "hallo", however common that is here.
-    if best.verdict.orders or best.verdict.critical:
-        # Another order that is nearly as likely: "Küche" or "Kirche" may stay open, the room of a light may not.
-        rival = max((r.worth(weights) for r in found if r.verdict.knows and r.verdict.orders != best.verdict.orders), default=-math.inf)
-        if best.worth(weights) - rival < clear:
-            return None
-    return best
+        return None, 0.0
+    best = max(allowed, key=Reading.worth)
+    rival = max((r.worth() for r in found if r.verdict.knows and r.verdict.does != best.verdict.does), default=-math.inf)
+    return best, best.worth() - rival
 
 
-def _swallowed(found: list[Reading], taken: Reading, weights: dict[str, float]) -> Reading | None:
+def choose(found: list[Reading], transcript: "Transcript", second: bool = False) -> Choice:
+    """The best reading. `second`: the other recogniser has been asked, this is the last word."""
+    plain = next((r for r in found if r.plainly), None)
+    first = wording.plain(plain.text) if plain else ""
+    late = bool(transcript.readings) and transcript.readings[0].starts > _LATE  # Something was said before its first word.
+    tail = _tail_of_wake(first, transcript)
+    best, ahead = _best(found, second, tail)
+    if best is None:
+        return Choice(None, False)
+    acts = bool(best.verdict.orders or best.verdict.critical)
+    key = wording.plain(best.text)
+    if not second:
+        sure = not late and not tail and best.verdict.knows and transcript.confidence >= _FAINT
+        if acts:
+            sure = sure and ahead >= _AHEAD and (best.plainly or best.clues["off"] <= _MENDED)
+            sure = sure and (not _numbers(key) or _numbers(key) == _numbers(first) and transcript.confidence >= _NUMBERS_CLEAR)
+            sure = sure and _swallowed(found, best) is None and not grammar.invented(first, key)
+            sure = sure and len(key.split()) < _LONG  # A "wenn" that was cut off, or an order in the middle of a story.
+        if best.plainly and best.verdict.open and transcript.confidence >= _SURE:
+            sure = True
+        if not best.plainly and (plain and plain.verdict.open and not acts or _QUESTION.match(first) and not _QUESTION.match(key)):
+            sure = False
+        return Choice(best, sure)
+    if plain and plain.verdict.open and not acts and _QUESTION.match(first) and plain.echo <= _AGREED and plain.echo < best.echo:
+        return Choice(plain, True)  # Both heard the same question. It is not for this house then.
+    if not acts and best.voice != "second":
+        # Nothing gets switched here, so the words of this house count for more than what the second one made of them.
+        mended, _ = _best([replace(r, far=0.0, echo=0.0, voice="") for r in found if not r.voice], False)
+        if mended is not None and mended.verdict.knows and not (mended.verdict.orders or mended.verdict.critical) and (
+                mended.plainly or not _QUESTION.match(first) or _QUESTION.match(wording.plain(mended.text))):
+            return Choice(mended, True)
+    if best.verdict.open or not best.verdict.knows:
+        if plain is None or not (plain.verdict.orders or plain.verdict.critical):
+            return Choice(plain, True)
+        best, acts, key, ahead = plain, True, first, _AHEAD_SECOND  # Heard as an order all the same: only if both did.
+    if acts and (late and _HEADLESS.match(key) or _more_in_front(wording.plain(best.other), key)):
+        return Choice(best, False)
+    return Choice(best, not acts or (
+        ahead >= _AHEAD_SECOND and _clear_numbers(first, key) and _numbers(key) == _numbers(wording.plain(best.other)) and not _against(key, wording.plain(best.other))
+        and not (grammar.invented(first, key) and grammar.invented(wording.plain(best.other), key))
+        and set(_KEEPS.findall(wording.plain(best.other))) <= set(_KEEPS.findall(key))
+        and best.echo <= (_ECHO_LATE if late else _ECHO_FAINT if transcript.confidence < _FAINT else _ECHO)))
+
+
+def _alone(found: list[Reading], transcript: "Transcript") -> Choice:
+    """The last word on a server without a second recogniser: an order that was mended needs a clear lead."""
+    choice = choose(found, transcript)
+    best = choice.reading
+    if choice.sure or best is None:
+        return choice
+    if best.verdict.open or not best.verdict.knows:
+        return Choice(next((r for r in found if r.plainly), None), True)
+    if not (best.verdict.orders or best.verdict.critical):
+        return Choice(best, True)
+    if longer := _swallowed(found, best):
+        return Choice(longer, True)
+    first = next((wording.plain(r.text) for r in found if r.plainly), "")
+    late = bool(transcript.readings) and transcript.readings[0].starts > _LATE
+    return Choice(best, not late and transcript.confidence >= _FAINT and _best(found, False)[1] >= _AHEAD_ALONE and _clear_numbers(first, wording.plain(best.text)))
+
+
+def _tail_of_wake(first: str, transcript: "Transcript") -> bool:
+    """ "ist Gartenstrahler an": no question starts like that. It is the end of "Jarvis", heard as a word of its own."""
+    said = first.split()
+    return (len(said) > 2 and said[0] in _TAIL_WORDS and said[1] not in _AFTER_IS
+            and bool(transcript.readings) and transcript.readings[0].starts < 0.1)
+
+
+def _numbers(key: str) -> list[str]:
+    """The numbers of a sentence. "neun zehn" and "neunzehn" are the same one."""
+    return ["".join(run.split()).replace("undzehn", "zehn") for run in _NUMBERS.findall(key) if run != "ein"]
+
+
+def _clear_numbers(first: str, key: str) -> bool:
+    """A number that was mended must be the one it sounds like most: "nundzwanzig" is 21 sooner than 25."""
+    missing = [w for w in _numbers(key) if w not in _numbers(first)]
+    words = first.split()
+    runs = ["".join(words[i:j]) for i in range(len(words)) for j in range(i + 1, min(i + 4, len(words) + 1))]  # "neun in zehn"
+    for word in missing:
+        said = min(runs, key=lambda w: grammar.distance(w, word) / (len(w) + len(word)))
+        near = grammar.distance(said, word)
+        if any(n != word and grammar.distance(said, n) < near + 0.3 for n in _spoken_numbers()):
+            return False
+    return True
+
+
+@lru_cache(maxsize=1)
+def _spoken_numbers() -> tuple[str, ...]:
+    return tuple(wording.number(n) for n in range(101))
+
+
+def _against(key: str, other: str) -> bool:
+    """Whether the two recognisers heard opposite directions."""
+    mine, theirs = ({_WAY[w] for w in text.split() if w in _WAY} for text in (key, other))
+    return len(mine) == 1 and theirs == {-next(iter(mine))}
+
+
+def _asked_twice(house: "House", area: "Area", session, found: list[Reading], other: str) -> list[Reading]:
+    """The same readings and those of the second recogniser, each with how far it is from what that one heard."""
+    first = next((wording.plain(r.text) for r in found if r.plainly), "")
+    heard = wording.plain(other)
+    if not heard:
+        return found
+    words, there = wording.of(house), {wording.plain(r.text) for r in found}
+    more = {}
+    for text, voice in ((other, "second"), (_by_sound(house, area, network(house), other), "guess")):
+        if text and (key := wording.plain(text)) not in there and key not in more:
+            more[key] = (text, voice)
+    out = list(found)
+    for (key, (text, voice)), verdict in zip(more.items(), house.judge.ask([t for t, _ in more.values()], area, session) if more else []):
+        if verdict.critical and voice == "guess":
+            continue  # A gate or a door only moves for words that were heard.
+        apart = grammar.distance(first, key)
+        out.append(Reading(text, _clues(words, key, -3 * apart, len(text) // 3, apart, verdict), verdict, voice=voice))
+    size = max(len(grammar.as_sounds(heard)), 1)
+    return [replace(r, other=other, far=(far := grammar.distance(heard, wording.plain(r.text))), echo=far / size,
+                    voice="second" if wording.plain(r.text) == heard else r.voice) for r in out]
+
+
+def _swallowed(found: list[Reading], taken: Reading) -> Reading | None:
     """A reading that fits almost as well and has one more word in front: "Außenlicht an" for "Licht an".
 
     The start of a sentence is what gets lost, and without it another light goes on. The longer one is only asked
@@ -213,7 +397,7 @@ def _swallowed(found: list[Reading], taken: Reading, weights: dict[str, float]) 
         if (same and len(more) - len(head) >= 2 and more.endswith(head) and set(other[: len(other) - same]) - _LEADS
                 and r.clues["sounds"] >= taken.clues["sounds"] - _SWALLOWED and r.verdict.orders != taken.verdict.orders):
             longer.append(r)
-    return max(longer, key=lambda r: r.worth(weights), default=None)
+    return max(longer, key=Reading.worth, default=None)
 
 
 # ------------------------------------------------------------------------------ when all that led to nothing
@@ -232,17 +416,21 @@ _FOREIGN = re.compile(r"[^\W\da-zäöüßé]", re.I)
 _RELATED = 0.5  # how far two versions of the same question may be apart, for each sound
 _PATIENCE_S = 1.8  # after this long nothing new is tried any more: a late light is no better than a question back
 _LAMP = re.compile(r"\w{3,}(?:licht|lichte|lichter|lampe|lampen|leuchte|leuchten|strahler)")
+_LIGHTS = {"licht", "lichter", "lampe", "lampen", "leuchte"}
+_ANY_LIGHT = {"große", "großes", "kleine", "kleines", "ganze", "danach", "nur", "auch", "noch", "jetzt", "gleich", "doch", "wieder", "dein", "mein"}
+_LAMP_END = re.compile(r"(?:licht|lampe|leuchte|strahler)(?:e|er|n|en)?$")
 _ALIKE = 0.25  # how far the name of a lamp may be from a real one, for each sound
 _TALKED_OVER = -0.25  # so unsure that another voice may lie over the sentence
 _SURE = -0.1  # a question heard this clearly needs no second opinion
 
 
-def rescue(house: "House", area: "Area", transcript: "Transcript", session=None) -> str | None:
+def rescue(house: "House", area: "Area", transcript: "Transcript", session=None, other: str | None = None) -> str | None:
     """Listen again, differently, to a sentence nobody here can make sense of. In a thread.
 
     Kroko once more without the television that went on talking after the order, then a second recogniser (second.py),
     and when somebody else is talking, both once more with the speaker's voice alone (isolate.py).
     What they hear only counts when Jarvis knows what to do with it. A question for Gemini takes the better ears.
+    `other`: what the second recogniser made of the whole recording, if it was asked already.
     """
     first = split_wake(transcript.text)[1] if split_wake(transcript.text)[0] else transcript.text
     plain = wording.plain(first)
@@ -265,8 +453,10 @@ def rescue(house: "House", area: "Area", transcript: "Transcript", session=None)
         return None
     second, isolator = house.stt.second, house.stt.isolator
     heard = whole if end is None else tuple(np.ascontiguousarray(v[:end]) for v in whole)
-    other = _second_opinion(second, heard[0])
-    if other and (found := _sense(house, area, session, [other], cut=False)):
+    asked = other is not None and end is None  # Then _listen() has weighed its words already.
+    if not asked:
+        other = _second_opinion(second, heard[0])
+    if other and not asked and (found := _sense(house, area, session, [other], cut=False)):
         return found
     # What comes long after the speaker only costs time.
     mixed = whole[-1] if end is None and softer is None else whole[-1][: max(end or 0, softer or 0) + 5000]
@@ -297,17 +487,32 @@ def _once_more(house: "House", area: "Area", session, transcript: "Transcript", 
     if not heard or not (text := polish(heard[0].text)):
         return None
     found = readings(house, area, replace(transcript, text=text, sound=sound, readings=heard, audio=versions), session)
-    taken = choose(found) or next((r for r in found if r.plainly), None)
-    return taken.text if taken is not None and taken.verdict.knows and _sound(house, taken.text) else None
+    # The start is the same in all versions. If a word was missing there, it still is.
+    late = replace(heard[0], starts=max(heard[0].starts, transcript.readings[0].starts if transcript.readings else 0.0))
+    taken, sure = (choice := _alone(found, replace(transcript, readings=[late, *heard[1:]]))).reading, choice.sure
+    return taken.text if sure and taken is not None and taken.verdict.knows and _sound(house, taken.text, not taken.plainly) else None
 
 
-def _sound(house: "House", text: str) -> bool:
-    """Whether a rescued order is whole: with its start, and without a lamp nobody has. That one would switch the room."""
+def _sound(house: "House", text: str, mended: bool = False) -> bool:
+    """Whether an order is whole: with its start, and without a lamp nobody has. That one would switch the room.
+
+    mended: words the recogniser did not plainly hear have to be the ones of this house: "Unzimmerlicht" may be any room.
+    """
     if _HEADLESS.match(text):
         return False
-    known = {word for sentence in wording.of(house).sentences for word in sentence.split() if _LAMP.fullmatch(word)}
-    return all(any(grammar.distance(word, name) <= _ALIKE * len(grammar.as_sounds(name)) for name in known)
-               for word in wording.plain(text).split() if _LAMP.fullmatch(word))
+    said, words = wording.plain(text).split(), _words(wording.of(house))
+    if any(b in _LIGHTS and a not in words and a not in _LEADS | _ANY_LIGHT for a, b in zip(said, said[1:])):
+        return False  # "öche Licht aus" has a room in front, whichever that is.
+    lamps = [w for w in said if _LAMP.fullmatch(w)]
+    known = {w for w in words if _LAMP.fullmatch(w)}
+    if mended:
+        return {_LAMP_END.sub("", w) for w in lamps} <= {_LAMP_END.sub("", w) for w in known}
+    return all(any(grammar.distance(word, name) <= _ALIKE * len(grammar.as_sounds(name)) for name in known) for word in lamps)
+
+
+@lru_cache(maxsize=1)
+def _words(words: "wording.Wording") -> frozenset[str]:
+    return frozenset(word for sentence in words.sentences for word in sentence.split())
 
 
 def _second_opinion(second, audio: np.ndarray) -> str:
@@ -357,6 +562,31 @@ def _nearest(house: "House", area: "Area", net: grammar.Network, text: str) -> s
 
 
 # ------------------------------------------------------------------------------ the step itself
+def _listen(house: "House", area: "Area", transcript: "Transcript", session) -> tuple[str | None, str]:
+    """(better words or None, how they were found). "doubt": this may be an order, but nobody can say which. In a thread."""
+    found = readings(house, area, transcript, session)
+    choice, other = choose(found, transcript), None
+    if not choice.sure:
+        other = respell(_second_opinion(house.stt.second, transcript.audio[0]), house) if transcript.audio else None
+        choice = choose(_asked_twice(house, area, session, found, other), transcript, second=True) if other else _alone(found, transcript)
+    taken = choice.reading
+    whole = taken is None or taken.plainly or not (taken.verdict.orders or taken.verdict.critical) or _sound(house, taken.text, True)
+    if not whole:  # "Schnehlampe": the same order in the words of this house.
+        same = [r for r in found if r.verdict.does == taken.verdict.does and r.clues["off"] <= _MENDED and _sound(house, r.text, True)]
+        taken, whole = (max(same, key=Reading.worth), True) if same else (taken, False)
+    if taken is not None and choice.sure and whole and (taken.verdict.knows or not taken.plainly):
+        return taken.text, "second" if other else "search"
+    if any(r.plainly and (r.verdict.orders or r.verdict.critical) for r in found):
+        return None, "doubt"
+    again = rescue(house, area, transcript, session, other)
+    if again and (verdict := house.judge.ask([again], area, session)[0]) and (verdict.orders or verdict.critical):
+        first = next((wording.plain(r.text) for r in found if r.plainly), "")
+        # What was too doubtful a moment ago is no better for being heard twice.
+        if taken is not None and taken.verdict.does == verdict.does or not _clear_numbers(first, wording.plain(again)):
+            again = None
+    return again, "rescue"
+
+
 def prepare(house: "House") -> None:
     """Build everything the first sentence would otherwise wait for. In a thread."""
     network(house)
@@ -390,13 +620,17 @@ async def _settle(house, area_id, transcript, addressed, session=None):
             return transcript
     if len(text) > 160:
         return transcript
+    if (spelled := respell(text, house)) != text:  # "Hofftor"
+        text, transcript = spelled, replace(transcript, text=f"{persona.name()}, {spelled}" if woke else spelled)
     if transcript.sound is not None and (transcript.readings or transcript.audio) and house.stt.kroko is not None:
-        found = await asyncio.to_thread(readings, house, area, transcript, session)
-        best = choose(found)
-        better, how = (best.text, "search") if best else (None, "")
-        taken = best or next((r for r in found if r.plainly), None)
-        if (taken is None or not taken.verdict.knows) and (again := await asyncio.to_thread(rescue, house, area, transcript, session)):
-            better, how = again, "rescue"
+        better, how = await asyncio.to_thread(_listen, house, area, transcript, session)
+        if how == "doubt":
+            mark("misheard", how)
+            # Not understood is better than the wrong light: the person hears that and says it again.
+            return replace(transcript, text=text, confidence=-9.0)
+        if how == "second" and better:
+            # Both heard it and it makes sense here, however unsure the first one was.
+            transcript = replace(transcript, confidence=max(transcript.confidence, -1.0), no_speech=0.0)
     elif not transcript.usable or len(text) < 4 or understood(house, area, text):
         return transcript
     else:

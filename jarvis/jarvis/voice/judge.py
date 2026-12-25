@@ -40,6 +40,12 @@ class Verdict:
     orders: tuple[tuple[str, str], ...] = ()  # what would be sent
     critical: bool = False  # a gate, a door or the alarm
     open: bool = False  # it would go to Gemini
+    waits: tuple = ()  # what a yes would set off
+
+    @property
+    def does(self) -> tuple:
+        """Two sentences with the same value here end the same way."""
+        return self.critical, self.orders, self.waits
 
 
 class Judge:
@@ -123,4 +129,5 @@ class Judge:
         knows = not self._gemini and bool(reply or orders) and (bool(orders) or not _LOST.search(reply))
         entries = [self._shadow.catalog.get(uuid) or self._shadow.catalog.get(uuid.split("/")[0]) for uuid, _ in orders]
         critical = any(e is not None and e.critical for e in entries) or (talk.pending is not None and getattr(talk.pending, "kind", "") not in ("gap", "choose", "suggest"))
-        return Verdict(knows, orders, critical, bool(self._gemini)), bool(done or orders)
+        waits = tuple((entry.uuid, str(action), str(value)) for entry, action, value, _ in getattr(talk.pending, "actions", None) or ())
+        return Verdict(knows, orders, critical, bool(self._gemini), waits), bool(done or orders)

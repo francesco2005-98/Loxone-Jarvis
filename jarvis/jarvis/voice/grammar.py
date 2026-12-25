@@ -498,11 +498,13 @@ def _far(a: str, b: str) -> float:
 
 def invented(first: str, second: str) -> bool:
     """Whether the second version has a direction ("aus", "hoch") that nothing in the first one sounds like."""
-    heard = [as_sounds(w) for w in re.findall(r"\w+", first)]
+    there = set(re.findall(r"\w+", second.casefold()))
+    heard = [as_sounds(w) for w in re.findall(r"\w+", first.casefold()) if w not in there or w in _MEANS]
     for word in re.findall(r"\w+", second.casefold()):
         if _MEANS.get(word) in ("on", "off", "up", "down"):
             sound = as_sounds(word)
-            if min((_far(h[-len(sound):], sound) for h in heard), default=9.0) > 0.5 * len(sound):
+            # The end of a word as well, a little longer: "Außenlichtern" is "Außenlicht an".
+            if min((_far(h[-size:], sound) for h in heard for size in range(len(sound), len(sound) + 3)), default=9.0) > 0.5 * len(sound):
                 return True
     return False
 
@@ -526,6 +528,16 @@ def may_be_order(text: str) -> bool:
 
 
 _TO_ALL = {"macht", "schaltet", "stellt", "dreht", "dimmt", "fahrt"}  # "Macht das Licht an" is an order as well.
+
+
+# Rooms many houses have. Where this one has none, the word must not turn into the name of another room.
+_ELSEWHERE = re.compile(r"\b(?:keller|dachboden|speicher|gästezimmer|gäste-?wc|hobbyraum|waschküche|abstellraum|wintergarten|balkon|werkstatt|"
+                        r"carport|schuppen|sauna|heizraum|ankleide|arbeitszimmer|speisekammer|musikzimmer|spielzimmer|treppenhaus)s?\b", re.I)
+
+
+def elsewhere(heard: str, meant: str) -> bool:
+    """Whether a room was named that the second sentence does not have."""
+    return bool({m.casefold() for m in _ELSEWHERE.findall(heard)} - {m.casefold() for m in _ELSEWHERE.findall(meant)})
 
 
 def _within(sound: str, heard: str) -> float:
@@ -610,6 +622,8 @@ def guess(network: Network, texts: list[str]) -> Guess | None:
         return None  # A room was named, only not which one.
     if any(_NUMBER.search(t) for t in texts) and not any(w in best.text for w in ("prozent", " auf ", "grad", "lautstärke")):
         return None  # A number was heard, the sentence has none: "Fardi Jalousienhundert".
+    if any(elsewhere(t, best.text) for t in texts):
+        return None
     length = max(min(len(h) for h in heard), 1)
     if not all(_keeps_the_sense(network, best, best.text, t, h) for t, h in zip(texts, heard)):
         return None

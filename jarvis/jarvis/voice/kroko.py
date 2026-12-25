@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 RATE = 16000
 _CHUNK, _SHIFT = 141, 128  # frames the encoder takes, frames it moves on
+_FRAME_S = 0.04  # one step of what the encoder returns
 _TAIL_S = 1.6  # it only writes the last words once it has heard silence after them
 _BLANK_PENALTY = 0.5
 _MOST = 20  # tokens looked at per step
@@ -66,6 +67,7 @@ class Heard:
     text: str
     score: float  # how well the sounds fit, as a logarithm
     tokens: int
+    starts: float = 0.0  # seconds of the recording before its first word
 
 
 class Kroko:
@@ -145,7 +147,8 @@ class Kroko:
     def _search(self, sound: np.ndarray, wording: "Wording | None", lean: "Lean | None", paths: int) -> list[Heard]:
         # tokens -> (rank, score of the sounds, letters so far)
         beam: dict[tuple[int, ...], tuple[float, float, str]] = {(): (0.0, 0.0, "^")}
-        for frame in sound:
+        begins: dict[int, int] = {}  # first token -> where it was heard first
+        for at, frame in enumerate(sound):
             known = list(beam)
             chances = self.chances(frame, [((0, 0) + h)[-2:] for h in known])
             following: dict[tuple[int, ...], tuple[float, float, str]] = {}
@@ -168,11 +171,13 @@ class Kroko:
                     if token < 3 or chance < -14:
                         continue
                     bonus, after = lean.bonus(self, wording, letters, token, context) if lean and wording else (0.0, letters)
+                    if not tokens:
+                        begins.setdefault(token, at)
                     keep(tokens + (token,), rank + chance + bonus, score + chance, after)
             beam = dict(sorted(following.items(), key=lambda item: -item[1][0])[:paths])
         ends = [(rank + (lean.end(wording, letters) if lean and wording and tokens else 0.0), score, tokens)
                 for tokens, (rank, score, letters) in beam.items()]
-        return [Heard(self.text(tokens), score, len(tokens)) for _, score, tokens in sorted(ends, reverse=True)]
+        return [Heard(self.text(tokens), score, len(tokens), begins[tokens[0]] * _FRAME_S if tokens else 0.0) for _, score, tokens in sorted(ends, reverse=True)]
 
 
 @dataclass(frozen=True)
