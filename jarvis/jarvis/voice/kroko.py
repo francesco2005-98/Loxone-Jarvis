@@ -25,6 +25,7 @@ RATE = 16000
 _CHUNK, _SHIFT = 141, 128  # frames the encoder takes, frames it moves on
 _FRAME_S = 0.04  # one step of what the encoder returns
 _TAIL_S = 1.6  # it only writes the last words once it has heard silence after them
+_PIECE = 8
 _BLANK_PENALTY = 0.5
 _MOST = 20  # tokens looked at per step
 
@@ -57,7 +58,9 @@ def features(audio: np.ndarray) -> np.ndarray:
     frames = frames - frames.mean(1, keepdims=True)
     frames = np.concatenate([frames[:, :1] * 0.03, frames[:, 1:] - 0.97 * frames[:, :-1]], 1) * window
     power = np.abs(np.fft.rfft(frames, 512)) ** 2
-    return np.log(np.maximum(power[:, :256] @ bank.T, np.finfo(np.float32).eps)).astype(np.float32)
+    # In small pieces: for a larger product numpy wakes all cores, which costs more than the product.
+    bands = np.concatenate([power[i : i + _PIECE, :256] @ bank.T for i in range(0, max(count, 1), _PIECE)])
+    return np.log(np.maximum(bands, np.finfo(np.float32).eps)).astype(np.float32)
 
 
 # ------------------------------------------------------------------------------ the networks

@@ -475,6 +475,10 @@ _ANY_LIGHT = {"große", "großes", "kleine", "kleines", "ganze", "danach", "nur"
 _LAMP_END = re.compile(r"(?:licht|lampe|leuchte|strahler)(?:e|er|n|en)?$")
 _ALIKE = 0.25  # how far the name of a lamp may be from a real one, for each sound
 _TALKED_OVER = -0.25  # so unsure that another voice may lie over the sentence
+_OPEN = -0.2  # with this and no word of the house in it, a question goes to Gemini as it is
+_SMALL = {"ist", "sind", "war", "hat", "haben", "gibt", "wird", "soll", "wie", "was", "wer", "wann", "wo", "warum", "welche", "welcher", "welches", "viel", "viele", "lange",
+          "der", "die", "das", "den", "dem", "ein", "eine", "einen", "es", "und", "in", "im", "am", "an", "auf", "von", "zu", "bei", "beim", "mit", "für", "nach",
+          "ich", "du", "wir", "mir", "man", "heute", "morgen", "denn"}
 _SURE = -0.1  # a question heard this clearly needs no second opinion
 
 
@@ -616,6 +620,14 @@ def _nearest(house: "House", area: "Area", net: grammar.Network, text: str) -> s
 
 
 # ------------------------------------------------------------------------------ the step itself
+def _for_gemini(house: "House", found: list[Reading], transcript: "Transcript", plainly: str) -> bool:
+    """A question of the world, heard well enough: no reading of it means anything in this house, so nobody else is asked."""
+    said = wording.plain(plainly)
+    return (bool(_ASKS.match(said)) and transcript.confidence >= _OPEN and not any(r.verdict.knows for r in found)
+            and not (set(said.split()) - _SMALL) & _words(wording.of(house))
+            and bool(transcript.readings) and transcript.readings[0].starts <= _LATE)
+
+
 def _listen(house: "House", area: "Area", transcript: "Transcript", session) -> tuple[str | None, str]:
     """(better words or None, how they were found). "doubt": this may be an order, but nobody can say which. In a thread."""
     woke, plainly = split_wake(transcript.text)
@@ -624,6 +636,8 @@ def _listen(house: "House", area: "Area", transcript: "Transcript", session) -> 
         return plainly, "clear"
     drafts, other = _drafts(house, area, transcript), None
     found, choice = _at_first(house, area, drafts, transcript, session)
+    if choice is None and _for_gemini(house, found, transcript, plainly):
+        return None, "open"
     if choice is None:
         other = respell(_second_opinion(house.stt.second, transcript.audio[0]), house) if transcript.audio else None
         choice = choose(_asked_twice(house, area, session, found, other), transcript, second=True) if other else _alone(found, transcript)

@@ -94,7 +94,8 @@ class Recognizer:
         missing = [f for f in _KROKO_FILES if not (path / f).exists()]
         if missing:
             raise FileNotFoundError(f"Kroko-Modell fehlt in {path}: {', '.join(missing)}")
-        return Kroko(path, min(4, self._threads()))
+        # One thread: with four it was a sixth faster on an idle server, half as fast on a busy one, at three times the work.
+        return Kroko(path, 1)
 
     @property
     def kroko(self):

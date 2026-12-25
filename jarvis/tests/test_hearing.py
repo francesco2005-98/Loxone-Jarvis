@@ -424,3 +424,11 @@ def test_a_sentence_of_the_house_heard_clearly_needs_no_second_look(eval_house, 
     assert both(eval_house, "Badlicht an", "", confidence=-0.05).text == "Badlicht an"
     with pytest.raises(AssertionError):  # The start is missing, so it may have been another lamp.
         ear._listen(*eval_house, SimpleNamespace(text="Badlicht an", confidence=-0.05, readings=[Heard("", 0.0, 1, 0.9)], audio=()), None)
+
+
+def test_a_question_of_the_world_heard_well_asks_nobody_else(eval_house):
+    house, area = eval_house
+    for heard, asked in (("Was ist die Hauptstadt von Australien", False), ("Wie viel Feste stehen denn noch offen", True)):
+        found = ear._judged(house, area, [ear.Reading(heard, dict.fromkeys(ear._WEIGHTS, 0.0), ear._UNASKED, True)])
+        heard_well = SimpleNamespace(confidence=-0.15, readings=[Heard(heard, -1.0, 9)])
+        assert ear._for_gemini(house, found, heard_well, heard) is not asked, heard
