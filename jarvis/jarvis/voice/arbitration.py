@@ -1,8 +1,8 @@
 """One listening decision per Bereich.
 
 Several boards in the same Bereich may wake on the same sentence. Jarvis
-collects for ARBITRATION_WINDOW seconds, keeps the board with the clearest
-level and rejects the rest. Different Bereiche never block each other, unless
+collects for ARBITRATION_WINDOW seconds, keeps the board where the voice
+stands out most from the noise and rejects the rest. Different Bereiche never block each other, unless
 their boards carry the same sentence through an open door (class Earshot).
 """
 
@@ -38,6 +38,12 @@ def rms(chunk: bytes) -> float:
     return float(np.sqrt(np.mean(samples * samples)))
 
 
+STEP = 256  # samples, 16 ms: short enough to see the gaps between syllables
+MIN_STEPS = 6
+HISS = 100.0  # power of a microphone's own noise, so that a silent one gains nothing
+ALIKE_DB = 1.0
+
+
 @dataclass
 class Candidate:
     mic_id: str
@@ -54,6 +60,18 @@ class Candidate:
     @property
     def level(self) -> float:
         return self.energy / self.frames if self.frames else 0.0
+
+    def clearness(self) -> float:
+        """How far the voice stands out from the noise at this board, in dB. Loudness alone chose the board beside a fan or
+        television, and the more sensitive one."""
+        sound = b"".join(self.chunks)
+        samples = np.frombuffer(sound[: len(sound) // 2 * 2], dtype="<i2").astype(np.float32)
+        power = np.mean(samples[: len(samples) // STEP * STEP].reshape(-1, STEP) ** 2, axis=1)
+        power = power[power > 0]  # A microphone that is not running yet sends zeros, that is no quiet room.
+        if len(power) < MIN_STEPS:
+            return 0.0
+        low, high = np.percentile(10 * np.log10(power + HISS), (10, 90))
+        return float(high - low)
 
 
 FRAME = 512  # samples, 32 ms
@@ -91,7 +109,9 @@ class Earshot:
             self._power.append(float(np.mean(frame * frame)))
 
     def level(self) -> float:
-        """The voice without the noise of the room: a television next door may be louder than the speaker here."""
+        """The voice without the noise of the room: a television next door may be louder than the speaker here.
+        Not Candidate.clearness: the question is where the speaker stands, not who hears best. With a fan beside the
+        speaker the quiet room next door hears more clearly and would switch its own light."""
         low, high = np.percentile(self._power, (10, 90)) if self._power else (0.0, 0.0)
         return float(np.sqrt(max(0.0, high - low)))
 
@@ -222,9 +242,11 @@ class AreaSession:
         """Pick the clearest board. Returns (winner, losers)."""
         if self.phase != Phase.COLLECTING or not self.candidates:
             return None, []
+        clear = {c.mic_id: c.clearness() for c in self.candidates.values()} if len(self.candidates) > 1 else {}
+        best = max(clear.values(), default=0.0)
         ranked = sorted(
             self.candidates.values(),
-            key=lambda c: (c.level, -c.started),
+            key=lambda c: (clear.get(c.mic_id, 0.0) >= best - ALIKE_DB, c.level, -c.started),
             reverse=True,
         )
         winner = ranked[0]
