@@ -168,23 +168,30 @@ class Endpointer:
         self._silence_ms = 0
         self._elapsed_ms = 0
         self._speech_from = 0
+        self._last_speech_ms = 0
         self.speech_started = False
 
     @property
     def silence_ms(self) -> int:
-        return self._silence_ms
+        """How long the pause lasts. None while a sound has just begun: the next frame tells whether it is a word, and
+        nobody may end the sentence at that moment."""
+        return 0 if self._loud_run == 1 else self._silence_ms
 
     @property
     def last_speech_ms(self) -> int:
-        """Stream position of the last speech frame; unchanged while the speaker stays quiet."""
-        return self._elapsed_ms - self._silence_ms
+        """Stream position of the last speech frame; unchanged while the speaker stays quiet.
+
+        Counted when it happens. Worked out from the length of the silence it moved with every crackle in a pause and
+        with every voice from the next room, and each time the sentence already recognised was recognised once more.
+        """
+        return self._last_speech_ms
 
     @property
     def speech_ms(self) -> int:
         """How long the voice itself lasted, without the silence after it."""
         if not self.speech_started:
             return 0
-        return max(0, self.last_speech_ms - self._speech_from)
+        return max(0, self._elapsed_ms - self._silence_ms - self._speech_from)
 
     def _threshold(self) -> float:
         noise = self._noise if self._noise is not None else -60.0
@@ -224,6 +231,7 @@ class Endpointer:
                 if self._speech_run >= cfg.start_frames:
                     self.speech_started = True
                     self._silence_ms = 0
+                    self._last_speech_ms = self._elapsed_ms
                     self._speech_from = self._elapsed_ms - cfg.start_frames * FRAME_MS
             else:
                 self._speech_run = 0
@@ -250,6 +258,7 @@ class Endpointer:
                 self._loud_run += 1
                 if self._loud_run >= 2:
                     self._silence_ms = 0
+                    self._last_speech_ms = self._elapsed_ms
             else:
                 self._loud_run = 0
                 self._silence_ms += FRAME_MS
@@ -274,6 +283,7 @@ class Endpointer:
             if self._speech_run >= cfg.start_frames:
                 self.speech_started = True
                 self._silence_ms = 0
+                self._last_speech_ms = self._elapsed_ms
                 self._speech_from = self._elapsed_ms - cfg.start_frames * FRAME_MS
                 self._voice_db = smooth
             elif self._elapsed_ms >= cfg.no_speech_timeout_ms:
@@ -285,6 +295,7 @@ class Endpointer:
             self._loud_run += 1
             if self._loud_run >= 2:
                 self._silence_ms = 0
+                self._last_speech_ms = self._elapsed_ms
         else:
             if self._distant_ms >= OTHER_VOICE_MS:
                 self._silence_ms = max(self._silence_ms, self._distant_ms)
