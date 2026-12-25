@@ -68,3 +68,9 @@ def test_between_rooms_the_speaker_counts_and_not_the_clear_sound():
         here.feed(board(voice, 1.0, 1200, seed, 2.0, 0).astype("<i2").tobytes(), 2.0)
         there.feed(board(voice, 0.25, 30, seed, 2.0, 0).astype("<i2").tobytes(), 2.0)
         assert here.level() > there.level()
+
+
+def test_a_board_that_has_sent_nothing_yet_is_no_match():
+    heard = Earshot()
+    heard.feed(board(Voice(1), 1.0, 30, 1, 1.0, 0).astype("<i2").tobytes(), 1.0)
+    assert not heard.same_voice(Earshot()) and not Earshot().same_voice(heard) and heard.louder(Earshot()) == 1.0

@@ -81,8 +81,10 @@ _FLOOR = 20_000.0  # keeps the hiss of a quiet microphone out of the comparison
 # Boards that woke further apart than this did not hear the same "Jarvis".
 SAME_CALL_S = 0.7
 MIN_FRAMES = 20
+MIN_SHARED = 8  # frames two boards of one room have in common before one of them is sent away
 MAX_SHIFT = 4  # frames, for packets that were late
 SAME_SOUND = 0.72
+SAME_ROOM = 0.5  # two boards of one room hear the same voice anyway, this only sorts out noise
 
 
 class Earshot:
@@ -108,14 +110,46 @@ class Earshot:
             self._bands.append(np.log([power[a:b].mean() + _FLOOR for a, b in _BANDS]))
             self._power.append(float(np.mean(frame * frame)))
 
-    def level(self) -> float:
+    @property
+    def end(self) -> float:
+        return self.begin + len(self._power) * FRAME / 16000
+
+    def _span(self, start: float, end: float) -> np.ndarray:
+        first, last = (round((at - self.begin) / (FRAME / 16000)) for at in (start, end))
+        return np.array(self._power[max(0, first) : max(0, last)])
+
+    def level(self, start: float = 0.0, end: float = float("inf")) -> float:
         """The voice without the noise of the room: a television next door may be louder than the speaker here.
         Not Candidate.clearness: the question is where the speaker stands, not who hears best. With a fan beside the
         speaker the quiet room next door hears more clearly and would switch its own light."""
-        low, high = np.percentile(self._power, (10, 90)) if self._power else (0.0, 0.0)
+        power = self._span(max(start, self.begin), min(end, self.end))
+        low, high = np.percentile(power, (10, 90)) if len(power) else (0.0, 0.0)
         return float(np.sqrt(max(0.0, high - low)))
 
+    def louder(self, other: "Earshot") -> float:
+        """How many times louder the same voice is at another board of this room, at least 1. From the part both heard,
+        which is short: the board that was not chosen stops after the decision. Only what rises and falls together
+        counts, so a fan at the other board adds nothing."""
+        if not self._power or not other._power:
+            return 1.0
+        start, end = max(self.begin, other.begin), min(self.end, other.end)
+        best, gain = SAME_ROOM, 1.0
+        for move in range(-MAX_SHIFT, MAX_SHIFT + 1):
+            late = move * FRAME / 16000
+            mine, theirs = self._span(start, end), other._span(start + late, end + late)
+            n = min(len(mine), len(theirs))
+            if n < MIN_SHARED:
+                continue
+            mine, theirs = mine[:n] - mine[:n].mean(), theirs[:n] - theirs[:n].mean()
+            both, alone = float((mine * theirs).sum()), float((mine * mine).sum())
+            alike = both / np.sqrt(alone * float((theirs * theirs).sum()) + 1e-9)
+            if alike > best:
+                best, gain = alike, float(np.sqrt(both / alone))
+        return max(1.0, gain)
+
     def likeness(self, other: "Earshot") -> float:
+        if not self._power or not other._power:
+            return 0.0  # A board that has not sent anything yet.
         shift = round((other.begin - self.begin) / (FRAME / 16000))
         mine, theirs = np.array(self._bands), np.array(other._bands)
         best = 0.0
@@ -129,7 +163,7 @@ class Earshot:
         return best
 
     def same_voice(self, other: "Earshot") -> bool:
-        return abs(self.begin - other.begin) <= SAME_CALL_S and self.likeness(other) >= SAME_SOUND
+        return self.likeness(other) >= SAME_SOUND
 
 
 class Offer(str, Enum):

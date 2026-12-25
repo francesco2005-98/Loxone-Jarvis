@@ -118,7 +118,9 @@ class _Stream:
         self.over: Any = None  # the sentence that was given up; nothing more of it may arrive
         self.area_id = mic.area_id
         others = any(m.connected and m.area_id and m.area_id != mic.area_id for m in manager.mics.values())
-        self.ear = Earshot() if called and others else None
+        # Also without "Jarvis": while a room waits for a reply its microphone is open for what is said next door.
+        self.called = called
+        self.ear = Earshot() if others and mic.id not in self.coordinator.enroll else None
         self.compared = -1
         self.loop.call_later(SILENT_S, self._silent)
 
@@ -167,7 +169,7 @@ class _Stream:
         if self.ear is not None and self.over is None:
             self.ear.feed(data, self.loop.time())
             run = self._run()
-            if run is not None and run.kind == "command" and run.endpointer.silence_ms >= COMPARE_MS and run.endpointer.last_speech_ms != self.compared:
+            if run is not None and run.endpointer.silence_ms >= COMPARE_MS and run.endpointer.last_speech_ms != self.compared:
                 self.compared = run.endpointer.last_speech_ms
                 self._next_door()
                 if self.over is not None:
@@ -177,20 +179,31 @@ class _Stream:
     def _next_door(self) -> None:
         """Through an open door the board of the next room hears the sentence too, and "Licht aus" would switch both rooms.
         The room where the voice is louder keeps it."""
+        if not (self.called or any(mic.stream and mic.stream.called for mic in self.manager.mics.values())):
+            return
         for mic in self.manager.mics.values():
             other = mic.stream
             if (mic is self.mic or other is None or other.ear is None or other.over is not None or other.area_id == self.area_id
-                    or self.loop.time() - other.last > RECENT_S or abs(other.ear.begin - self.ear.begin) > SAME_CALL_S
+                    or self.loop.time() - other.last > RECENT_S or not (self.called or other.called)
+                    or self.called and other.called and abs(other.ear.begin - self.ear.begin) > SAME_CALL_S
                     or not self.ear.same_voice(other.ear)):
                 continue
-            quieter, louder = sorted((self, other), key=lambda stream: stream.ear.level())
+            start, end = max(self.ear.begin, other.ear.begin), min(self.ear.end, other.ear.end)
+            quieter, louder = sorted((self, other), key=lambda stream: stream.loudness(start, end))
             run = self.coordinator.runs.get(quieter.mic.id)
-            if run is None or run.kind != "command" or run.state not in ("collecting", "listening"):
+            if run is None or run.kind == "enroll" or run.state not in ("collecting", "listening"):
                 continue  # Its sentence is already being answered.
             quieter.over, quieter.held = run, None
             self.manager.house.background(self.manager.yield_to(quieter.mic, run, louder.area_id), "next door")
             if quieter is self:
                 return
+
+    def loudness(self, start: float, end: float) -> float:
+        """How loud the voice is in this room: at its loudest board. That one may have lost to a clearer one further away."""
+        room = [mic.stream.ear for mic in self.manager.mics.values()
+                if mic.stream not in (None, self) and mic.stream.ear is not None and mic.stream.area_id == self.area_id
+                and abs(mic.stream.ear.begin - self.ear.begin) <= SAME_CALL_S]
+        return self.ear.level(start, end) * max((self.ear.louder(ear) for ear in room), default=1.0)
 
     def _silent(self) -> None:
         if self.over is not None or self.mic.stream is not self:
@@ -445,10 +458,16 @@ class MicManager:
         coordinator = self.house.coordinator
         if coordinator.runs.get(mic.id) is not run:
             return
+        area = self.house.areas.get(area_id)
+        reason = f"Derselbe Satz war im Bereich {area.name if area else '?'} lauter, er gilt dort"
+        if run.kind == "followup" and (here := self.house.areas.get(run.area_id)) is not None:
+            coordinator._replace_run(mic.id)
+            self.send(mic, "RUN_END")
+            await coordinator._drop(here, run, reason)  # The window for a reply stays open here.
+            return
         await coordinator.on_stop(mic, True)
         self.send(mic, "RUN_END")
-        area = self.house.areas.get(area_id)
-        coordinator._nothing(mic, f"Derselbe Satz war im Bereich {area.name if area else '?'} lauter, er gilt dort")
+        coordinator._nothing(mic, reason)
 
     def _ask_for_microphone(self, mic: Mic, client: Any) -> None:
         """The same subscription once more, on the same connection (see RESUBSCRIBE_S)."""
