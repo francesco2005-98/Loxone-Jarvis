@@ -432,3 +432,13 @@ def test_a_question_of_the_world_heard_well_asks_nobody_else(eval_house):
         found = ear._judged(house, area, [ear.Reading(heard, dict.fromkeys(ear._WEIGHTS, 0.0), ear._UNASKED, True)])
         heard_well = SimpleNamespace(confidence=-0.15, readings=[Heard(heard, -1.0, 9)])
         assert ear._for_gemini(house, found, heard_well, heard) is not asked, heard
+
+
+def test_a_rescued_order_has_to_begin_like_the_recording_and_say_what_to_do():
+    assert ear._fits("mach die garade auf was kann ich heute abend", "", "mach die garage auf")
+    assert ear._fits("macht im wohnzimmer das licht angehen wer hat", "", "mach im wohnzimmer das licht an")
+    assert not ear._fits("wo man nicht kann", "nur weil ich kann", "licht an")
+    assert not ear._fits("nicht im arbeitszimmer", "", "licht im arbeitszimmer")
+    assert not ear._fits("weizen das licht im büro entscheiden", "kannst hoch zum neunzehn uhr lass ich den büro entscheiden",
+                         "kannst du mit etwas licht im büro einschalten")
+    assert not ear._aimless("licht in der küche anknipsen")

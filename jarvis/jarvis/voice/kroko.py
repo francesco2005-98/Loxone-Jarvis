@@ -75,6 +75,9 @@ class Heard:
 
 
 class Kroko:
+    # What the networks said about the last recording: (which one, {(frame, context): (blank, likely tokens)}).
+    _last: tuple = (lambda: None, {})
+
     def __init__(self, folder: Path, threads: int = 4):
         import onnxruntime as ort
 
@@ -93,8 +96,6 @@ class Kroko:
         self._states = [(i.name, i.shape, np.float32 if "float" in i.type else np.int64) for i in self._encoder.get_inputs()[1:]]
         self._after: dict[tuple[int, int], np.ndarray] = {}
         self._habit: dict[tuple[int, int], np.ndarray] = {}
-        # What the networks said about the last recording: (which one, {(frame, context): (blank, likely tokens)}).
-        self._last: tuple = (lambda: None, {})
         self._lock = threading.Lock()  # what was worked out once is kept, and two rooms may ask at a time
 
     def encode(self, sounds: list[np.ndarray]) -> np.ndarray:

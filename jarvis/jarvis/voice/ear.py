@@ -327,6 +327,7 @@ def choose(found: list[Reading], transcript: "Transcript", second: bool = False)
             sure = sure and ahead >= _AHEAD and (best.plainly or best.clues["off"] <= _MENDED)
             sure = sure and (not _numbers(key) or _numbers(key) == _numbers(first) and transcript.confidence >= _NUMBERS_CLEAR)
             sure = sure and _swallowed(found, best) is None and not grammar.invented(first, key)
+            sure = sure and (best.plainly or not _aimless(key))
             sure = sure and len(key.split()) < _LONG  # A "wenn" that was cut off, or an order in the middle of a story.
         if best.plainly and best.verdict.open and transcript.confidence >= _SURE:
             sure = True
@@ -345,7 +346,7 @@ def choose(found: list[Reading], transcript: "Transcript", second: bool = False)
         if plain is None or not (plain.verdict.orders or plain.verdict.critical):
             return Choice(plain, True)
         best, acts, key, ahead = plain, True, first, _AHEAD_SECOND  # Heard as an order all the same: only if both did.
-    if acts and (late and _HEADLESS.match(key) or _more_in_front(wording.plain(best.other), key)):
+    if acts and (late and _HEADLESS.match(key) or not best.plainly and _aimless(key) or _more_in_front(wording.plain(best.other), key)):
         return Choice(best, False)
     return Choice(best, not acts or (
         ahead >= _AHEAD_SECOND and _clear_numbers(first, key) and _numbers(key) == _numbers(wording.plain(best.other)) and not _against(key, wording.plain(best.other))
@@ -475,6 +476,7 @@ _ANY_LIGHT = {"große", "großes", "kleine", "kleines", "ganze", "danach", "nur"
 _LAMP_END = re.compile(r"(?:licht|lampe|leuchte|strahler)(?:e|er|n|en)?$")
 _ALIKE = 0.25  # how far the name of a lamp may be from a real one, for each sound
 _TALKED_OVER = -0.25  # so unsure that another voice may lie over the sentence
+_BEGUN = 0.5
 _OPEN = -0.2  # with this and no word of the house in it, a question goes to Gemini as it is
 _SMALL = {"ist", "sind", "war", "hat", "haben", "gibt", "wird", "soll", "wie", "was", "wer", "wann", "wo", "warum", "welche", "welcher", "welches", "viel", "viele", "lange",
           "der", "die", "das", "den", "dem", "ein", "eine", "einen", "es", "und", "in", "im", "am", "an", "auf", "von", "zu", "bei", "beim", "mit", "für", "nach",
@@ -620,6 +622,23 @@ def _nearest(house: "House", area: "Area", net: grammar.Network, text: str) -> s
 
 
 # ------------------------------------------------------------------------------ the step itself
+def _fits(first: str, other: str, key: str) -> bool:
+    """Whether a rescued order began the way the recording did, says what to do, and keeps every "um 19 Uhr" that was heard."""
+    size, starts = len(grammar.as_sounds(key)), []
+    for text in filter(None, (first, other)):  # What came long after the order was the television.
+        words = text.split()
+        while len(words) > 1 and len(grammar.as_sounds(" ".join(words[:-1]))) >= size:
+            words.pop()
+        starts.append(" ".join(words))
+    begun = min((grammar.distance(grammar.as_sounds(text)[: size + 2], key) for text in starts), default=0.0)
+    return begun <= _BEGUN * size and not _aimless(key) and all(set(_KEEPS.findall(text)) <= set(_KEEPS.findall(key)) for text in starts)
+
+
+def _aimless(key: str) -> bool:
+    """ "Licht im Büro" would switch it on. When it was not plainly heard, the end is missing and it may have been "aus"."""
+    return bool(re.fullmatch(r"(?:das )?(?:licht|lichter|lampe|lampen) (?:im|am|in der|auf der) [\w-]+(?: bitte)?", key))
+
+
 def _for_gemini(house: "House", found: list[Reading], transcript: "Transcript", plainly: str) -> bool:
     """A question of the world, heard well enough: no reading of it means anything in this house, so nobody else is asked."""
     said = wording.plain(plainly)
@@ -654,7 +673,8 @@ def _listen(house: "House", area: "Area", transcript: "Transcript", session) -> 
     if again and (verdict := house.judge.ask([again], area, session)[0]) and (verdict.orders or verdict.critical):
         first = next((wording.plain(r.text) for r in found if r.plainly), "")
         # What was too doubtful a moment ago is no better for being heard twice.
-        if taken is not None and taken.verdict.does == verdict.does or not _clear_numbers(first, wording.plain(again)):
+        if (taken is not None and taken.verdict.does == verdict.does or not _clear_numbers(first, wording.plain(again))
+                or not _fits(first, wording.plain(other or ""), wording.plain(again))):
             again = None
     return again, "rescue"
 
