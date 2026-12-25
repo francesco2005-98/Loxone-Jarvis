@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from . import quick
+from . import quick, saying
 from .tools import Pending
 
 TEACH = re.compile(r"merk(?:e)? dir[,: ]+(.{2,60}?) bedeutet (?:die )?(?:szene|stimmung) (.{1,60})", re.I)
@@ -37,7 +37,7 @@ class SceneNames:
         if len(entries) != 1:
             return "Ich finde dafür keine eindeutige freigegebene Szene.", None
         entry = entries[0]
-        question = f"Soll ich mir „{name}“ hier für die Szene {command.scene} in {entry.room or area.name} merken?"
+        question = f"Soll ich mir „{name}“ hier für die Szene {command.scene} {saying.room_phrase(entry.room) if entry.room else "in " + area.name} merken?"
         state = dict(area=area.id, name=name, uuid=entry.uuid, scene=command.scene)
         return question, Pending("learn_scene", question, state=state, person_id=person_id)
 
