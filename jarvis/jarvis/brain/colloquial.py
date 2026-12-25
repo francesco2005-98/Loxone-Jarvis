@@ -175,9 +175,12 @@ _DONE = re.compile(r"\b(?:an|aus|ein|auf|zu|hoch|runter|heller|dunkler|wärmer|k
 _WEAK_WORDS = re.compile(r"\b(?:bitte|mal|doch|eben|kurz|danke|jetzt)\b")
 
 
-@lru_cache(maxsize=4)
-def _compiled(rooms: tuple[str, ...]) -> list[tuple[re.Pattern, str]]:
-    names = "|".join(re.escape(r) for r in sorted(rooms, key=len, reverse=True)) or r"(?!)"
+# The rules know rooms only as a mark ("licht im zzab an"). So they are compiled once at the start, for every house.
+_MARK = r"zz[a-z]{2}"
+
+
+def _compile() -> list[tuple[re.Pattern, str]]:
+    names = _MARK
     place = rf"(?:{_PREP} (?:{names})|hier(?: drin| drinnen)?)"
     out = []
     for rule, meaning in _RULES:
@@ -194,6 +197,9 @@ def _compiled(rooms: tuple[str, ...]) -> list[tuple[re.Pattern, str]]:
 
         out.append((re.compile(re.sub(r"\{([a-z]+\d?)\}", slot, rule)), meaning))
     return out
+
+
+_PATTERNS = _compile()
 
 
 def _whole(text: str, rules: list[tuple[re.Pattern, str]], phrase, asked: bool = False, alone: bool = True) -> str | None:
@@ -234,10 +240,18 @@ def meant(text: str, rooms: dict[str, str], keep: frozenset[str] = frozenset()) 
 @lru_cache(maxsize=512)
 def _meant(text: str, named: tuple[tuple[str, str], ...], keep: frozenset[str]) -> str | None:
     rooms = dict(named)
-    rules = _compiled(tuple(rooms))
+    rules, spoken = _PATTERNS, sorted(rooms, key=len, reverse=True)
+    marks = {name: f"zz{chr(97 + i // 26 % 26)}{chr(97 + i % 26)}" for i, name in enumerate(spoken)}
+    rooms_in = re.compile(rf"\b(?:{'|'.join(map(re.escape, spoken)) or '(?!)'})\b")
+
+    def marked(words: str) -> str:
+        return rooms_in.sub(lambda m: marks[m[0]], words)
+
+    def named_again(words: str) -> str:
+        return re.sub(rf"\b{_MARK}\b", lambda m: next((n for n, mark in marks.items() if mark == m[0]), m[0]), words)
 
     def phrase(spoken: str) -> str:
-        return saying.room_phrase(rooms[spoken]).lower()
+        return saying.room_phrase(rooms[named_again(spoken)]).lower()
 
     # "Lichtküche an", "Das Lichtesszimmer": two words the recognition wrote as one.
     apart = re.sub(rf"\b(licht|beleuchtung|rollos?|heizung)({'|'.join(re.escape(r) for r in rooms if len(r) > 2) or '(?!)'})\b", r"\1 \2", text, flags=re.I)
@@ -247,13 +261,13 @@ def _meant(text: str, named: tuple[tuple[str, str], ...], keep: frozenset[str]) 
     basic = normalize.basic(apart)
     for form in dict.fromkeys((said, basic, normalize._compounds(said, rooms, saying.room_phrase, keep))):
         form = re.sub(rf"^{normalize.WAKE}\b\s*|\s*\b{normalize.WAKE}$", "", form)
-        if (whole := _whole(" ".join(_WEAK_WORDS.sub(" ", form).split()), rules, phrase, "?" in text)) is not None:
-            return whole
+        if (whole := _whole(marked(" ".join(_WEAK_WORDS.sub(" ", form).split())), rules, phrase, "?" in text)) is not None:
+            return named_again(whole)
     if apart != text:
         return apart
-    parts = re.split(r" und (?:dann )?", " ".join(_WEAK_WORDS.sub(" ", basic).split()))
+    parts = re.split(r" und (?:dann )?", marked(" ".join(_WEAK_WORDS.sub(" ", basic).split())))
     if not 1 < len(parts) < 4:
         return None
     # "Licht in Küche, Bad und Flur aus": "Flur aus" is an order of its own only when the part before it is complete.
     found = [_whole(part, rules, phrase, alone=all(_DONE.search(p) for p in parts[:i])) for i, part in enumerate(parts)]
-    return " und ".join(new or part for new, part in zip(found, parts, strict=True)) if any(found) else None
+    return named_again(" und ".join(new or part for new, part in zip(found, parts, strict=True))) if any(found) else None

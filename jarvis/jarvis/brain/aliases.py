@@ -56,6 +56,7 @@ class Aliases:
         if self.learned:
             self.files.insert(1, self.learned)
         self._stamp: tuple = ()
+        self._rooms_of: tuple | None = None
         self._words = Words()
 
     def _current(self) -> tuple:
@@ -91,14 +92,18 @@ class Aliases:
     # ------------------------------------------------------------------ lookups
     def room_names(self, known_rooms: list[str]) -> dict[str, str]:
         """Spoken name -> Loxone room, for the rooms that exist. A room is always its own name."""
+        words, asked = self.words, tuple(known_rooms)
+        if self._rooms_of is not None and self._rooms_of[0] is words and self._rooms_of[1] == asked:
+            return dict(self._rooms_of[2])  # Asked ten times for one sentence, and the rooms hardly ever change.
         known = {key(room): room for room in known_rooms if room}
         out = dict(known)
-        for room, spoken in self.words.rooms.items():
+        for room, spoken in words.rooms.items():
             target = known.get(key(room))
             if target is None:
                 continue
             for word in spoken:
                 out.setdefault(key(word), target)
+        self._rooms_of = (words, asked, dict(out))
         return out
 
     def floor(self, word: str) -> list[str] | None:
