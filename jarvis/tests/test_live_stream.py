@@ -112,3 +112,20 @@ def test_a_whole_order_needs_only_a_short_pause(house, monkeypatch):
     sim.run(go)
     assert waited["Licht an"] < 0.68 and waited["Rollo zu"] > waited["Licht an"] + 0.1
     assert [text for _, text in sim.handled] == ["Licht an", "Rollo zu", "Licht an im Flur"]
+
+
+def test_large_sound_is_announced_to_the_browser(house):
+    from jarvis.voice.live import LiveSession
+
+    sent = []
+
+    async def go():
+        async def send(message):
+            sent.append(message)
+
+        live = LiveSession(house, send)
+        await live.send({"type": "reply", "audio": "A" * 50_000})
+        await live.send({"type": "reply", "audio": "A" * 100})
+
+    asyncio.run(go())
+    assert [m["type"] for m in sent] == ["sending", "reply", "reply"] and sent[0]["bytes"] == 50_000

@@ -5,6 +5,7 @@ import os
 
 import pytest
 
+from jarvis.brain.tools import Pending
 from jarvis.voice import mics as mics_module
 
 from .sim_boards import CHUNK_S, Sim
@@ -123,3 +124,43 @@ def test_storm_over_bad_radio(house, monkeypatch, seed):
 
     sim.run(go)
     assert len(clear) == 6 and not sim.failures
+
+
+@pytest.mark.parametrize("gap", [1.5, 3.0])
+@pytest.mark.parametrize("late", [False, True])
+def test_a_question_survives_a_torn_answer(house, monkeypatch, gap, late):
+    """The yes to the gate had a hole: it is not taken for a yes, and the one said again is heard without "Jarvis".
+    The question does not live longer for it."""
+    sim = Sim(house, monkeypatch, 1, areas=(1,))
+    house.settings.update({"voice.followup_s": 20})
+    area, coordinator, heard = house.areas.list()[0].id, house.coordinator, []
+
+    async def answer(session, where, text, *args, **kwargs):
+        heard.append((text, session.pending is not None))
+        if len(heard) > 1:
+            return "Gut.", []
+        session.pending = Pending("control", "Soll ich das Garagentor öffnen?", [], lang="de", created=sim.loop.time())
+        return session.pending.question, []
+
+    coordinator.handle_text = answer
+
+    async def go():
+        sim.say(area, "Garagentor auf")
+        while not (run := coordinator.runs.get("m1")) or run.kind != "followup":
+            await asyncio.sleep(0.05)
+        asked = coordinator.session(area).pending.created
+        await asyncio.sleep(7 if late else 0)
+        sim.say(area, "Ja bitte", wake=False, length=1.5)
+        await asyncio.sleep(0.9)
+        sim.boards[0].gap_until = sim.loop.time() + gap
+        await asyncio.sleep(8)
+        assert heard == [("Garagentor auf", False)] and sim.player.played[-1][2] == AGAIN
+        assert sim.loop.time() < coordinator.session(area).followup_until <= asked + 30
+        await asyncio.sleep(max(0, asked + 30.5 - sim.loop.time()) if late else 0)
+        sim.say(area, "Ja bitte", wake=False)
+        await asyncio.sleep(5)
+        await sim.settle(60)
+
+    sim.run(go)
+    assert heard[1:] == ([] if late else [("Ja bitte", True)])
+    assert not sim.failures, sim.failures

@@ -14,6 +14,9 @@ const LOST_MS = 3000;
 // So after a silence the server is asked for a sign of life, and has this long to answer.
 const SILENCE_MS = 5000;
 const ANSWER_MS = 2500;
+// While an answer is prepared or on its way the sign of life may be queued behind it.
+const BUSY_MS = 10000;
+const SLOWEST = 25; // bytes per ms, 200 kbit/s
 const CAPTION_MS = 12000;
 
 const installed = () =>
@@ -60,6 +63,8 @@ export default function live(view, ctx) {
   let hangUp = () => {};
   let asked = 0;
   let heardAt = 0;
+  let arrivesUntil = 0; // sound announced by the server is still on its way
+  let again = null; // tries the lost microphone at once
   let retry = 0;
   let phase = "connecting";
   let menuTimer = 0;
@@ -180,6 +185,10 @@ export default function live(view, ctx) {
       return;
     }
     if (audio && audio.state !== "running") audio.resume();
+    if (again) {
+      again();
+      return;
+    }
     toggleMenu();
   });
   panel.addEventListener("click", (event) => {
@@ -284,15 +293,21 @@ export default function live(view, ctx) {
   // Unplugged, or taken by a call. The page would go on looking awake and hear nothing.
   async function microphoneGone() {
     closeMicrophone();
-    while (!stopped && !stream) {
+    for (let tries = 0; !stopped && !stream; tries++) {
       try {
         await openMicrophone();
         if (notice.dataset.kind === "mic") showNotice(null);
-      } catch {
+      } catch (err) {
         closeMicrophone();
+        // iOS may ask for the permission at every try, and a refusal does not change by itself: then a tap decides.
+        const tap = isIos() || (err && err.name === "NotAllowedError");
         notice.dataset.kind = "mic";
-        showNotice([h("div", { class: "big" }, "Mikrofon nicht mehr verfügbar"), h("p", {}, "Es wird weiter versucht.")]);
-        await new Promise((done) => setTimeout(done, 2000));
+        showNotice([h("div", { class: "big" }, "Mikrofon nicht mehr verfügbar"), h("p", {}, tap ? "Tippen, um es erneut zu versuchen." : "Es wird weiter versucht.")]);
+        await new Promise((done) => {
+          again = done;
+          if (!tap) setTimeout(done, Math.min(2000 * 2 ** Math.max(0, tries - 1), 30000));
+        });
+        again = null;
       }
     }
     if (stopped) closeMicrophone();
@@ -300,10 +315,25 @@ export default function live(view, ctx) {
 
   // Back from the background, or in another network: is anybody still there?
   function checkLine() {
-    if (!ws || ws.readyState !== 1) return;
-    clearTimeout(asked);
+    if (!ws || ws.readyState !== 1 || asked) return;
     ws.send(JSON.stringify({ type: "hello", area: localStorage.getItem(AREA_KEY) || "" }));
-    asked = setTimeout(hangUp, ANSWER_MS);
+    expectAnswer();
+  }
+
+  function expectAnswer() {
+    clearTimeout(asked);
+    const busy = phase === "thinking" || phase === "speaking" ? BUSY_MS : ANSWER_MS;
+    asked = setTimeout(hangUp, Math.max(busy, arrivesUntil - Date.now()));
+  }
+
+  function answered() {
+    clearTimeout(asked);
+    asked = 0;
+  }
+
+  function arriving(bytes) {
+    arrivesUntil = Date.now() + ANSWER_MS + bytes / SLOWEST;
+    if (asked) expectAnswer();
   }
 
   async function connect() {
@@ -326,8 +356,11 @@ export default function live(view, ctx) {
       delete notice.dataset.kind;
       ws.send(JSON.stringify({ type: "hello", area: localStorage.getItem(AREA_KEY) || "" }));
     };
+    ws.onsize = (bytes) => bytes > 20000 && arriving(bytes);
     ws.onmessage = (event) => {
       heardAt = Date.now();
+      arrivesUntil = 0;
+      answered(); // Whatever it is, the line lives.
       let msg;
       try {
         msg = JSON.parse(event.data);
@@ -344,7 +377,8 @@ export default function live(view, ctx) {
       if (ended) return;
       ended = true;
       clearTimeout(patience);
-      clearTimeout(asked);
+      answered();
+      arrivesUntil = 0;
       if (stopped) return;
       setPhase("connecting");
       // A short break heals unnoticed, a longer one must be visible: a silent tablet looks like a deaf one.
@@ -369,8 +403,8 @@ export default function live(view, ctx) {
   }
 
   function onMessage(msg) {
-    if (msg.type === "ready") {
-      clearTimeout(asked);
+    if (msg.type === "sending") {
+      arriving(msg.bytes);
     } else if (msg.type === "state") {
       setPhase(msg.phase);
     } else if (msg.type === "stop") {
@@ -476,6 +510,7 @@ export default function live(view, ctx) {
     relayout: () => place(true),
     destroy() {
       stopped = true;
+      if (again) again();
       clearInterval(clockTimer);
       clearInterval(pulse);
       clearTimeout(retry);

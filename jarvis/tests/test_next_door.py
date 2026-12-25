@@ -35,6 +35,19 @@ class Voice:
         return np.clip(out, -32768, 32767).astype("<i2").tobytes()
 
 
+def fan_at(sim, gains, noises):
+    """Per board: how loud the voice and how loud the noise is."""
+    rng = np.random.default_rng(3)
+
+    def sound_at(board):
+        number, total = sim.boards.index(board), np.zeros(int(16000 * CHUNK_S))
+        for start, voice, _ in sim.speakers:
+            total += np.frombuffer(voice.piece(sim.loop.time() - start, gains[number], rng), dtype="<i2")
+        return np.clip(total + rng.normal(0, noises[number], total.size), -32768, 32767).astype("<i2").tobytes()
+
+    sim.sound_at = sound_at
+
+
 def house_of(house, monkeypatch, seed, areas):
     sim = Sim(house, monkeypatch, seed, areas=areas)
     noise = np.random.default_rng(seed)
@@ -98,3 +111,39 @@ def test_a_television_next_door_does_not_make_that_room_the_louder_one():
         loud = np.frombuffer(voice.piece(number * CHUNK_S, 0.15, rng), dtype="<i2") + rng.normal(0, 1500, int(16000 * CHUNK_S))
         far.feed(loud.astype("<i2").tobytes(), number * CHUNK_S)
     assert near.level() > far.level()
+
+
+@pytest.mark.parametrize("seed", range(5))
+@pytest.mark.parametrize("far", [0.25, 0.35])
+def test_a_room_counts_with_its_loudest_board(house, monkeypatch, seed, far):
+    """The board beside the speaker stands next to a fan, so the far, clear one listens on. The room is still this one."""
+    sim = house_of(house, monkeypatch, seed, (2, 1))
+    here, there = [a.id for a in house.areas.list()]
+    fan_at(sim, [far, 1.0, 0.4], [20, 900, 20])
+
+    async def go():
+        call(sim, Voice(seed), "Licht aus", {here: 1.0, there: 0.4})
+        await asyncio.sleep(20)
+
+    sim.run(go)
+    assert sim.handled == [(here, "Licht aus")]
+
+
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("gains", [(1.0, 0.35), (0.35, 1.0)])
+def test_a_room_that_waits_for_a_reply_does_not_double_the_order(house, monkeypatch, seed, gains):
+    """The microphone of the first room is open without "Jarvis" while the board next door wakes."""
+    sim = house_of(house, monkeypatch, seed, (1, 1))
+    house.settings.update({"voice.free_followup": True})
+    here, there = [a.id for a in house.areas.list()]
+
+    async def go():
+        call(sim, Voice(seed), "Licht an", {here: 1.0})
+        while not (run := house.coordinator.runs.get("m1")) or run.kind != "followup":
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.5)
+        call(sim, Voice(seed + 50), "Jarvis, Rollo zu", {here: gains[0], there: gains[1]})
+        await asyncio.sleep(20)
+
+    sim.run(go)
+    assert [area for area, text in sim.handled if "Rollo" in text] == [here if gains[0] > gains[1] else there]

@@ -28,9 +28,17 @@ export function api(path, options = {}) {
   return running.get(key);
 }
 
-async function request(path, { method = "GET", body, raw = false, timeout = 0 } = {}) {
+// AbortSignal.timeout is missing on tablets with Safari below 16.
+function abortAfter(ms) {
+  const control = new AbortController();
+  setTimeout(() => control.abort(), ms);
+  return control.signal;
+}
+
+// onsize hears how many bytes are coming, before they are there.
+async function request(path, { method = "GET", body, raw = false, timeout = 0, onsize } = {}) {
   const options = { method, headers: {}, credentials: "same-origin", cache: "no-store" };
-  if (timeout) options.signal = AbortSignal.timeout(timeout);
+  if (timeout) options.signal = abortAfter(timeout);
   if (method !== "GET") options.headers["X-Jarvis"] = "1";
   if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
@@ -42,6 +50,7 @@ async function request(path, { method = "GET", body, raw = false, timeout = 0 } 
   } catch {
     throw new ApiError("Keine Verbindung zum Server.", 0);
   }
+  if (onsize) onsize(Number(res.headers?.get("content-length")) || 0);
   if (res.status === 401 && !["/login", "/password"].includes(path)) {
     window.dispatchEvent(new CustomEvent("jarvis:logout"));
   }
@@ -103,7 +112,7 @@ export class HttpVoice {
       this.readyState = 1;
       if (this.onopen) this.onopen();
       while (this.readyState === 1) {
-        const { messages } = await api(`/live/voice/${this.id}`, { timeout: WAIT_MS + POST_MS });
+        const { messages } = await api(`/live/voice/${this.id}`, { timeout: WAIT_MS + POST_MS, onsize: (bytes) => this.onsize && this.onsize(bytes) });
         for (const msg of messages) if (this.readyState === 1 && this.onmessage) this.onmessage({ data: JSON.stringify(msg) });
       }
     } catch {
@@ -114,7 +123,7 @@ export class HttpVoice {
   async post(data) {
     const res = await fetch(`/api/live/voice/${this.id}`, {
       method: "POST", body: data, credentials: "same-origin", cache: "no-store", keepalive: typeof data === "string",
-      signal: AbortSignal.timeout(POST_MS),
+      signal: abortAfter(POST_MS),
       headers: { "X-Jarvis": "1", "Content-Type": typeof data === "string" ? "application/json" : "application/octet-stream" },
     });
     if (!res.ok) throw new Error(String(res.status));
