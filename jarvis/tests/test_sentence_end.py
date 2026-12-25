@@ -4,6 +4,7 @@ import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
 import pytest
 
 from jarvis.voice.arbitration import Phase
@@ -274,3 +275,58 @@ def test_a_sentence_does_not_end_at_the_moment_the_next_word_begins():
     assert ep.silence_ms == 0, "perhaps the next word"
     ep.feed(tone(0.03, 20))
     assert ep.silence_ms >= 500, "it was only a crackle"
+
+
+def test_abandoned_second_looks_do_not_queue_up_before_the_whole_sentence(home):
+    """Several pauses in one sentence: the larger model worked through every abandoned piece before the whole sentence."""
+    from types import SimpleNamespace
+
+    from jarvis.voice import coordinator as module
+    from jarvis.voice.second import SecondEars
+
+    house, area, _ = home
+    coordinator, busy, release, worked = house.coordinator, threading.Event(), threading.Event(), []
+
+    class Engine:
+        def create_stream(self):
+            return SimpleNamespace(accept_waveform=lambda rate, audio: worked.append(len(audio)), result=SimpleNamespace(text="Licht an"))
+
+        def decode_stream(self, stream):
+            busy.set()
+            release.wait(5)
+
+    second = object.__new__(SecondEars)
+    second._engine, second._lock, second._pace = Engine(), threading.Lock(), 0.0
+
+    class Ears:
+        kroko = None
+
+        def transcribe(self, pcm, **kwargs):
+            return Transcript(str(len(pcm)), "de", 0.0, 0.0)
+
+    async def settle(house_, area_id, transcript, *rest):
+        await asyncio.to_thread(second.listen, np.zeros(int(transcript.text), np.float32))
+        return transcript
+
+    house.stt = Ears()
+    before, module.ear.settle = module.ear.settle, settle
+
+    async def go():
+        first = asyncio.ensure_future(coordinator._transcribe(bytes(1000), area.id))
+        await asyncio.to_thread(busy.wait, 5)
+        first.cancel()
+        for size in (2000, 3000):
+            piece = asyncio.ensure_future(coordinator._transcribe(bytes(size), area.id))
+            await asyncio.sleep(0.1)  # its second look waits for the model
+            piece.cancel()
+        whole = asyncio.ensure_future(coordinator._transcribe(bytes(4000), area.id))
+        await asyncio.sleep(0.1)
+        release.set()
+        return (await asyncio.wait_for(whole, 5))[1].text
+
+    try:
+        assert asyncio.run(go()) == "4000"
+    finally:
+        release.set()
+        module.ear.settle = before
+    assert worked == [1000, 4000]

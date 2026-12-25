@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .timing import go_on
+
 if TYPE_CHECKING:
     from .wording import Wording
 
@@ -140,6 +142,7 @@ class Kroko:
     def listen(self, sound: np.ndarray, wording: "Wording | None" = None, *, lean: "Lean | None" = None, paths: int = 8) -> list[Heard]:
         """The likeliest readings, best first. With `wording` sentences of this house are preferred."""
         with self._lock:
+            go_on()
             return self._search(sound, wording, lean, paths)
 
     def _search(self, sound: np.ndarray, wording: "Wording | None", lean: "Lean | None", paths: int) -> list[Heard]:

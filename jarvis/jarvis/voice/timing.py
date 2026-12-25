@@ -1,9 +1,12 @@
 """Monotonic timing of one voice turn, including the actual WebSocket write."""
 
+import asyncio
 from collections import deque
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from threading import Event
 from time import monotonic, time
 from uuid import uuid4
 
@@ -82,3 +85,31 @@ def mark(stage, detail=""):
     trace = voice_trace.get()
     if trace is not None:
         trace.mark(stage, detail)
+
+
+_given_up: ContextVar[Event | None] = ContextVar("given_up", default=None)
+
+
+class GivenUp(Exception):
+    """Nobody waits for this recognition any more: the speaker went on."""
+
+
+@contextmanager
+def until_given_up() -> Iterator[None]:
+    """Cancelling a task does not stop the thread that works for it. What runs in here learns of it at the next go_on()."""
+    given_up = Event()
+    token = _given_up.set(given_up)
+    try:
+        yield
+    except asyncio.CancelledError:
+        given_up.set()
+        raise
+    finally:
+        _given_up.reset(token)
+
+
+def go_on() -> None:
+    """Called in a thread once it is its turn at a model. Abandoned work waiting there held up the whole sentence."""
+    given_up = _given_up.get()
+    if given_up is not None and given_up.is_set():
+        raise GivenUp
