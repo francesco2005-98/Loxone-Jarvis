@@ -10,6 +10,7 @@ import logging
 import time
 from datetime import datetime, timedelta
 from collections import deque
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +34,7 @@ from ..brain.tools import Pending, Turn
 from ..people import ENROLL_SENTENCES
 from ..location import sun_times
 from . import ear
+from .ahead import Ahead, Rehearsed
 from .arbitration import ARBITRATION_WINDOW, AreaSession, Offer, Phase, rms
 from .speaker import identify, profile_from
 from .correct import correct
@@ -53,7 +55,8 @@ SUGGEST_WAIT = 0.0
 SUGGEST_COOLDOWN = {"reserved": 600.0, "active": 120.0}
 OFFER_YES = {"gerne", "klar", "sicher", "unbedingt", "bitte", "jo", "jep", "sure", "please", "yeah"}
 OFFER_FOLLOWUP_MIN = 6.0
-# Recognition starts on a short pause and is kept if the pause turns into the end of the sentence.
+# Recognition starts on a short pause and is kept if the pause turns into the end of the sentence. Not sooner: with
+# 150 or 200 ms of the room after the last word Kroko wrote down more sentences wrongly, and one more light went out.
 SPECULATE_MS = 250
 # After the announcement the room still rings. A wake in that window is his own voice.
 QUIET_AFTER_SPEECH = 0.7
@@ -81,8 +84,24 @@ ENROLL_IDLE_S = 60.0
 _EARLY_READINGS = {"time", "date", "timer_left", "status", "temp"}
 # The lowest level "dunkler" dims a light to; switching off is "Licht aus".
 MIN_DIM = 5
-# Silence that ends a complete local order (see _fast_order). The full pause is voice.end_silence_ms.
+# Silence that ends a sentence nothing can be wrong about: the time, a temperature. Live also ends its orders with it.
+# The full pause is voice.end_silence_ms.
 FAST_END_MS = 400
+# The same for other answers from here and for a whole order with one clear target (see _fast_order). Orders are given with a
+# breath in the middle ("Mach das Licht im Flur an … und im Bad auch"): at 400 ms more of them switched the wrong thing,
+# and the answer is hardly ever ready sooner than this.
+KNOWN_END_MS = 550
+# "Stell den Timer auf …": a sentence that cannot end here gets this long to go on.
+OPEN_END_MS = 1500
+# The full pause is over and the recognition still busy: listening on costs nothing, the answer needs it anyway.
+LOOK_GRACE_MS = 600
+# Words after which something has to follow. "auf", "an" and "zu" end many orders, see _unfinished.
+_GOES_ON = re.compile(r"\b(?:und|oder|aber|sondern|außer|ausser|im|in|vom|von|am|beim|bei|ins|für|um|mit|gegen|nach|der|dem|den|einen|einem|einer|eine|mein|meine|meinen|meinem|meiner|alle|jeden|zum|zur|über|als|ob|dass|weil|wenn|welche[rsnm]?)$")
+_VERB_FIRST = re.compile(r"(?:(?:bitte|kannst du|könntest du|würdest du) )?(?:mach|schalt|dreh|fahr|stell|dimm|setz|zieh|lass|schließ|öffne|erinner|weck)\w*\b")
+_ASKS_OR_ORDERS = re.compile(
+    r"(?:(?:und|ach|sag|sag mal|bitte) )?(?:wie|was|wer|wen|wem|wo|woher|wohin|wann|warum|wieso|weshalb|welche[rsnm]?|ist|sind|hat|haben|gibt|"
+    r"kannst|könntest|würdest|mach|mache|schalte?|stelle?|fahre?|dreh|dimme?|erzähle?|erkläre?|sage?|lies|spiele?|such|erinnere?|weck|setze?|öffne|schließe?)\b")
+_AUF_WHAT = re.compile(r"\b(?:timer|wecker|licht|lampe|heizung|temperatur|helligkeit|lautstärke|dimm\w*|stell\w*)\b.*\bauf$|\b(?:erinner|denk)\w*\b.*\ban$")
 _FAST_KINDS = {"light", "dim", "named", "kind", "shade", "mood", "climate", "color", "white", "slat", "music"}
 # A whole sentence that only asks Jarvis to be quiet, usually right after interrupting him.
 _CANCEL_PLANNED = re.compile(
@@ -118,6 +137,10 @@ STRAY_S = 1.0
 MAX_RUN_S = 40.0
 
 
+# Called with the first words of a recording, before the second look at them.
+_heard_early: ContextVar[Any] = ContextVar("heard_early", default=None)
+
+
 @dataclass
 class Run:
     mic: "Mic"
@@ -130,11 +153,18 @@ class Run:
     spec: asyncio.Future | None = None
     trace: VoiceTrace | None = None
     spec_anchor: int = -1
+    # The pause whose words are written down already, while the second look at them may still run.
+    decoded: int = -1
     gen: int = 0
     # When the board last sent audio (or the run began).
     heard_at: float = field(default_factory=time.monotonic)
-    # The prepared transcript at spec_anchor is a complete local order: a short pause is enough.
-    fast: bool = False
+    # What Jarvis would say to the sentence as heard in this pause (see ahead.py), and for which words.
+    ahead: asyncio.Future | None = None
+    ahead_of: str = ""
+    # The voice of the speaker in the recording of `spec`.
+    who: asyncio.Future | None = None
+    # The dice of this answer: its rehearsal picks the same wording.
+    dice: int = field(default_factory=lambda: random.getrandbits(64))
     # Where the wake word fell: "" in a quiet room, "over" his own voice, "tail" right after it.
     echo: str = ""
     # This wake replaced a sentence that was still being answered.
@@ -166,6 +196,7 @@ class Coordinator:
         self.enroll: dict[str, EnrollJob] = {}
         self.traces = deque(maxlen=512)
         self._prepared = {}
+        self.ahead = Ahead(house)
         self._active_at = float("-inf")
         self.scene_names = SceneNames(house)
         self.routines = Routines(house)
@@ -374,9 +405,18 @@ class Coordinator:
             elif len(session.candidates) == 1:
                 asyncio.get_running_loop().call_later(ARBITRATION_WINDOW, self._decide, mic.area_id, session.window_started)
         self._watch(self.runs.get(mic.id))
+        self.house.background(self.ahead.aside(self._ready_copies), "copies of the house")
         self._phase(mic.area_id)
         self._board(mic, "Weckwort angenommen, hört zu" if wake_word else "Hört ohne Weckwort zu (Nachfrage)")
         return 0
+
+    def _ready_copies(self) -> None:
+        """The copies of the house used up by the last sentence are made again while this one is spoken."""
+        try:
+            self.house.judge.prepare()
+            self.ahead.prepare()
+        except Exception:  # noqa: BLE001 - They are made when they are needed.
+            log.debug("copies of the house not ready", exc_info=True)
 
     def _watch(self, run: Run | None) -> None:
         if run is not None:
@@ -537,11 +577,6 @@ class Coordinator:
         if result != "continue":
             self._finish(run, result)
         elif run.kind != "enroll":
-            ep = run.endpointer
-            if run.fast and run.spec_anchor == ep.last_speech_ms and ep.silence_ms >= FAST_END_MS:
-                mark("fast_end", str(ep.silence_ms))
-                self._finish(run, "end")
-                return
             self._speculate(run)
 
     def _vad(self, noise: int, followup: bool = False) -> VadConfig:
@@ -553,33 +588,118 @@ class Coordinator:
         if not ep.speech_started or not self.house.settings.get("voice.speculative"):
             return
         if run.spec is not None and run.spec_anchor != ep.last_speech_ms:
+            # The sentence went on: what was decided in the last pause no longer holds.
+            self._wait_for(run, int(self.house.settings.get("voice.end_silence_ms")) + LOOK_GRACE_MS)
             # Cancelling to_thread does not stop native decoding. Keep one job per stream.
             if not run.spec.done():
-                return
-            run.spec = None
+                if run.decoded != run.spec_anchor:
+                    return
+                # Only the second look at half a sentence is left. The larger model would take a second or two
+                # for it, and the whole sentence would have to wait.
+                run.spec.cancel()
+            run.spec = run.ahead = run.who = None
         if run.spec is None and ep.silence_ms >= SPECULATE_MS:
             anchor = run.spec_anchor = ep.last_speech_ms
-            run.spec = asyncio.ensure_future(self._transcribe(bytes(run.audio), run.area_id))
+            self._wait_for(run, int(self.house.settings.get("voice.end_silence_ms")) + LOOK_GRACE_MS)
+            token, early = voice_trace.set(run.trace), _heard_early.set(lambda transcript: self._look_ahead(run, anchor, transcript))
+            try:
+                run.spec = asyncio.ensure_future(self._transcribe(bytes(run.audio), run.area_id))
+            finally:
+                voice_trace.reset(token)
+                _heard_early.reset(early)
             run.spec.add_done_callback(lambda done, run=run, anchor=anchor: self._maybe_finish(run, anchor, done))
 
+    @staticmethod
+    def _wait_for(run: Run, silence_ms: int) -> None:
+        """How much silence ends this sentence, as far as is known now."""
+        run.endpointer.config.end_silence_ms = silence_ms
+
+    @staticmethod
+    def _same_pause(run: Run, anchor: int) -> bool:
+        return run.state == "listening" and run.spec_anchor == anchor == run.endpointer.last_speech_ms
+
+    def _look_ahead(self, run: Run, anchor: int, transcript) -> None:
+        """The words are there. While the second look at them still runs, prepare the answer they would get."""
+        run.decoded = anchor
+        if not transcript.usable or run.area_id is None or run.spec_anchor != anchor:
+            return
+        if run.who is None and self.house.speaker.available and self.house.people.profiles():
+            run.who = asyncio.ensure_future(self.who(bytes(run.audio)))
+        woke, rest = split_wake(transcript.text, either=True)
+        text = rest if woke else transcript.text
+        if run.ahead is None or run.ahead_of != text:
+            run.ahead_of = text
+            run.ahead = asyncio.ensure_future(self._rehearse(run, anchor, text))
+            run.ahead.add_done_callback(lambda done: self._rehearsed(run, anchor, done))
+
+    async def _rehearse(self, run: Run, anchor: int, text: str) -> Rehearsed | None:
+        session, area = self.sessions.get(run.area_id), self.house.areas.get(run.area_id)
+        if (area is None or session is None or session.pending is not None or session.affair is not None or not has_words(text)
+                or len(text) > 160 or not self.house.settings.get("brain.quick")):
+            return None
+        person_id = await asyncio.shield(run.who) if run.who is not None else None
+        anrede = self._anrede(Turn(area=area, lang="de", text=text, person_id=person_id))
+        found = await self.ahead.aside(
+            lambda: self.ahead.rehearse(text, area, session, run.dice, anrede) if run.ahead_of == text else None)
+        if found is not None and found.verdict.knows and found.reply and self._same_pause(run, anchor):
+            # Voiced and uploaded now, it can start the moment the sentence is over.
+            self.house.speech.prepare(found.reply, "de", [area])
+        return found
+
+    def _rehearsed(self, run: Run, anchor: int, done: asyncio.Future) -> None:
+        if not done.cancelled() and done.exception() is not None:
+            log.warning("answer not prepared ahead: %s", done.exception())
+        if done is run.ahead and run.spec is not None and run.spec.done():
+            self._maybe_finish(run, anchor, run.spec)
+
     def _maybe_finish(self, run: Run, anchor: int, done: asyncio.Future) -> None:
-        """A finished instant command needs no longer pause: answer right away."""
-        if done.cancelled() or done.exception() is not None:
+        """The sentence so far is understood. That decides how long a pause ends it, and perhaps this one is long enough."""
+        if done.cancelled() or run.spec is not done or not self._same_pause(run, anchor):
             return
-        if run.state != "listening" or run.spec is not done or run.endpointer.last_speech_ms != anchor:
-            return
-        _, transcript = done.result()
-        session = self.sessions.get(run.area_id) if run.area_id else None
-        if transcript.usable and run.area_id:
-            self.prepare(transcript.text, self.house.areas.get(run.area_id))
-        if transcript.usable and self.complete(transcript.text, session):
+        full = int(self.house.settings.get("voice.end_silence_ms"))
+        wait = full
+        if done.exception() is None:
+            _, transcript = done.result()
+            if transcript.usable and run.area_id:
+                self.prepare(transcript.text, self.house.areas.get(run.area_id))
+                self._look_ahead(run, anchor, transcript)
+                wait = self._patience(run, transcript.text, full)
+        self._wait_for(run, wait)
+        if run.endpointer.silence_ms >= wait:
             self._finish(run, "end")
-            return
-        area = self.house.areas.get(run.area_id) if run.area_id else None
-        run.fast = transcript.usable and self._fast_order(transcript.text, session, area)
-        if run.fast and run.endpointer.silence_ms >= FAST_END_MS:
-            mark("fast_end", str(run.endpointer.silence_ms))
-            self._finish(run, "end")
+
+    def _patience(self, run: Run, text: str, full: int) -> int:
+        """Milliseconds of silence that end this sentence: few after a whole order, many where it cannot end."""
+        session, area = self.sessions.get(run.area_id), self.house.areas.get(run.area_id)
+        if session is not None and (session.pending is not None or session.affair is not None):
+            return full  # "Ja … nein, doch nicht."
+        ahead = run.ahead.result() if run.ahead is not None and run.ahead.done() and not run.ahead.cancelled() and run.ahead.exception() is None else None
+        if self.complete(text, session):
+            # "Wie warm ist es … im Schlafzimmer?"
+            asked = quick.parse(text)
+            return min(KNOWN_END_MS if asked and asked.kind in ("temp", "status") and not asked.room else FAST_END_MS, full)
+        if self._fast_order(text, session, area):
+            return min(KNOWN_END_MS, full)
+        if run.ahead is not None and not run.ahead.done():
+            return full + LOOK_GRACE_MS  # A moment later it is known what became of it.
+        if self._unfinished(run.ahead_of or text, ahead):
+            return max(OPEN_END_MS, full)
+        woke, rest = split_wake(text)
+        if ahead is not None and ahead.verdict.orders or _VERB_FIRST.match((rest if woke else text).strip(" .!?,").casefold()):
+            return full  # "Fahr die Jalousie auf … fünfzig Prozent", "Stelle die Heizung an": not one of the plain orders above.
+        if ahead is not None and ahead.verdict.knows and self.house.settings.get("voice.fast_end"):
+            return min(KNOWN_END_MS, full)
+        return full
+
+    @staticmethod
+    def _unfinished(text: str, ahead: Rehearsed | None) -> bool:
+        """Nobody ends a sentence like this. The speaker is still thinking."""
+        words = text.strip(" .!?,").casefold()
+        if _GOES_ON.search(words) or _AUF_WHAT.search(words) or _VERB_FIRST.match(words) and re.search(r" (?:das|die)$", words):
+            return True
+        if ahead is None:
+            return False
+        return ahead.lacks or bool(_VERB_FIRST.match(words)) and not ahead.verdict.knows and len(words.split()) <= 6
 
     def prepare(self, text: str, area: Area | None) -> None:
         """Resolve an ordinary switch during a pause. Only a matching final transcript consumes it."""
@@ -717,6 +837,7 @@ class Coordinator:
 
     async def _transcribe(self, audio: bytes, area_id: str | None = None):
         house = self.house
+        mark("look")
         pcm = high_pass(audio, int(house.settings.get("mic.noise_filter")))
         transcript = await asyncio.to_thread(
             house.stt.transcribe,
@@ -726,7 +847,12 @@ class Coordinator:
             prompt=self._stt_prompt(area_id),
             raw=audio,
         )
-        return pcm, await ear.settle(house, area_id, transcript)
+        mark("decoded")
+        if (early := _heard_early.get()) is not None:
+            early(transcript)
+        transcript = await ear.settle(house, area_id, transcript)
+        mark("settled")
+        return pcm, transcript
 
     async def on_stop(self, mic: "Mic", abort: bool) -> None:
         run = self.runs.get(mic.id)
@@ -795,6 +921,8 @@ class Coordinator:
             self.house.background(self._enroll_step(run, audio, result), "enroll")
             return
         if run.trace:
+            if result == "end" and run.endpointer.silence_ms < int(self.house.settings.get("voice.end_silence_ms")):
+                run.trace.mark("fast_end", str(run.endpointer.silence_ms))
             if run.endpointer.speech_started:
                 run.trace.mark("speech_end", moment=time.monotonic() - run.endpointer.silence_ms / 1000)
             run.trace.mark(result)
@@ -916,12 +1044,18 @@ class Coordinator:
         stats: dict = {}
         stats_token = turn_stats.set(stats)
         try:
-            who = asyncio.ensure_future(self.who(audio))
+            heard_first: list[str] = []
+            ready = run.spec is not None and run.spec_anchor == run.endpointer.last_speech_ms
+            who = run.who if ready and run.who is not None else asyncio.ensure_future(self.who(audio))
             try:
-                if run.spec is not None and run.spec_anchor == run.endpointer.last_speech_ms:
+                if ready:
                     pcm, transcript = await asyncio.wait_for(asyncio.shield(run.spec), STT_TIMEOUT)
                 else:
-                    pcm, transcript = await asyncio.wait_for(self._transcribe(audio, run.area_id), STT_TIMEOUT)
+                    early = _heard_early.set(lambda first: heard_first.append(first.text))
+                    try:
+                        pcm, transcript = await asyncio.wait_for(self._transcribe(audio, run.area_id), STT_TIMEOUT)
+                    finally:
+                        _heard_early.reset(early)
             except asyncio.TimeoutError:
                 mark("error", "stt_timeout")
                 log.error("speech recognition did not answer within %s s", STT_TIMEOUT)
@@ -949,8 +1083,10 @@ class Coordinator:
                 self._phase(run.area_id)
                 return
             said = self._recent_said(area.id)
+            plainly = heard_first[-1] if heard_first else transcript.text
             # Never as the answer to an open question: a gate needs a yes that was really spoken.
-            if run.faint and (session.pending is not None or not transcript.usable
+            # Nor as a guess: the end of "Jarvis" alone was once read as "alles aus" and switched the light.
+            if run.faint and (session.pending is not None or not transcript.usable or not _same_words(plainly, transcript.text)
                               or quick.parse(split_wake(transcript.text, either=True)[1] or transcript.text) is None):
                 self._unheard(run, audio, transcript.text)
                 return
@@ -973,7 +1109,7 @@ class Coordinator:
             if self._own_voice(run, spoken or transcript.text, said):
                 await self._drop(area, run, "Nachhall der letzten Ansage")
                 return
-            if self._blip(run, session) and session.pending is None and quick.parse(spoken) is None:
+            if self._blip(run, session) and session.pending is None and quick.parse(spoken) is None and not self._whole_sentence(run, spoken):
                 await self._drop(area, run, "Zu kurz für einen Befehl")
                 return
             if session.pending is None and _hush(spoken) and not dialog.stops(spoken, session.last_order):
@@ -1032,11 +1168,13 @@ class Coordinator:
                 with measure_switch(transcribed, started - run.endpointer.silence_ms / 1000) as trace:
                     trace.station = run.mic.id
                     async with asyncio.timeout(TURN_TIMEOUT):
+                        random.seed(run.dice)  # The wording that was prepared in the pause.
                         reply, done = await self.handle_text(
                             session, area, spoken, transcript.lang, person_id,
                             followup=followup and not session.awaiting_command, hold=hold
                         )
                 resolved = time.monotonic()
+                mark("answer")
                 brain_ms = int((resolved - brain_started) * 1000)
             switching = trace.measurements()
             if switching:
@@ -1214,6 +1352,14 @@ class Coordinator:
         if run.kind == "followup" or session.pending is not None or not run.endpointer.speech_started:
             return False
         return run.endpointer.speech_ms < MIN_COMMAND_MS
+
+    def _whole_sentence(self, run: Run, text: str) -> bool:
+        """The voice hardly stood out from the room, but these are the words of somebody who wants something: a question
+        or an order from its first word to its last. A scrap from the television starts or ends in the middle."""
+        words = re.sub(r"[^a-zäöüß ]", " ", text.casefold()).split()
+        if len(words) < 3 or self._unfinished(text, None):
+            return False
+        return bool(_ASKS_OR_ORDERS.match(" ".join(words)))
 
     async def _listen_for_command(self, area: Area, run: Run) -> None:
         """The wake word arrived without a sentence yet. Keep the microphone open for it."""
@@ -3040,6 +3186,10 @@ def _echo(heard: str, spoken: str, shortest: int = 8) -> bool:
     if len(heard_words) < shortest or len(spoken_words) < 8:
         return False
     return f" {heard_words} " in f" {spoken_words} " if shortest < 8 else heard_words in spoken_words
+
+
+def _same_words(one: str, other: str) -> bool:
+    return re.findall(r"\w+", one.casefold()) == re.findall(r"\w+", other.casefold())
 
 
 def _hush(text: str) -> bool:
