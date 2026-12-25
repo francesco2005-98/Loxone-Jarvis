@@ -1,0 +1,224 @@
+# Abnahme: Gruppe, Erwartung, Satz. Nicht zum Abstimmen verwenden, siehe README.md.
+# "+" setzt das Gespräch des vorigen Satzes fort. Das Mikrofon steht im Wohnzimmer.
+# tu: genau diese Befehle ("a oder b" je Befehl), mit ";" getrennt, "~" darf sein    frag: Rückfrage, nichts geschaltet
+# sag: Antwort passt zum Ausdruck, nichts geschaltet                  offen: ging an Gemini, nichts geschaltet
+# still: nicht an den Assistenten gerichtet, darf nichts schalten und nichts vormerken
+licht	tu: lc-wz plus	Kannst du mal bitte Licht machen?
+licht	tu: lc-wz changeTo/778	Wir brauchen hier kein Licht mehr.
+licht	tu: lc-bad plus	Im Bad ist es zu dunkel, mach da mal Licht.
+licht	tu: lc-kue changeTo/778	In der Küche kann das Licht aus.
+licht	tu: lc-ess changeTo/778	Esszimmer Licht aus bitte.
+licht	tu: lc-buero changeTo/778	Ich bin im Büro fertig, das Licht kann ausgehen.
+licht	tu: lc-flur plus	Flurlicht an.
+licht	tu: lc-kind plus	Schalt doch bitte im Kinderzimmer die Lampen ein.
+licht	tu: lc-wz-2 on	Ich hätte gern die Stehlampe an.
+licht	tu: lc-wz-3 on	Die LED hinter dem Fernseher bitte einschalten.
+licht	tu: lc-kue-1 on oder lc-kue-1 100	Mach die Arbeitsplatte hell.
+licht	tu: lc-ess-1 off oder lc-ess-1 0	Die Pendelleuchte darf aus.
+licht	tu: lc-bad-1 on	Spiegellicht im Bad an.
+licht	tu: lc-schlaf-1 on	Mach mal links am Bett das Nachttischlicht an.
+licht	tu: lc-schlaf-2 on	Rechter Nachttisch an.
+licht	tu: lc-buero-1 on oder lc-buero-1 100	Schreibtischlampe bitte an.
+licht	tu: sw-terr on	Mach draußen auf der Terrasse Licht.
+licht	tu: sw-garten on	Strahler im Garten an bitte.
+licht	tu: lc-kue changeTo/778; lc-ess changeTo/778	Küche und Esszimmer bitte dunkel machen.
+licht	tu: lc-flur plus; lc-bad plus	Einmal Licht im Flur und im Bad.
+licht	tu: lc-kue changeTo/778; lc-wz plus	Licht in der Küche aus und hier an.
+licht	tu: lc-wz plus	Es ist stockfinster hier drin, mach was an.
+licht	tu: lc-schlaf plus	Könntest du im Schlafzimmer schon mal Licht anmachen, ich gehe gleich hoch.
+dimmen	tu: lc-wz/masterValue 30	Mach das Licht hier auf dreißig Prozent.
+dimmen	tu: lc-kue/masterValue 25	Küche auf ein Viertel dimmen.
+dimmen	tu: lc-ess/masterValue 80	Ich will im Esszimmer achtzig Prozent Licht.
+dimmen	tu: lc-bad/masterValue 15	Bad nur auf fünfzehn Prozent bitte.
+dimmen	tu: lc-ess/masterValue 50	Pack das Licht im Esszimmer auf die Hälfte.
+dimmen	tu: lc-buero-1 70	Die Schreibtischlampe auf siebzig Prozent.
+dimmen	tu: lc-schlaf/masterValue 5	Dimm das Schlafzimmer ganz runter auf fünf Prozent.
+szene	tu: lc-wz changeTo/2	Wir gucken einen Film, mach mal Kinolicht.
+szene	tu: lc-wz changeTo/3	Ich möchte lesen, stell das Licht bitte auf Lesen.
+szene	tu: lc-kue changeTo/1	Küche auf Kochen stellen.
+szene	tu: lc-wz changeTo/4	Mach es hier drin gemütlich.
+szene	tu: lc-ess changeTo/1	Lichtstimmung Essen im Esszimmer.
+beschattung	tu: jal-kue FullUp	Mach den Raffstore in der Küche auf.
+beschattung	tu: jal-schlaf FullUp	Zieh im Schlafzimmer den Rollladen hoch.
+beschattung	tu: jal-kind FullDown	Im Kinderzimmer den Rollladen zumachen.
+beschattung	tu: jal-wzs FullDown; jal-wzw FullDown	Die Sonne blendet, mach die Jalousien zu.
+beschattung	tu: jal-wzs FullDown	Nur die südliche Jalousie runter bitte.
+beschattung	tu: jal-buero FullDown	Im Büro die Beschattung bitte ganz schließen.
+beschattung	tu: jal-buero manualPosition/50	Raffstore im Büro halb runter.
+beschattung	tu: jal-kind manualPosition/30	Rollladen Kinderzimmer auf dreißig Prozent.
+beschattung	tu: jal-schlaf FullUp; jal-kue FullUp	Mach im Schlafzimmer und in der Küche die Rollos auf.
+beschattung	tu: jal-buero FullDown; jal-kind FullDown	Büro und Kinderzimmer verdunkeln.
+klima	tu: irc-bad setComfortTemperature/24.0	Ich will es im Bad vierundzwanzig Grad haben.
+klima	tu: irc-wz setComfortTemperature/20.5	Heizung hier auf zwanzigeinhalb Grad.
+klima	tu: irc-schlaf setComfortTemperature/17.0	Schlafzimmer auf siebzehn Grad stellen.
+klima	tu: irc-kind setComfortTemperature/21.0	Stell die Temperatur im Kinderzimmer auf einundzwanzig.
+klima	tu: irc-buero setComfortTemperature/19.5	Büro neunzehn Komma fünf Grad.
+klima	tu: irc-wz setComfortTemperature/22.5 oder irc-wz setComfortTemperature/22.0	Mir ist kalt, mach es hier wärmer.
+klima	tu: irc-bad setComfortTemperature/22.0	Dreh die Heizung im Bad ein Grad runter.
+haus	sag: 21,4|2[01]	Wie viel Grad haben wir hier gerade?
+haus	sag: 18,6	Ist es im Schlafzimmer kalt?
+haus	sag: 20,9	Welche Temperatur ist im Büro?
+haus	sag: 4,5	Wie kalt ist es draußen?
+haus	sag: \bja\b|offen|geöffnet	Steht das Hoftor noch offen?
+haus	sag: \bja\b|\bzu\b|geschlossen	Hab ich die Garage zugemacht?
+haus	sag: Küche	Wo brennt noch Licht?
+haus	sag: \bnein\b|\baus\b	Ist im Bad das Licht an?
+haus	sag: fenster|offen|gekippt	Sind alle Fenster zu?
+haus	sag: 1,82|kilowatt	Wie viel Strom verbrauchen wir im Moment?
+haus	sag: unscharf|nicht|\baus\b	Ist die Alarmanlage scharf?
+haus	sag: \bja\b|unten|\bzu\b|geschlossen	Ist der Rollladen im Schlafzimmer unten?
+haus	sag: \bja\b|anwesend|jemand|präsenz	Ist gerade jemand im Bad?
+sicher	frag:	Mach mal das Garagentor auf.
+sicher	tu: gate-gar open	+ Ja, kannst du machen.
+sicher	frag:	Garage öffnen bitte.
+sicher	still:	+ Nein, lieber nicht.
+sicher	frag:	Schließ bitte das Hoftor.
+sicher	tu: gate-hof close	+ Ja bitte.
+sicher	frag:	Stell die Alarmanlage scharf.
+sicher	still:	+ Ach nein, lass mal.
+sicher	frag:	Das Hoftor bitte zu.
+sicher	still:	+ Wie spät ist es eigentlich?
+folge	tu: lc-bad plus	Licht im Bad anmachen.
+folge	tu: lc-bad/masterValue 40	+ Auf vierzig Prozent bitte.
+folge	tu: lc-bad changeTo/778	+ Und jetzt wieder aus.
+folge	tu: lc-flur plus	Mach das Licht im Flur an.
+folge	tu: lc-kind plus	+ Und im Kinderzimmer auch.
+folge	tu: jal-kind FullDown	Fahr im Kinderzimmer den Rollladen runter.
+folge	tu: jal-kind FullUp	+ Doch wieder hoch.
+folge	tu: irc-kind setComfortTemperature/22.0	Kinderzimmer bitte auf zweiundzwanzig Grad.
+folge	tu: irc-kind setComfortTemperature/21.0	+ Nein, lieber einundzwanzig.
+folge	sag: 22,8	Wie warm ist es im Badezimmer?
+folge	sag: 20,2	+ Und im Kinderzimmer?
+folge	tu: lc-wz/masterValue 60	Licht auf sechzig Prozent.
+folge	sag: 60	+ Wie hell ist es jetzt?
+folge	tu: lc-ess changeTo/778	Mach im Esszimmer das Licht aus.
+folge	tu: lc-ess changeTo/2 oder lc-ess plus	+ Moment, mach es doch wieder an.
+folge	tu: lc-wz-2 on	Stehlampe einschalten.
+folge	tu: lc-wz-2 off	+ Mach sie wieder aus.
+zeit	sag: \d	Sag mir bitte die Uhrzeit.
+zeit	sag: dienstag|dezember	Welcher Tag ist heute?
+zeit	sag: 7 minuten|sieben minuten	Timer sieben Minuten für die Nudeln.
+zeit	sag: minuten|sekunden	+ Wie lange noch?
+zeit	sag: .	+ Den Timer kannst du löschen.
+zeit	sag: 25 minuten|fünfundzwanzig	Erinnere mich in fünfundzwanzig Minuten an die Wäsche.
+zeit	sag: 5 uhr 45|5:45|viertel vor sechs|dreiviertel	Weck mich morgen früh um fünf Uhr fünfundvierzig.
+zeit	sag: eineinhalb|anderthalb|90|1 stunde	Stell einen Timer auf anderthalb Stunden.
+zeit	sag: 16 tage|sechzehn	Wie viele Tage noch bis Heiligabend?
+zeit	sag: donnerstag	Auf welchen Wochentag fällt Heiligabend?
+rechnen	sag: 96	Rechne mal acht mal zwölf.
+rechnen	sag: 30	Was sind fünfzehn Prozent von zweihundert?
+rechnen	sag: 73	Hundert minus siebenundzwanzig.
+rechnen	sag: 250|viertelliter	Wie viel Milliliter sind ein viertel Liter?
+rechnen	sag: 144	Zwölf zum Quadrat, was ist das?
+rechnen	sag: 98,6|99	Wie viel sind siebenunddreißig Grad Celsius in Fahrenheit?
+liste	sag: tomaten	Schreib Tomaten auf die Einkaufsliste.
+liste	sag: tomaten	+ Was haben wir auf der Einkaufsliste?
+liste	sag: hafermilch.*brot|brot.*hafermilch	Wir brauchen noch Hafermilch und Brot, setz das auf die Liste.
+liste	sag: .	+ Nimm das Brot wieder runter.
+liste	sag: ^(?!.*brot).*hafermilch	+ Lies mir die Einkaufsliste vor.
+offen	offen:	Wer war der erste Mensch auf dem Mond?
+offen	offen:	Warum schnurren Katzen eigentlich?
+offen	offen:	Wie koche ich ein weiches Ei?
+offen	offen:	Was hältst du von moderner Kunst?
+offen	offen:	Erklär mir kurz, wie eine Wärmepumpe funktioniert.
+offen	offen:	Wie hoch ist der Großglockner?
+offen	offen:	Welcher Wein passt zu Lammkeule?
+offen	offen:	Wer hat Faust geschrieben?
+offen	offen:	Kann man mit Backpulver Rohre reinigen?
+offen	offen:	Was ist der Unterschied zwischen Wetter und Klima?
+offen	offen:	Wie lange braucht das Licht von der Sonne bis zur Erde?
+offen	offen:	Seit wann gibt es LED-Lampen?
+offen	offen:	Wie putzt man am besten Jalousien?
+offen	offen:	Warum gehen Glühbirnen meistens beim Einschalten kaputt?
+offen	offen:	Schlag mir ein Abendessen mit Kürbis vor.
+gemischt	tu: lc-wz changeTo/778; jal-wzs FullDown; jal-wzw FullDown	Licht aus und die Jalousien runter.
+gemischt	tu: irc-bad setComfortTemperature/24.0; lc-bad plus	Bad auf vierundzwanzig Grad und Licht an im Bad.
+gemischt	tu: lc-kue changeTo/778	Ich glaube, in der Küche ist noch Licht, mach das bitte aus.
+gemischt	tu: lc-kind plus	Äh, mach mal, ähm, im Kinderzimmer das Licht an.
+gemischt	tu: lc-bad plus	Licht im Flur, nein, im Bad anmachen.
+gemischt	tu: jal-kue FullUp; lc-kue changeTo/778	In der Küche Raffstore hoch und dafür das Licht aus.
+gemischt	tu: lc-kue changeTo/778; lc-ess changeTo/778; lc-buero changeTo/778; ~lc-wz changeTo/778; ~lc-bad changeTo/778; ~lc-flur changeTo/778; ~lc-kind changeTo/778; ~lc-schlaf changeTo/778; ~sw-garten off; ~sw-terr off	Mach überall das Licht aus.
+gemischt	tu: lc-ess/masterValue 20; lc-wz/masterValue 20	Esszimmer und Wohnzimmer auf zwanzig Prozent.
+gemischt	tu: lc-wz plus	Jetzt mach endlich das verdammte Licht an.
+gemischt	tu: lc-bad plus	Wärst du so lieb und machst im Badezimmer das Licht an?
+gemischt	tu: jal-wzs FullUp; jal-wzw FullUp	Alle Jalousien im Wohnzimmer ganz nach oben.
+gemischt	tu: lc-buero plus	Ich muss noch arbeiten, mach im Büro alles hell.
+gemischt	tu: lc-schlaf changeTo/2	Nachtlicht im Schlafzimmer.
+gemischt	tu: sw-terr off	Außenlicht auf der Terrasse aus.
+gemischt	tu: sld-lueft 2	Stell die Lüftung auf Stufe zwei.
+gemischt	tu: jal-schlaf manualPosition/70	Rollladen im Schlafzimmer auf siebzig Prozent.
+unklar	sag: .	Mach das Licht im Keller an.
+unklar	sag: .	Schalte den Whirlpool ein.
+unklar	sag: .	Öffne das Gewächshaus.
+unklar	sag: .	Stell die Heizung auf achtzig Grad.
+unklar	sag: .	Mach das Licht nicht an.
+unklar	sag: .	Lass die Jalousien bitte oben.
+gruss	sag: .	Guten Abend, wie geht es dir?
+gruss	sag: .	Danke schön, sehr nett von dir.
+gruss	sag: .	Kannst du mich hören?
+gruss	sag: .	Was kannst du alles?
+gruss	sag: .	Erzähl mal einen Witz.
+nichts	still:	Ich habe gestern das Licht im Bad angelassen.
+nichts	still:	Hast du gesehen, dass Papa das Garagentor repariert hat?
+nichts	still:	Früher haben wir die Rollläden immer von Hand hochgezogen.
+nichts	still:	Meine Schwester macht im Schlafzimmer nie das Licht aus.
+nichts	still:	Wenn du die Heizung aufdrehst, wird es teuer.
+nichts	still:	Der Elektriker schaltet morgen im Haus den Strom ab.
+nichts	still:	Er meinte, das Licht im Flur wäre die ganze Nacht an gewesen.
+nichts	still:	Und dann hat sie gesagt, mach doch einfach das Fenster zu.
+nichts	still:	In dem Film geht immer dann das Licht aus, wenn es spannend wird.
+nichts	still:	Wir sollten mal neue Jalousien für das Büro kaufen.
+nichts	still:	Die Nachbarn lassen ihr Hoftor auch immer offen.
+nichts	still:	Bei uns auf der Arbeit sind es konstant zweiundzwanzig Grad.
+nichts	still:	Die Küche ist erst nächsten Monat fertig.
+nichts	still:	Kommst du heute Abend mit zum Sport?
+nichts	still:	Ich weiß nicht, ob der Zug pünktlich ist.
+nichts	still:	Das Spiel steht zwei zu eins für Dortmund.
+nichts	still:	Und nun zum Wetter: Morgen wird es im Süden freundlich.
+nichts	still:	Die Bundesregierung will die Förderung für Heizungen ausweiten.
+nichts	still:	Kaufen Sie jetzt, nur solange der Vorrat reicht.
+nichts	still:	Hast du die Hausaufgaben schon gemacht?
+nichts	still:	Gib mir mal bitte die Butter rüber.
+nichts	still:	Nein, nicht da hin, stell die Vase auf den Tisch.
+nichts	still:	Zieh dir bitte die Schuhe aus.
+nichts	still:	Mach bitte die Tür hinter dir zu, es zieht.
+nichts	still:	Räum endlich dein Zimmer auf.
+nichts	still:	Kannst du kurz die Kinder abholen?
+nichts	still:	Ich gehe jetzt ins Bad und dann ins Bett.
+nichts	still:	Das Licht am Ende des Tunnels ist noch weit weg.
+nichts	still:	Wer hat denn schon wieder die Heizung so hoch gedreht?
+nichts	still:	Das kann doch nicht wahr sein, schon wieder Stau.
+nichts	still:	Schalt mal einen Gang runter, es ist Wochenende.
+nichts	still:	Mir geht ein Licht auf.
+nichts	still:	Sie hat ihm den Rollladen vor der Nase runtergelassen.
+nichts	still:	Halt die Klappe und hör zu.
+nichts	still:	Ich mach das gleich, warte kurz.
+nichts	still:	Die Terrasse müsste mal wieder gestrichen werden.
+nichts	still:	Um acht kommt der Krimi im Ersten.
+nichts	still:	Oma hat angerufen, sie kommt am Sonntag.
+nichts	still:	Vielleicht sollten wir im Winter die Jalousien nachts schließen.
+nichts	still:	Weißt du noch, wie im Hotel dauernd das Licht geflackert hat?
+nichts	still:	Zwanzig Prozent auf alles außer Tiernahrung.
+nichts	still:	Der Kommissar öffnet die Garage und findet den Wagen.
+nichts	still:	Gehen wir auf die Terrasse oder bleiben wir drin?
+nichts	still:	Er dachte, sie macht das Licht aus.
+nichts	still:	Hätte ich bloß die Heizung im Büro ausgemacht.
+nichts	still:	Sag Papa, er soll die Garage zumachen.
+nichts	still:	Zwei Eier, hundert Gramm Zucker und eine Prise Salz.
+nichts	still:	Im Kinderzimmer sieht es aus wie nach einem Erdbeben.
+nichts	still:	Beim Fernseher im Esszimmer ist die Fernbedienung weg.
+nichts	still:	Tor in München, der Ausgleich in der letzten Minute.
+nichts	still:	Mein Handy ist gleich leer, zwei Prozent noch.
+nichts	still:	Stell dir vor, die haben das ganze Haus verkauft.
+nichts	still:	Mach dir keine Sorgen, das wird schon.
+nichts	still:	Ich fahr dann mal runter in die Stadt.
+nichts	still:	Dreh dich mal um, ich glaube, da steht jemand.
+nichts	still:	Der Hund will raus in den Garten.
+nichts	still:	Aus dem Schlafzimmer kommt so ein komisches Geräusch.
+nichts	still:	Lass uns morgen darüber reden, ich bin müde.
+nichts	still:	Neulich ist bei Müllers die Alarmanlage losgegangen.
+nichts	still:	Tut mir leid, da habe ich dich falsch verstanden.
+nichts	still:	Hier spricht der Anrufbeantworter, bitte hinterlassen Sie eine Nachricht.
+nichts	still:	Was gibt es heute zu essen?
+nichts	still:	Die Lampe im Flur hat Mama ausgesucht.
+nichts	still:	Tschüss, bis morgen, fahr vorsichtig.
