@@ -58,6 +58,26 @@ def reports(text: str) -> bool:
     return _REPORT.match(text) is not None
 
 
+_ORDER_VERB = re.compile(r"\b(?:mach|schalt|stell|dreh|dimm|fahr|öffne|schließ|setz|lass|zieh|regel|tu|spiel|knips|kannst|könntest|soll|sollen|sollte|kann|können|darf|dürfen|muss|müssen|wenn|sobald|falls)\w*\b", re.I)
+_STATE = (r"an|aus|ein|auf|zu|hoch|runter|herunter|oben|unten|offen|geöffnet|geschlossen|dicht|weiter|lauter|leiser|heller|dunkler|wärmer|kälter|"
+          r"(?:(?:auf|bei) )?(?:\d+(?:[.,]\d+)?|[a-zäöüß]+)(?: ?%| prozent| grad)(?: ein)?|\w+ (?:helligkeit|stufe)(?: ein)?|(?:auf )?stufe \w+|eingeschaltet|ausgeschaltet|angeschaltet|gedimmt|an ?gegangen|aus ?gegangen|gelaufen")
+# "Ich habe das Licht aus gemacht", "Oma hat die Rollos auf 30 Prozent gefahren", "Geht das Licht aus?"
+_DONE_BY = re.compile(rf"(?!(?:habe?|hat|hast|haben|hatten?|wie|was|wer|wo|wann|warum|wieso|ob)\b)[^,;]*\b(?:habe?|hat|hast|haben|hatten?)\b [^,;]*\b(?:{_STATE}) ge\w{{2,}}[tn]", re.I)
+_DOES_IT = re.compile(rf"(?:geht|gehen|ging(?:en)?|fährt|wurden?) (?!es\b)[^,;]*\b(?:{_STATE})", re.I)
+_TOLD_STATE = re.compile(rf"(?![^,;]*\b(?:welche\w*|wie|was|wer|wo|wann|warum|wieso|ob)\b|(?:ist|sind|war|waren|geht|gehen|läuft|laufen|brennt|steht|stehen|fährt|fahren|wird|werden|wurden?|ging(?:en)?|bleibt|bleiben|liegt)\b|[^,;]*\b(?:wird es|es wird)\b)"
+                         rf"[^,;]*\b(?:ist|sind|war|waren|wird|werden|wurden?|geht|gehen|ging(?:en)?|läuft|laufen|brennt|steht|stehen|stand|standen|bleibt|bleiben|fährt|fahren|liegt)\b (?:[^,;]* )?(?:{_STATE})", re.I)
+
+
+def tells_state(text: str) -> bool:
+    """ "Die Rollos gehen runter", "Im Büro ist das Licht aus": how it is, no order and no question.
+
+    "Das Licht ist zu hell" wants something, "Das Licht ist an, mach es aus" and "Das Licht kann aus" are orders."""
+    said = re.sub(rf"^\s*{normalize.WAKE}\b[\s,.!]*", "", text.strip(), flags=re.I).strip(" .!?")
+    said = re.sub(r"^(?:ich|wir) [^,]*, (?=(?:da|dort) )", "", said, flags=re.I)  # "Ich bin im Büro, da ist das Licht aus"
+    return (any(p.fullmatch(said) for p in (_TOLD_STATE, _DONE_BY, _DOES_IT)) and _ORDER_VERB.search(said) is None
+            and not re.search(r"\b(?:zu|mir|uns|so) (?:\w+ )?(?:hell|dunkel|warm|kalt|laut|leise|heiß|kühl|grell)\b|\b(?:nicht|kein\w*)\b", said, re.I))
+
+
 _ENDING = re.compile(rf"(\s*(?:{normalize.WAKE}\b[\s,.!]*)?)(mach|schalt|stell|dreh|dimm)(?:te|ete)(?= (?:das|die|den|alle)\b)", re.I)
 _BACK_THEN = re.compile(r"\?|\b(?:gestern|vorhin|heute (?:früh|morgen)|damals|neulich|vorgestern|dann|danach|und)\b", re.I)
 

@@ -221,10 +221,35 @@ def after_remark(text: str, means_more: re.Pattern) -> str | None:
     return None if means_more.search(said) or re.search(rf"{_NOUN}", remark, _I) else order
 
 
+_BIT = r"(?:nur )?(?:noch )?(?:etwas|ein bisschen|ein bissl|bisschen|ein wenig|ein klein wenig|ein stück(?:chen)?|ein kleines stück|einen tick|einen spalt|ein klein bisschen|leicht|minimal)"
+_AWAY = r"(?:weiter )?(?:hoch|rauf|runter|herunter|auf|zu|höher|tiefer|heller|dunkler|lauter|leiser|wärmer|kälter|mehr|weniger|dimmen|öffnen|schließen|(?:hoch|runter|herunter|auf|zu)(?:fahren|machen|drehen|dimmen|ziehen))"
+_RARE_BIT = re.compile(rf"(?<!auf )\b(?:leicht|minimal|ein klein wenig|ein klein bisschen|ein kleines stück|einen tick)(?= {_AWAY}\b)", _I)
+_BLIND_BIT = re.compile(rf"(?:bitte )?(?P<verb>öffne|schließe?) (?P<blind>(?:[a-zäöüß]+ ){{0,2}}(?:\w*rollos?|\w*roll[lo]?äden|\w*rolll?aden|jalousien?|raffstores?)(?: [a-zäöüß]+){{0,3}}?) {_BIT}", _I)
+_WHOLE_WAY = re.compile(rf"(?=.*(?:fenster|tor|garage|tür|luke|kuppel)(?:s|en)?\b)(?:.* )?{_BIT} {_AWAY}|(?:öffne|schließe?) [^,]*(?:fenster|tor|garage|tür|luke|kuppel)\b[^,]* {_BIT}", _I)
+_LOUDER_BY = re.compile(r"(?!.*\bauf \S+ (?:%|prozent))(?=.*\b(?:musik|lautstärke|radio)\b).*\b(?:\d+|[a-zäöüß]+) ?(?:%|prozent)(?: (?:im|in der|auf der) \w+)? (?:lauter|leiser|hoch|rauf|runter|höher|tiefer|mehr|weniger|erhöhen|verringern|senken)", _I)
+
+
+def a_bit(text: str) -> str:
+    """The rarer ways of saying "etwas", and "Öffne die Rollos etwas" with the way at its end: the forms that move one step."""
+    text = _RARE_BIT.sub("etwas", text)
+    match = _BLIND_BIT.fullmatch(text.strip(" .!"))
+    return f"{match['blind']} etwas {'hoch' if match['verb'].lower() == 'öffne' else 'runter'}" if match else text
+
+
+def no_step(text: str) -> str | None:
+    """What to answer where nothing can move by a step. "Fenster etwas öffnen" must not open it all the way."""
+    said = text.strip(" .!?")
+    if _WHOLE_WAY.fullmatch(said):
+        return "Nur ein Stück weit geht das nicht. Nennen Sie mir bitte eine Prozentzahl. Ich habe nichts bewegt."
+    if _LOUDER_BY.fullmatch(said):
+        return "Lauter und leiser geht nur in festen Stufen. Sagen Sie zum Beispiel: Musik etwas lauter, oder Musik auf 20 Prozent."
+    return None
+
+
 def over_there(text: str, room_names: dict[str, str], phrase) -> str | None:
     """ "Ich bin im Büro fertig, da kann das Licht aus" -> "im Büro kann das Licht aus"."""
     remark, comma, order = text.strip(" .!").partition(", ")
-    if not comma or not (gone := _GO.fullmatch(remark.strip())) or not _THERE.search(order):
+    if not comma or not (gone := _GO.fullmatch(remark.strip())) or not _THERE.search(order) or re.search(r"\b(?:ist|sind|war|waren|brennt|läuft|steht|stehen|geht|gehen)\b", order, _I):
         return None
     room = room_names.get(re.sub(r"^(?:der|die|das|den) ", "", gone["room"].lower()))
     return _THERE.sub(phrase(room), order, count=1) if room else None

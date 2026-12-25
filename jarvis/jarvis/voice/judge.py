@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import persona, tryout
+from .. import persona, tryout, undo
 from .arbitration import AreaSession
 from .timing import active_switch, voice_trace
 
@@ -40,6 +40,11 @@ class Verdict:
     orders: tuple[tuple[str, str], ...] = ()  # what would be sent
     critical: bool = False  # a gate, a door or the alarm
     open: bool = False  # it would go to Gemini
+
+
+def _undo(real: undo.Undo | None) -> undo.Undo | None:
+    """What could be taken back, for the copy: known, but without the calls that would really do it."""
+    return None if real is None else undo.Undo(None, real.at, dict(real.devices), list(real.rules), list(real.timers), [lambda: True for _ in real.others])
 
 
 class Judge:
@@ -117,7 +122,8 @@ class Judge:
             talk = AreaSession(area.id)
         else:  # "Mach sie wieder aus" needs to know what was talked about.
             talk = replace(session, candidates={}, history=list(session.history), last_targets=list(session.last_targets), route={},
-                           pending=None, affair=None, suggestion=None, undo=None, last_order=copy.copy(session.last_order))
+                           pending=None, affair=None, suggestion=None, undo=_undo(session.undo),
+                           topic=replace(session.topic, person_id=None) if session.topic else None, last_order=copy.copy(session.last_order))
         reply, done = await self._shadow.coordinator.handle_text(talk, area, sentence, "de", tryout.PERSON)
         orders = tuple((str(uuid), str(command)) for uuid, command in self._sent)
         knows = not self._gemini and bool(reply or orders) and (bool(orders) or not _LOST.search(reply))

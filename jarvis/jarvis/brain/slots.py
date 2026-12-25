@@ -182,9 +182,11 @@ def understand(text: str, house: "House", area: "Area", room_names: dict[str, st
         text = f"{text[:change.start('way')]}{'wärmer' if change['way'] in {'mehr', 'höher', 'hoch', 'rauf'} else 'kälter'}{text[change.end():]}"
         words = text.split()
     groups = _types(words, house)
+    if groups & {"shading", "window", "gate"} and re.search(r"\b(?:etwas|bisschen|wenig|stück(?:chen)?|leicht|minimal|spalt)\b", text) and not re.search(r"\d", text):
+        return None  # "Etwas schließen" must not close it all the way. blocks.py knows the step, where there is one.
     if by := re.search(r"\bum (?:etwa |ca )?(?=\d)", text):
         # "um 20 Prozent heller", "um 2 Grad hoch": a change, never a target.
-        if "shade" in groups or not re.search(r"\d(?: grad| prozent)? (?:wärmer|kälter|kühler|heller|dunkler|hoch|höher|runter|niedriger|tiefer|rauf)\b", text):
+        if "shading" in groups or not re.search(r"\d(?: grad| prozent)? (?:wärmer|kälter|kühler|heller|dunkler|hoch|höher|runter|niedriger|tiefer|rauf)\b", text):
             return None
         text = text[:by.start()] + text[by.end():]
         up = "wärmer" if "climate" in groups else "heller"

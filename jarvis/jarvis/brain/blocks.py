@@ -53,8 +53,9 @@ _MORE = r"heller|wärmer|lauter|höher|mehr|erhöhe?n?|steiger[en]?n?|anheben"
 _LESS = r"dunkler|kälter|kühler|leiser|niedriger|tiefer|weniger|verringer[en]?n?|reduzier(?:en?)?|senke?n?|absenken|herunterdimmen|runterdimmen|abdunkeln"
 _PARTICLE = {"an": "on", "ein": "in", "auf": "up", "hoch": "high", "rauf": "high", "herauf": "high", "hinauf": "high", "nach oben": "high", "aus": "off", "ab": "ab",
              "zu": "shut", "runter": "low", "herunter": "low", "hinunter": "low", "nach unten": "low"}
-_VERB = (r"mache?n?|schalte?n?|drehe?n?|stelle?n?|setze?n?|fahre?n?|ziehe?n?|dimme?n?|änder[en]?n?|veränder[en]?n?|reg(?:el|le|eln)|bringe?n?|knipse?n?|leuchten|"
-         r"gehen|laufen|spielen?")
+_VERB = (r"mache?n?|schalte?n?|drehe?n?|stelle?n?|setze?n?|fahre?n?|ziehe?n?|dimme?n?|änder[en]?n?|veränder[en]?n?|reg(?:el|le|eln)|bringe?n?|knipse?n?|"
+         r"laufen|spielen?")
+_INFINITIVE = re.compile(r"(?!runter|unten|oben)(?:\w*(?:mach|schalt|dreh|stell|setz|fahr|zieh|dimm|knips|öffn|schließ|start|stopp|beend|lösch|heiz|kühl|senk|laufe?|heb)en|(?:ver)?ändern|\w*ieren|spielen|pausieren)")
 _SPLIT = r"(?:mach|schalt|dreh|knips|fahr|zieh|geh|kurbel|klapp|leg)(?:en|n)"
 _WORDS = (  # (what it is, how it is said). The first that fits counts.
     ("open", r"öffne?n?|aufmachen"), ("close", r"schließe?n?"),
@@ -88,6 +89,7 @@ class _Part:
     only: bool = False
     keep: bool = False
     too: bool = False
+    aim: bool = False  # "auf 20", not just "20"
 
 
 @lru_cache(maxsize=8)
@@ -129,6 +131,8 @@ def _read(words: str, reader, names: dict[str, str]) -> _Part | None:
             return None
         what, match = hit
         said, at = match[0], match.end() + 1
+        if _INFINITIVE.fullmatch(said) and not re.fullmatch(r"(?:(?:bitte|mal|jetzt|lassen|laufen|(?:im|in der|in diesem|auf der) [a-zäöüß\0]+) ?)*", words[at:]):
+            return None  # "Die Rollos fahren runter" tells. In an order this form stands at the end.
         if what == "split":
             part.verb = part.verb or re.sub(r"^(?:zu)", "", said[len(match["particle"]):])
         if what in {"fill", "verb", "neutral", "join"}:
@@ -187,6 +191,7 @@ def _read(words: str, reader, names: dict[str, str]) -> _Part | None:
                     if part.kind not in {"", "light"}:
                         return None
                     part.kind = "light"
+                part.aim = what != "number" or re.match(r"(?:auf|zu|bei) ", said) is not None
                 part.only |= said.startswith("nur ")
                 part.colour = part.colour or ("low" if what == "low" else "top" if what == "top" else "")
         elif what in {"more", "less"}:
@@ -220,7 +225,7 @@ def _read(words: str, reader, names: dict[str, str]) -> _Part | None:
     return part
 
 
-_DOING = ("does", "value", "unit", "by", "way", "bit", "colour", "verb")  # what is to happen, not where or with what
+_DOING = ("does", "value", "unit", "aim", "by", "way", "bit", "colour", "verb")  # what is to happen, not where or with what
 _ON, _OFF, _UP, _DOWN = {"on", "in", "run"}, {"off", "ab"}, {"high", "up", "open"}, {"low", "shut", "close"}
 
 
@@ -228,6 +233,14 @@ def _said(part: _Part, house: "House") -> str | None:
     """The plain sentence for these blocks, None when they are no complete order."""
     if part.does == "ab" and not part.verb.startswith(("dreh", "schalt")) or part.does == "up" and part.verb.startswith(("stell", "setz")):
         return None  # "Licht ab …", "Stell die Rollos auf …": the time or the value was not heard.
+    if part.value and part.way and part.aim and part.unit:
+        part = replace(part, way="")  # "Senke das Licht auf 20 Prozent" names the goal.
+    if part.value and part.way:  # "10 Prozent lauter" is a step and never the new value.
+        if not part.unit:
+            return None
+        part = replace(part, by=part.value, value="", colour="")
+    if (part.by or part.bit) and (part.value or part.everything or part.outside or part.scene):
+        return None
     level = part.colour if part.colour in {"low", "top"} else ""
     colour = "" if level else part.colour
     where, does = part.room, part.does
@@ -253,24 +266,32 @@ def _said(part: _Part, house: "House") -> str | None:
         if part.value:
             return f"heizung {where} auf {part.value} grad" if part.unit == "grad" or 12 <= float(part.value) <= 28 else None
         way = part.way or ("more" if does in {"high", "up"} else "less" if does == "low" or part.bit and does == "shut" else "")
+        if part.by and (part.unit != "grad" or not way):
+            return None
         if not way:
-            return f"heizung aus {where}".strip() if does in _OFF else None
+            return None if part.bit else f"heizung aus {where}".strip() if does in _OFF else None
         size = f"um {part.by} grad" if part.by else "etwas" if part.bit else ""
         return f"heizung {where} {size} {'wärmer' if way == 'more' else 'kälter'}"
     if part.keep and (kind != "music" or does != "play"):
         return None
     if kind == "music":
-        if name or colour and not level:
+        if name or colour and not level or part.by:  # There is no step of a given size for music.
             return None
         if part.value:
             return f"musik auf {part.value} prozent {where}" if part.unit != "grad" else None
         way = part.way or ("more" if does in {"high", "up"} else "less" if does == "low" else "")
         if way:
             return f"musik {'lauter' if way == 'more' else 'leiser'} {where}"
+        if part.bit:
+            return None
         does = {"on": "an", "in": "an", "off": "pause", "pause": "pause", "play": "weiter"}.get(does)
         return f"musik {does} {where}" if does and part.noun not in {"lautstärke", "ton"} else None
     if does in {"pause", "play", "run"}:
         return None
+    if kind == "shade" and part.bit and does in _UP | _DOWN and not name:
+        return f"rollos {where} etwas {'hoch' if does in _UP else 'runter'}"
+    if (part.by or part.bit) and not (part.way and (kind == "light" or name and not kind) and part.unit != "grad"):
+        return None  # "Rollos leicht schließen", "Fenster um 20 Prozent auf": without a form for the step nothing moves, least of all all the way.
     if part.outside and not (kind == "gate" and name):  # "Mach draußen alles aus": the lamps out there, each by its name. No gate, no socket.
         lamps = [e for e in house.catalog.entries(only_allowed=True) if e.group == "light" and not e.critical and not e.parent
                  and re.search(r"garten|terrasse|außen|hof|balkon|einfahrt|carport", (e.room or "").casefold())]
@@ -412,7 +433,7 @@ def _track(words: str, where: str) -> str | None:
         return None
     back = re.search(r"\b(?:zurück\w*|(?:vorherige|letzte)\w*|rückwärts)\b", words)
     on = re.search(r"\b(?:nächste\w*|weiter\w*|(?:spul|spring)\w* .*vor|vorspulen|überspring\w*|andere\w*)\b", words)
-    if bool(back) == bool(on):
+    if bool(back) == bool(on) or re.fullmatch(r"(?:(?:das|den|dem) )?letzte\w* \w+", words):  # "Das letzte Lied" may only be named.
         return None
     return f"{'vorheriges' if back else 'nächstes'} lied {where}".strip()
 
@@ -446,6 +467,10 @@ def _timer(words: str) -> str | None:
     small = r"ein(?:en|er)?|der|den|die|das|dem|des|mein(?:e[nmrs]?)?|unser(?:e[nmrs]?)?|bitte|mal|ab|an|zu|noch|vom|von|wie|was|ist|geht|um|alle|sämtliche|starte?n?|stelle?n?|setze?n?|mache?n?|lasse?n?|timers?|pizza-timer"
     if not name and (match := re.search(rf"\b(?!(?:{small}|{known})\b)(?P<x>[a-zäöüß]{{3,20}}) timers?\b", rest)):
         name, rest = match["x"], rest[:match.start("x")] + rest[match.end("x"):]
+    if re.search(r"\b(?:ist|sind|war|geht|läuft|wie|was|wann|macht|dauert|braucht|endet|fertig|lange|status|restzeit)\b", rest):
+        # Asked or told: "Ist der Timer aus?" stops none, "Der Timer ist zehn Minuten" sets none.
+        asks = re.search(r"\b(?:wie|was|wann|status|restzeit)\b", rest) or re.match(r"(?:ist|geht|läuft)\b", rest)
+        return f"wie lange läuft der {name} timer noch".replace("  ", " ") if asks and not span and _only(rest.split(), rf"{small}|{known}") else None
     if not _only(rest.split(), rf"{small}|{known}"):
         return None
     does = {what for word in rest.split() for what, pattern in _TIMER if re.fullmatch(pattern, word)}
@@ -468,8 +493,8 @@ def _timer(words: str) -> str | None:
 
 
 _LIST = (r"(?:(?:auf|zu|zur|zum|in|von|vom|aus) )?(?:(?:der|die|den|dem|das|meine[rn]?|meinem|unsere[rn]?|unserem) )*(?P<list>(?:einkaufs?[ -]?)?liste|einkaufszettel|einkauf)")
-_PUT = r"füge?|hinzu(?:fügen)?|setzt?e?n?|schreibt?e?n?|ergänzen?|packe?n?|nimm|auf|dazu|rauf|drauf|bitte|noch|mal"
-_TAKE = r"entferne?n?|lösche?n?|streiche?n?|hake?|abhaken|nimm|nehmen|raus|runter|rausnehmen|runternehmen|weg|ab|bitte|mal|wieder"
+_PUT = r"füge?|hinzu(?:fügen)?|setzt?|setzen?|schreibt?|schreiben?|ergänzen?|packe?n?|auf|dazu|rauf|drauf|bitte|noch|mal|mir|uns"
+_TAKE = r"entferne?n?|lösche?n?|streiche?n?|hake?|abhaken|nimm|nehmen|raus|runter|rausnehmen|runternehmen|weg|ab|bitte|mal|wieder|mir|uns|die|den|das"
 
 
 def _list(text: str) -> str | None:
@@ -479,15 +504,21 @@ def _list(text: str) -> str | None:
     if match["list"].casefold() == "einkauf" and not re.search(r"(?:auf|zu|zum|von|vom|aus|dem|meinem|unserem) (?:\w+ )?einkauf", match[0], re.I):
         return None
     words = f"{text[:match.start()]} {text[match.end():]}".split()
+    taken = re.search(r"\b(?:raus|runter|weg|entferne?|streiche?|lösche?|hake?|abhaken)\b|\b(?:von|vom|aus) ", f"{' '.join(words)} {match[0]} ", re.I)
     for allowed, needs, form in ((_PUT, r"hinzu\w*|ergänz\w*|setz\w*|schreib\w*|pack\w*|nimm", "setz {} auf die einkaufsliste"),
                                  (_TAKE, r"entfern\w*|lösch\w*|streich\w*|hake?|abhaken|raus\w*|runter\w*|weg|nehmen", "streich {} von der einkaufsliste")):
+        # "Schreib Oma die Liste", "Pack die Tasche zum Einkauf", "auf die Liste der Gäste": no entry.
+        if allowed == _PUT and (taken or not (re.match(r"(?:auf|zu|zur|zum|in)\b", match[0], re.I) or re.search(r"\bhinzu|\bergänz", text, re.I))
+                                or re.match(r" (?:der|des|für|von|mit)\b", text[match.end():], re.I)
+                                or match["list"].casefold() == "einkauf" and re.match(r"\w+ (?:die|den|das|der|meine\w*|unsere\w*|dein\w*)\b", text, re.I)):
+            continue
         left, right = 0, len(words)
         while left < right and re.fullmatch(allowed, words[left], re.I):
             left += 1
         while right > left and re.fullmatch(allowed, words[right - 1], re.I):
             right -= 1
         item, used = words[left:right], words[:left] + words[right:]
-        if item and len(item) < 6 and any(re.fullmatch(needs, w, re.I) for w in used) and not re.search(r"\b(?:nicht|kein\w*|liste|ob|wenn|was|wie|dass)\b", " ".join(item), re.I):
+        if item and len(item) < 6 and any(re.fullmatch(needs, w, re.I) for w in used) and not re.search(r"\b(?:nicht|kein\w*|liste|ob|wenn|was|wie|dass|mich|dich|dir|sich|ihn|ihm|ihr|sie|es|er|ich|wir|du|ist|sind|war|hat|habe|haben|hast|steht|stehen|alles)\b", " ".join(item), re.I):
             return form.format(" ".join(item))
     return None
 
@@ -505,6 +536,14 @@ def _names(house: "House", rooms: dict[str, str]) -> dict[str, str]:
             if word not in rooms and not plain.fullmatch(word) and entry.group in groups and word not in {"und", "fernseher", "türen", "der", "die", "das"}:
                 out[word] = groups[entry.group] if out.get(word, groups[entry.group]) == groups[entry.group] else ""
     return out
+
+
+def names_device(text: str, house: "House", rooms: dict[str, str]) -> bool:
+    """Does the sentence name something of the house that could be switched?"""
+    words = re.findall(r"[a-zäöüß]+", text.lower())
+    own = {w for e in house.catalog.entries(only_allowed=True) for w in re.findall(r"[a-zäöüß]{4,}", " ".join((e.name, *e.aliases)).lower())} | set(rooms)
+    plain = re.compile(rf"(?:\w*(?:{'|'.join(_KINDS.values())}|tür|garage|alarm\w*|lüftung|szene|\w*stimmung|lamellen|alles))")
+    return any(w in own or plain.fullmatch(w) for w in words)
 
 
 _EXCEPT = re.compile(rf"^(?P<verb>(?:bitte )?\w+ )?(?P<first>überall )?(?:(?:das|die|den|alle|sämtliche) )*(?P<thing>lichte?r?|lampen|rollos?|roll?l[aä]den|jalousien?|raffstores?)(?: (?P<house>{_HOUSE}))? (?P<does>an|aus|hoch|runter|auf|zu),? "
@@ -545,9 +584,10 @@ def plain(text: str, house: "House", room_names: dict[str, str]) -> str | None:
         return None
     clean = " ".join(re.sub(r"[!?.;:„“\"'()]+(?=\s|$)", " ", text.replace("%", " Prozent ").replace("°", " Grad ").replace("-", " ")).replace(",", " , ").split())
     words = normalize.numbers(re.sub(r"(\d) , (\d)", r"\1.\2", clean.lower()))
-    if done := _timer(words):
+    asked = text.rstrip().endswith("?") and not re.match(r"(?:bitte )?(?:kannst|könntest|würdest|magst|können|könnten|würden)\b", words)
+    if (done := _timer(words)) and not (asked and not done.startswith("wie lange")):
         return done
-    if done := _list(clean):
+    if not asked and (done := _list(clean)):
         return done
     names = tuple(sorted(room_names, key=len, reverse=True))
     # A question and a title have one place at most, and the rest of the words in any order.
@@ -560,7 +600,7 @@ def plain(text: str, house: "House", room_names: dict[str, str]) -> str | None:
         outside = bool(spot and spot["out"])
         if done := _question(rest, where, outside) or (None if outside else _track(rest, where)):
             return done
-    if text.rstrip().endswith("?") and not re.match(r"(?:bitte )?(?:kannst|könntest|würdest|magst|können|könnten|würden)\b", words):
+    if asked:
         return None  # "Rollos im Bad hoch?" may be a question about them.
     if re.match(r"(?:ist|sind|war|hat|haben|wie|was|wer|wo|wann|warum|welche\w*)\b", words):
         return None
