@@ -401,3 +401,26 @@ def test_what_the_second_one_heard_word_for_word_may_replace_a_misheard_start(ev
 def test_a_number_in_pieces_is_the_same_number(eval_house):
     heard = both(eval_house, "Heizung im Bad auf neun in zehn Grad", "Heizung im Bad auf 19 Grad.", ("Heizung im Bad auf neunzehn Grad", 1.0))
     assert "neunzehn" in heard.text and heard.usable
+
+
+def test_a_copy_of_the_house_that_only_sent_something_is_used_again(eval_house):
+    house, area = eval_house
+    judge = house.judge
+    judge.prepare()
+    shadow = judge._shadow
+    assert judge.ask(["Licht im Bad an"], area)[0].orders
+    judge.prepare()
+    assert judge._shadow is shadow
+    judge.ask(["Stell einen Timer auf fünf Minuten"], area)
+    judge.prepare()
+    assert judge._shadow is not shadow
+
+
+def test_a_sentence_of_the_house_heard_clearly_needs_no_second_look(eval_house, monkeypatch):
+    def never(*_, **__):
+        raise AssertionError("searched again")
+
+    monkeypatch.setattr(ear, "_drafts", never)
+    assert both(eval_house, "Badlicht an", "", confidence=-0.05).text == "Badlicht an"
+    with pytest.raises(AssertionError):  # The start is missing, so it may have been another lamp.
+        ear._listen(*eval_house, SimpleNamespace(text="Badlicht an", confidence=-0.05, readings=[Heard("", 0.0, 1, 0.9)], audio=()), None)

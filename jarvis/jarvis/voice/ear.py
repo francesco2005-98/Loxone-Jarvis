@@ -26,6 +26,7 @@ from .. import persona
 from ..brain import quick, slots
 from . import grammar, wording
 from .correct import correct, other_thing, respell
+from .judge import Verdict
 from .kroko import BOLD, CAREFUL
 from .stt import foreground, polish, step
 from .vad import talks
@@ -35,7 +36,6 @@ from .wake import split_wake
 if TYPE_CHECKING:
     from ..areas import Area
     from ..house import House
-    from .judge import Verdict
     from .stt import Transcript
 
 log = logging.getLogger(__name__)
@@ -87,6 +87,8 @@ _NEAR_QUESTION = 0.3
 _READINGS = 18
 # When one recogniser is enough: how far the reading leads, how much of it was mended, how clearly it was heard.
 _AHEAD, _MENDED, _FAINT, _NUMBERS_CLEAR = 0.77, 0.32, -0.7, -0.18
+_PLAIN = -0.15  # Heard this clearly, a sentence of the house needs no second look.
+_AT_ONCE = 5
 _AHEAD_ALONE = 1.13  # without a second one
 _LONG = 10  # words
 _LATE = 0.45  # seconds of speech before the first word: a word is missing
@@ -122,7 +124,7 @@ _KEEPS = re.compile(r"\b(?:morgens?|abends?|nachts?|heute|später|gleich|wenn|fa
 class Reading:
     text: str
     clues: dict[str, float]
-    verdict: "Verdict"
+    verdict: Verdict
     plainly: bool = False  # what the recogniser wrote without any help
     voice: str = ""  # "second": the second recogniser wrote exactly this, "guess": it only sounds like that
     other: str = ""  # what the second recogniser heard,
@@ -134,7 +136,7 @@ class Reading:
         return own - _FAR * self.far - _ECHOES * self.echo + _SAID.get(self.voice, 0.0)
 
 
-def _clues(words: "wording.Wording", key: str, sounds: float, tokens: int, apart: float, verdict: "Verdict") -> dict[str, float]:
+def _clues(words: "wording.Wording", key: str, sounds: float, tokens: int, apart: float, verdict: Verdict) -> dict[str, float]:
     return {
         "sounds": sounds, "tokens": float(tokens), "wording": words.of(key), "known_sentence": float(key in words.sentences),
         "knows": float(verdict.knows), "orders": float(bool(verdict.orders) or verdict.critical), "apart": apart,
@@ -195,6 +197,14 @@ def _more_in_front(other: str, key: str) -> bool:
 
 def readings(house: "House", area: "Area", transcript: "Transcript", session=None) -> list[Reading]:
     """Everything this recording could have been, each with what speaks for it. In a thread."""
+    return _judged(house, area, _drafts(house, area, transcript), session)
+
+
+_UNASKED = Verdict(False)
+
+
+def _drafts(house: "House", area: "Area", transcript: "Transcript") -> list[Reading]:
+    """The same, but nobody has asked yet what Jarvis would do with them."""
     engine = house.stt.kroko
     words = wording.of(house)
     heard: dict[str, tuple[str, float, int]] = {}
@@ -214,12 +224,56 @@ def readings(house: "House", area: "Area", transcript: "Transcript", session=Non
     ranked = sorted(heard.items(), key=lambda item: -(item[1][1] + 0.3 * words.of(item[0])))[:_READINGS]
     if first in heard and first not in (key for key, _ in ranked):
         ranked.append((first, heard[first]))
-    verdicts = house.judge.ask([text for _, (text, _, _) in ranked], area, session)
     out = []
-    for (key, (text, score, tokens)), verdict in zip(ranked, verdicts):
+    for key, (text, score, tokens) in ranked:
         apart = grammar.distance(first, key)
-        out.append(Reading(plainly if key == first else text, _clues(words, key, score - top, tokens, apart, verdict), verdict, key == first))
+        out.append(Reading(plainly if key == first else text, _clues(words, key, score - top, tokens, apart, _UNASKED), _UNASKED, key == first))
     return out
+
+
+def _judged(house: "House", area: "Area", drafts: list[Reading], session=None, again: bool = False) -> list[Reading]:
+    verdicts = house.judge.ask([r.text for r in drafts], area, session, again=again) if drafts else []
+    return [_with(r, verdict) for r, verdict in zip(drafts, verdicts)]
+
+
+def _with(r: Reading, verdict: Verdict) -> Reading:
+    return replace(r, verdict=verdict, clues={**r.clues, "knows": float(verdict.knows), "orders": float(bool(verdict.orders) or verdict.critical)})
+
+
+def _at_first(house: "House", area: "Area", drafts: list[Reading], transcript: "Transcript", session) -> tuple[list[Reading], Choice | None]:
+    """The first choice without rehearsing what can no longer change it. (readings, None if there is no sure choice)
+
+    The likeliest ones are asked first. A reading so far behind that even an order would not bring it near the best one
+    is left out. That gives the same choice as asking all of them, in half the time.
+    """
+    waiting = sorted(drafts, key=lambda r: (not r.plainly, -r.worth()))
+    found: list[Reading] = []
+    while waiting:
+        some, waiting = waiting[:_AT_ONCE], waiting[_AT_ONCE:]
+        found += _judged(house, area, some, session, again=bool(found))
+        best, _ = _best(found, False)
+        if best is None:
+            continue
+        waiting = sorted(waiting, key=Reading.worth, reverse=True)
+        if waiting and waiting[0].worth() + _WEIGHTS["knows"] + _WEIGHTS["orders"] < best.worth() - _AHEAD:
+            choice = choose(found, transcript)
+            # Without its verb or its room a longer reading may be the right one, however unlikely (_swallowed).
+            if choice.sure and (not choice.reading.verdict.orders or _WHOLE.match(wording.plain(choice.reading.text))):
+                return found, choice
+            found += _judged(house, area, waiting, session, again=True)
+            break
+    order = {r.text: n for n, r in enumerate(drafts)}
+    found.sort(key=lambda r: order[r.text])
+    choice = choose(found, transcript)
+    return found, choice if choice.sure else None
+
+
+def _clear(house: "House", transcript: "Transcript", text: str) -> bool:
+    """Heard well, from its first word on, and word for word a sentence of this house: no other reading would win."""
+    key = wording.plain(text)
+    return (transcript.confidence >= _PLAIN and bool(transcript.readings) and transcript.readings[0].starts <= _LATE
+            and key in wording.of(house).sentences and not _tail_of_wake(key, transcript)
+            and bool(_WHOLE.match(key) or _LAMP.match(key) or _ASKS.match(key)))
 
 
 @dataclass(frozen=True)
@@ -557,16 +611,20 @@ def _nearest(house: "House", area: "Area", net: grammar.Network, text: str) -> s
     fixed = correct(text, house)
     if fixed != text and understood(house, area, fixed) and grammar.distance(text, fixed) <= grammar.ONE[0] * max(len(grammar.as_sounds(fixed)), 1):
         return fixed
-    found = grammar.guess(net, [text])
-    return found.text if found and found.safe(grammar.ONE) else None
+    found = grammar.guess(net, [text], grammar.ONE)
+    return found.text if found else None
 
 
 # ------------------------------------------------------------------------------ the step itself
 def _listen(house: "House", area: "Area", transcript: "Transcript", session) -> tuple[str | None, str]:
     """(better words or None, how they were found). "doubt": this may be an order, but nobody can say which. In a thread."""
-    found = readings(house, area, transcript, session)
-    choice, other = choose(found, transcript), None
-    if not choice.sure:
+    woke, plainly = split_wake(transcript.text)
+    plainly = plainly if woke else transcript.text
+    if _clear(house, transcript, plainly) and house.judge.ask([plainly], area, session)[0].knows:
+        return plainly, "clear"
+    drafts, other = _drafts(house, area, transcript), None
+    found, choice = _at_first(house, area, drafts, transcript, session)
+    if choice is None:
         other = respell(_second_opinion(house.stt.second, transcript.audio[0]), house) if transcript.audio else None
         choice = choose(_asked_twice(house, area, session, found, other), transcript, second=True) if other else _alone(found, transcript)
     taken = choice.reading

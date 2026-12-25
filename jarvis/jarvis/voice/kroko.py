@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 import threading
+import weakref
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -89,6 +90,8 @@ class Kroko:
         self._states = [(i.name, i.shape, np.float32 if "float" in i.type else np.int64) for i in self._encoder.get_inputs()[1:]]
         self._after: dict[tuple[int, int], np.ndarray] = {}
         self._habit: dict[tuple[int, int], np.ndarray] = {}
+        # What the networks said about the last recording: (which one, {(frame, context): (blank, likely tokens)}).
+        self._last: tuple = (lambda: None, {})
         self._lock = threading.Lock()  # what was worked out once is kept, and two rooms may ask at a time
 
     def encode(self, sounds: list[np.ndarray]) -> np.ndarray:
@@ -123,6 +126,27 @@ class Kroko:
         logits -= np.log(np.exp(logits).sum(1, keepdims=True))
         return logits.reshape(versions, len(contexts), -1).mean(0)
 
+    def _likely(self, sound: np.ndarray) -> dict:
+        """The searches in one recording mostly ask the same things. Gone as soon as the recording is."""
+        of, found = self._last
+        if of() is not sound:
+            found = {}
+            self._last = (weakref.ref(sound, lambda _: found.clear()), found)
+        return found
+
+    def _look(self, found: dict, at: int, frame: np.ndarray, contexts: list[tuple[int, int]]) -> list[tuple[float, list]]:
+        """For each context how likely nothing is, and the likeliest tokens."""
+        missing = [c for c in dict.fromkeys(contexts) if (at, c) not in found]
+        if missing:
+            for context, row in zip(missing, self.chances(frame, missing)):
+                blank = float(row[0])
+                likely = []
+                if blank <= -0.002:
+                    best = np.argpartition(-row, _MOST)[:_MOST]
+                    likely = [(t, c) for t, c in zip(best.tolist(), row[best].tolist()) if t >= 3 and c >= -14]
+                found[at, context] = blank, likely
+        return [found[at, c] for c in contexts]
+
     def habit(self, context: tuple[int, int]) -> np.ndarray:
         """What the model expects to come next without hearing anything: everyday German, not orders."""
         found = self._habit.get(context)
@@ -147,10 +171,11 @@ class Kroko:
     def _search(self, sound: np.ndarray, wording: "Wording | None", lean: "Lean | None", paths: int) -> list[Heard]:
         # tokens -> (rank, score of the sounds, letters so far)
         beam: dict[tuple[int, ...], tuple[float, float, str]] = {(): (0.0, 0.0, "^")}
+        found = self._likely(sound)
         begins: dict[int, int] = {}  # first token -> where it was heard first
         for at, frame in enumerate(sound):
             known = list(beam)
-            chances = self.chances(frame, [((0, 0) + h)[-2:] for h in known])
+            looks = self._look(found, at, frame, [((0, 0) + h)[-2:] for h in known])
             following: dict[tuple[int, ...], tuple[float, float, str]] = {}
 
             def keep(tokens, rank, score, letters):
@@ -159,17 +184,11 @@ class Kroko:
                     rank, score = float(np.logaddexp(old[0], rank)), float(np.logaddexp(old[1], score))
                 following[tokens] = (rank, score, letters)
 
-            for row, tokens in zip(chances, known):
+            for (blank, likely), tokens in zip(looks, known):
                 rank, score, letters = beam[tokens]
-                blank = float(row[0])
                 keep(tokens, rank + blank, score + blank, letters)
-                if blank > -0.002:
-                    continue
                 context = ((0, 0) + tokens)[-2:]
-                for token in np.argpartition(-row, _MOST)[:_MOST].tolist():
-                    chance = float(row[token])
-                    if token < 3 or chance < -14:
-                        continue
+                for token, chance in likely:
                     bonus, after = lean.bonus(self, wording, letters, token, context) if lean and wording else (0.0, letters)
                     if not tokens:
                         begins.setdefault(token, at)

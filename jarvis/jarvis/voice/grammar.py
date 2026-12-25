@@ -583,8 +583,8 @@ def _keeps_the_sense(network: Network, best: Path, said: str, text: str, heard: 
     return all(w in said for w in (first, *others) if w in things)
 
 
-def guess(network: Network, texts: list[str]) -> Guess | None:
-    """The sentence of the house all these versions of one utterance point to, or None."""
+def guess(network: Network, texts: list[str], limits: tuple[float, float, int] | None = None) -> Guess | None:
+    """The sentence of the house all these versions of one utterance point to, or None. `limits`: nothing that is not safe()."""
     texts = [t for t in dict.fromkeys(texts) if t and t.strip()]
     if not texts or any(_KEEPS.search(t) or _TALK.search(t) for t in texts):
         return None
@@ -605,15 +605,6 @@ def guess(network: Network, texts: list[str]) -> Guess | None:
 
     best = min(paths, key=lambda p: price(p.text))
     cost = price(best.text)
-    # The same sentence with another room, device, number or direction must be clearly further away.
-    margin = np.inf
-    meant = {_meaning(network, network.words[i][2], network.words[i][0]) for i in best.words} - {None}
-    for piece in meant:
-        banned = np.array([_meaning(network, w[2], w[0]) == piece for w in network.words])
-        for h in heard:
-            other = network.closest(h, kinds, banned)
-            if other is not None:
-                margin = min(margin, price(other.text) - cost)
     if any(set(_PLACE.findall(t.casefold())) - set(_PLACE.findall(best.text)) for t in texts):
         return None  # "Rollo Ost" is one blind, not all of them.
     if any(_COMPOUND.search(t) for t in texts) and not _COMPOUND.search(best.text):
@@ -627,5 +618,19 @@ def guess(network: Network, texts: list[str]) -> Guess | None:
     length = max(min(len(h) for h in heard), 1)
     if not all(_keeps_the_sense(network, best, best.text, t, h) for t, h in zip(texts, heard)):
         return None
+    unexplained = min(p.unexplained for p in paths if p.text == best.text)
+    if limits is not None and (cost / length > limits[0] or unexplained > limits[2]):
+        return None  # Before the expensive part.
+    # The same sentence with another room, device, number or direction must be clearly further away.
+    margin = np.inf
+    meant = {_meaning(network, network.words[i][2], network.words[i][0]) for i in best.words} - {None}
+    for piece in meant:
+        banned = np.array([_meaning(network, w[2], w[0]) == piece for w in network.words])
+        for h in heard:
+            other = network.closest(h, kinds, banned)
+            if other is not None:
+                margin = min(margin, price(other.text) - cost)
+                if limits is not None and margin < limits[1]:
+                    return None
     said = " ".join(network.meanings.get((w[2], w[0]), w[0]) if w[2] == "cover" else w[0] for w in (network.words[i] for i in best.words))
-    return Guess(re.sub(r"^(?:es|nun) ", "", said), cost / length, float(margin), min(p.unexplained for p in paths if p.text == best.text), best.kind)
+    return Guess(re.sub(r"^(?:es|nun) ", "", said), cost / length, float(margin), unexplained, best.kind)
