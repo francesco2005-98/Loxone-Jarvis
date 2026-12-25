@@ -373,7 +373,7 @@ FRIDAY_OWN: dict[str, dict[str, list[str]]] = {
         "timer_due": ["Hey{, anrede}, die Zeit für {wert} ist um.", "Ihr Timer für {wert} ist durch{, anrede}."],
         "timer_due_plain": ["Hey{, anrede}, Ihr Timer ist durch.", "Die Zeit ist um{, anrede}."],
         "reminder_due": ["Kurze Erinnerung{, anrede}: {wert}.", "Sie wollten daran denken{, anrede}: {wert}."],
-        "state": ["{wert}{, anrede}.", "Aktueller Stand{, anrede}: {wert}.", "So sieht es aus{, anrede}: {wert}.", "Im Moment{, anrede}: {wert}."],
+        "state": ["{wert}{, anrede}.", "Aktueller Stand{, anrede}: {wert}.", "Das zeigt mir das Haus{, anrede}: {wert}.", "Im Moment{, anrede}: {wert}."],
         "confirm_ask": ["Soll ich {wert}{, anrede}?", "Nur zur Sicherheit{, anrede}: Soll ich {wert}?", "Ich würde {wert}{, anrede}. In Ordnung?"],
     },
 }

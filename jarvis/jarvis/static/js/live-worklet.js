@@ -1,4 +1,5 @@
-// Microphone to 16 kHz mono PCM16 in 100 ms packets, plus the level for the globe.
+// Microphone to 16 kHz mono PCM16 in 40 ms packets, plus the level for the globe. The server notices the end
+// of a sentence with the packet that completes the pause, so longer packets only make him answer later.
 // Box-filter decimation is enough for speech recognition and works for 44.1 and 48 kHz.
 
 class JarvisMic extends AudioWorkletProcessor {
@@ -8,7 +9,7 @@ class JarvisMic extends AudioWorkletProcessor {
     this.acc = 0;
     this.sum = 0;
     this.count = 0;
-    this.out = new Int16Array(1600);
+    this.out = new Int16Array(640);
     this.fill = 0;
     this.power = 0;
   }
@@ -31,7 +32,7 @@ class JarvisMic extends AudioWorkletProcessor {
         if (this.fill === this.out.length) {
           const level = Math.sqrt(this.power / this.fill);
           this.port.postMessage({ pcm: this.out.buffer, level }, [this.out.buffer]);
-          this.out = new Int16Array(1600);
+          this.out = new Int16Array(640);
           this.fill = 0;
           this.power = 0;
         }

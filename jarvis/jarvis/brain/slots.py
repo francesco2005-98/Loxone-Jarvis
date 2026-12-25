@@ -61,9 +61,9 @@ FILLER = {"das", "die", "der", "den", "dem", "des", "ein", "eine", "einen", "ein
           "ich", "wir", "mir", "uns", "hier", "jetzt", "auch", "alle", "alles", "sämtliche", "überall", "grad", "prozent", "stufe",
           "ist", "sind", "hab", "habe", "haben", "steht", "stehen", "läuft", "brennt", "irgendwo", "wie", "welche", "welches",
           "hat", "genug", "angelassen", "gerade", "heller", "dunkler", "wärmer", "kälter", "kühler", "mehr", "weniger", "halb",
-          "maximum", "voll", "stimmung", "szene", "lichtstimmung", "modus", "oben", "unten", "offen", "geschlossen",
+          "maximum", "minimum", "voll", "stimmung", "szene", "lichtstimmung", "modus", "oben", "unten", "offen", "geschlossen",
           "welcher", "welchem", "welchen", "viel", "wieviel", "weit", "steht", "läuft", "laufen", "leuchtet",
-          "wieder", "nochmal", "gleich", "sofort", "schnell", "dann", "eben", "nun"}
+          "wieder", "nochmal", "gleich", "sofort", "schnell", "dann", "eben", "nun", "gern", "gerne", "hätte", "beide", "beiden"}
 FLOOR_WORDS = {"unten", "oben", "erdgeschoss", "obergeschoss", "dachgeschoss", "untergeschoss", "eg", "og", "dg", "ug"}
 MODES = {"automatik": 0, "auto": 0, "heizen": 1, "kühlen": 2, "manuell": 3}
 
@@ -91,14 +91,20 @@ class Understood:
 
 def _types(words: list[str], house: "House") -> set[str]:
     found = set()
-    if "markise" in words and any("licht" in w or "lampe" in w for w in words):
+    if _about_light(words):
         words = [w for w in words if w != "markise"]  # The light at the awning: here the awning is a place.
     for group, base in TYPE_WORDS.items():
         known = base | house.aliases.type_words(group)
         for word in words:
             if word in known or any(word.endswith(w) and len(word) - len(w) >= 3 for w in known if len(w) >= 5):
                 found.add(group)
+    if _about_light(words):
+        found -= {"gate"}  # "Das Licht am Hoftor": whoever asks for light never gets a gate.
     return found
+
+
+def _about_light(words: list[str]) -> bool:
+    return any(w in TYPE_WORDS["light"] or w.endswith(("licht", "lampe", "lampen", "leuchte", "leuchten", "beleuchtung", "strahler")) for w in words)
 
 
 def _rooms(text: str, room_names: dict[str, str], area: "Area") -> tuple[list[str], list[str], set[str]]:
@@ -127,8 +133,10 @@ def _value(text: str):
         return float(match.group(1)), unit
     if re.search(r"\b(?:auf )?halb\b", text):
         return 50.0, "prozent"
-    if re.search(r"\b(?:maximum|volle helligkeit|ganz hell|voll)\b", text):
+    if re.search(r"\b(?:maximum|volle helligkeit|ganz hell|volle pulle|voll)\b", text):
         return 100.0, "prozent"
+    if re.search(r"(?:lüftung|lüfter|ventilator)\b.*\bminimum\b", text):
+        return 0.0, "prozent"  # Not for a light: is its minimum off, or as dark as it can be?
     return None, None
 
 
@@ -169,6 +177,10 @@ def understand(text: str, house: "House", area: "Area", room_names: dict[str, st
         return None
     if re.search(r"\b(?:und|oder|aber|sondern|dann)\b", text):
         return None  # several orders are split by the caller; what is left is for Gemini
+    if change := re.search(r"(?<!auf )\b(?:[1-4](?:\.5)?|0\.5) grad (?P<way>mehr|höher|hoch|rauf|weniger|niedriger|runter)\b", text):
+        # "Ein Grad mehr": nobody means one degree.
+        text = f"{text[:change.start('way')]}{'wärmer' if change['way'] in {'mehr', 'höher', 'hoch', 'rauf'} else 'kälter'}{text[change.end():]}"
+        words = text.split()
     groups = _types(words, house)
     if by := re.search(r"\bum (?:etwa |ca )?(?=\d)", text):
         # "um 20 Prozent heller", "um 2 Grad hoch": a change, never a target.
@@ -188,6 +200,8 @@ def understand(text: str, house: "House", area: "Area", room_names: dict[str, st
         return _status(text, words, house, area, rooms, groups, content)
     if _HOW.match(text) or re.match(r"(?:welche\w*|was|wer|wen|wem|wo|wohin|woher)\b", text):
         return None
+    if re.search(r"\b(?:ist|sind|steht|stehen|liegt|war|waren)\b", text) and re.search(r"\d", text) and "zu" not in words:
+        return None  # "Im Büro sind es 20 Grad" tells how it is.
     return _order(text, words, house, area, rooms, unknown_places, groups, content)
 
 
@@ -259,6 +273,16 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
             return Understood(command=command, entries=entries, reason="Lamellen über Slots", confidence=0.85)
     device_groups = groups or None
     found, ambiguous = _devices(house, area, content, rooms, device_groups)
+    awning = "markise" in words and not _about_light(words)
+    if awning and not found and not ambiguous:
+        # The names said nothing, so the kind of the block decides. A blind is never an awning.
+        known = [e for e in house.catalog.entries(only_allowed=True) if house.catalog.is_awning(e) and (not rooms or e.room in rooms)]
+        if not known:
+            return Understood(question=f"Eine Markise finde ich {_where(rooms[0]) if rooms else 'in diesem Haus'} nicht. Ich habe nichts bewegt.",
+                              reason="keine Markise im Haus")
+        found, ambiguous = (known, []) if len(known) == 1 else ([], known)
+    if ambiguous and {"beide", "beiden"} & set(words) and len(ambiguous) == 2 and len({e.group for e in ambiguous}) == 1:
+        found, ambiguous = ambiguous, []  # "Beide Nachttischlampen an"
     if ambiguous:
         names = ", ".join(e.name for e in ambiguous[:4])
         planned = _for_devices(ambiguous[:1], action, detail, unit, rooms)
@@ -272,6 +296,10 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
     if found:
         if words[0] in {"ich", "er", "sie", "wir", "ihr"}:
             return None  # "Ich Decke der Stufe aus" tells or was misheard; wishes ("ich möchte") are gone from the normal form.
+        if (limits := _out_of_range(house, found[0], action, detail, unit, words)) is not None:
+            if isinstance(limits, Understood):
+                return limits
+            detail, unit = limits, None
         return _for_devices(found, action, detail, unit, rooms)
     # Only a bare type word is no name. "Wandstrahler" names something ("Wand"), even though it ends in "Strahler".
     plain_types = {w for group in (groups or TYPE_WORDS) if group in TYPE_WORDS for w in TYPE_WORDS[group] | house.aliases.type_words(group)}
@@ -281,18 +309,26 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
         # A name was said that fits no device ("Gartenstrahler" spelt differently, "Nachttischlampe"). Falling back
         # to "the light of this room" would switch something nobody named.
         name = " ".join(leftover)
-        return Understood(question=_unknown(name.capitalize()),
+        if groups == {"light"} and (spot := re.search(r"\b((?:am|an der|beim|bei der|über dem|über der) )(\S+)", text)) and spot[2] == name:
+            return Understood(question=f"Ein Licht {spot[1]}{name.capitalize()} finde ich nicht. Welches Licht meinen Sie?",
+                              gap=_device_gap(text, leftover, groups), reason=f"kein Licht für „{name}“")
+        return Understood(question=_unknown(f"Jalousie {name.capitalize()}" if name in _SIDES and groups == {"shading"} else name.capitalize()),
                           gap=_device_gap(text, leftover, groups), reason=f"kein Gerät für „{name}“")
     if not groups and action == "value" and unit != "grad" and rooms:
         # "Küche auf 25 Prozent": the light or the blinds? Only one of them in that room settles it.
         present = {e.group for e in house.catalog.entries(only_allowed=True) if e.room in rooms} & {"light", "shading"}
+        if unit is None and 15 <= detail <= 28 and any(e.type == "IRoomControllerV2" and e.room in rooms for e in house.catalog.entries(only_allowed=True)):
+            # "Bad auf 23" is far more often the heating than the light, but not surely.
+            return Understood(question=f"Meinen Sie die Heizung oder das Licht {_where(rooms[0])}?", gap={"wants": "kind", "text": "{} " + text},
+                              reason="Heizung oder Licht offen")
         if len(present) == 1:
             groups = present
         elif present:
             return Understood(question=f"Meinen Sie das Licht oder die Beschattung {_where(rooms[0])}?", gap={"wants": "kind", "text": "{} " + text},
                               reason="Licht oder Beschattung offen")
     if not groups:
-        if content and action in {"on", "off"} and any(w in VERBS for w in words) and len(content) == 1 and words[-1] in ON | OFF:
+        if len(content) == 1 and (action in {"on", "off"} and any(w in VERBS for w in words) and words[-1] in ON | OFF
+                                  or action in {"on", "off", "open", "close"} and not rooms and _TECHNICAL.fullmatch(content[0])):
             name = content[0].capitalize()
             return Understood(question=_unknown(name),
                               gap=_device_gap(text, content, groups), reason=f"kein Gerät „{name}“")
@@ -301,6 +337,30 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
         groups = {"light"}  # "Alles aus": every light of this area
     group = "light" if "light" in groups else "climate" if "climate" in groups and unit == "grad" else sorted(groups)[0]
     return _for_group(house, area, group, action, detail, unit, rooms, words)
+
+
+# "Klimaanlage aus", "Scheunentor zu": surely a device, so a missing one is named as missing.
+_TECHNICAL = re.compile(r"(?!stereo|musik|hifi)\w{3,}(?:anlage|tor|tür|gerät|maschine|pumpe|steckdose|schloss|ventilator|trockner|brunnen)")
+_SIDES = {"nord", "süd", "ost", "west"}
+_VALUE_BLOCKS = ("Slider", "ValueSelector", "UpDownAnalog")
+
+
+def _out_of_range(house, entry, action, detail, unit, words) -> "Understood | float | None":
+    """ "Lüftung auf 10" where the block knows 0 to 3: the range as a question, never a silent 3. "Maximum" is its highest value."""
+    if entry.type not in _VALUE_BLOCKS or action != "value":
+        return None
+    limits = house.catalog.limits(entry, house.miniserver.state)
+    if limits is None:
+        return None
+    low, high = limits
+    if "minimum" in words:
+        return low
+    if {"maximum", "voll", "volle", "pulle"} & set(words):
+        return high
+    if low <= detail <= high and unit != "prozent" or unit == "prozent" and (low, high) == (0.0, 100.0):
+        return None
+    return Understood(question=f"{entry.name} geht nur von {low:g} bis {high:g}. Welcher Wert soll es sein?".replace(".5", ",5"),
+                      gap={"wants": "percent", "text": f"{entry.name.lower()} auf {{}}"}, reason="Wert außerhalb des Bereichs")
 
 
 def floor_name(word: str) -> str:
@@ -317,10 +377,29 @@ _NO_NAMES = frozenset(
     "wieder immer nie mehr dann jetzt gleich".split())
 
 
+def no_name(understood: Understood, said: str) -> bool:
+    """ "Kein", "Zieht", "Brauche": a word the recognition wrote small is no device to ask for. That sentence is for Gemini.
+
+    said is the sentence as it was heard. One without any capital inside tells nothing.
+    """
+    if not (asked := re.match(r"kein Gerät für „(.+)“", understood.reason or "")) or understood.choices:
+        return False
+    first, *others = re.findall(r"[A-Za-zÄÖÜäöüß-]+", said)
+    if not any(w[0].isupper() for w in others):
+        return False
+    capitals = {w.lower() for w in others if w[0].isupper()} | ({first.lower()} - _SMALL_FIRST)
+    return not any(word in capital for word in asked[1].split() for capital in capitals)
+
+
+_SMALL_FIRST = frozenset("kein keine keinen keiner es ich wir du er sie man das die der den mach schalt stell fahr dreh lass bitte im in auf hier da jetzt".split())
+
+
 def _unknown(name: str) -> str:
     """The question for a word that fits no device. A pronoun or a little word is no name to repeat."""
     if set(name.lower().split()) & _NO_NAMES:
         return "Was genau meinen Sie?"
+    if " " in name and not name.lower().startswith("jalousie "):
+        return "Dazu finde ich kein Gerät. Ich habe nichts geschaltet."  # Half a sentence is no name to repeat, and no answer could fill it.
     return f"Ein Gerät „{name}“ finde ich nicht. Welches Gerät meinen Sie?"
 
 
@@ -407,7 +486,9 @@ def _for_devices(found, action, detail, unit, rooms) -> Understood | None:
     entry = found[0]
     room = rooms[0] if rooms else None
     prep = "im" if room else None
-    if entry.type in ("Slider", "ValueSelector", "UpDownAnalog") and action == "value":
+    if entry.type in _VALUE_BLOCKS and action == "off":
+        return Understood(command=quick.QuickCommand("set", room, prep, "named", value=0.0, device=entry.name), entries=found, reason="Wertbaustein auf null", confidence=0.9)
+    if entry.type in _VALUE_BLOCKS and action == "value":
         return Understood(command=quick.QuickCommand("set", room, prep, "named", value=detail, device=entry.name),
                           entries=found, reason="Wertbaustein über Namen", confidence=0.9)
     group = entry.group if entry.group in TYPE_WORDS else "light" if entry.group in {"other", "custom"} else entry.group
@@ -435,6 +516,7 @@ def _scene(house, area, rooms, name: str) -> Understood | None:
                           if m.get("name") and m.get("id") != 778]
     hint = f" Verfügbar sind: {', '.join(dict.fromkeys(available))}." if available else ""
     return Understood(question=f"Die Stimmung „{name.capitalize()}“ kenne ich hier nicht.{hint} Welche soll es sein?",
+                      gap={"wants": "scene", "text": "stimmung {}" + (f" {_where(rooms[0])}" if rooms else ""), "names": [n.casefold() for n in available]},
                       reason=f"Stimmung „{name}“ nicht gefunden")
 
 

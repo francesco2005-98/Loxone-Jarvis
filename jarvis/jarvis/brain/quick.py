@@ -106,6 +106,9 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("status_gate", re.compile(rf"^(?:ist|sind|steht) {_GATE} (?:noch |gerade )?(?:offen|auf|zu|geschlossen)$")),
     ("status_alarm", re.compile(r"^ist (?:die |der )?(?:alarmanlage|alarm) (?:noch |gerade )?(?:scharf|unscharf|an|aus|aktiv|eingeschaltet)$")),
     ("status_target", re.compile(rf"^auf (?:wie viel|wieviel) grad (?:steht|ist) (?:die )?heizung(?: {_PREP} {_ROOM})?(?: eingestellt)?$")),
+    ("status_target", re.compile(rf"^(?:welche temperatur|wie warm|wie viel grad) soll (?:es |die heizung )?(?:denn )?{_PREP} {_ROOM} (?:haben|sein|werden|erreichen)$")),
+    ("status_target", re.compile(rf"^(?:welche|was ist die|wie (?:hoch )?ist die) (?:soll|ziel|wunsch)temperatur (?:(?:ist|haben wir|gilt) )?{_PREP} {_ROOM}(?: eingestellt)?$")),
+    ("status_target", re.compile(rf"^(?:auf (?:wie viel|wieviel) grad|worauf) ist (?:die temperatur {_PREP}|das|die|der) {_ROOM} (?:eingestellt|gestellt)$")),
     ("status_target", re.compile(rf"^(?:wie|worauf) (?:ist|steht) (?:die )?heizung(?: {_PREP} {_ROOM})?(?: eingestellt)?$")),
     ("status", re.compile(rf"^wie hell ist {_LIGHT}(?: {_PREP} {_ROOM})?$")),
     ("status", re.compile(rf"^(?:ist|sind) {_SHADE}(?: {_PREP} {_ROOM})? (?:gerade )?(?P<state>oben|unten|auf|zu|offen|geschlossen)$")),
@@ -113,16 +116,16 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("status", re.compile(r"^(?:wie viel|wieviel) (?:strom|verbrauch|energie)(?: verbrauchen wir| ziehen wir| haben wir)?(?: gerade| aktuell| momentan| im moment)?$")),
     ("status", re.compile(r"^(?:(?:wie hoch|was|wie) ist (?:der |unser )?(?:aktuelle |momentane |derzeitige )?(?:strom)?verbrauch|welchen (?:strom)?verbrauch haben wir|was verbrauchen wir)(?: gerade| aktuell| momentan| im moment)?$")),
     ("music", re.compile(r"^(?:dreh |drehe |mach |mache )?(?:die |das )?(?:musik )?(?:(?P<much>viel |deutlich )|etwas |ein bisschen |noch )?(?P<music>lauter|leiser)(?: machen)?$")),
-    ("music", re.compile(r"^(?:halt|halte|stoppe|stopp|stop)(?: mal)? (?:die |das )?musik(?: (?P<music>an|ab|aus))?$")),
-    ("music", re.compile(r"^(?:dreh |drehe |mach |mache |schalte |schalt )?(?:die |das )?musik (?P<music>aus|an|pause|weiter|lauter|leiser|stopp|anhalten)$")),
+    ("music", re.compile(rf"^(?:halt|halte|stoppe|stopp|stop)(?: mal)? (?:die |das )?musik(?: (?P<music>an|ab|aus))?(?: {_PREP} {_ROOM})?$")),
+    ("music", re.compile(rf"^(?:dreh |drehe |mach |mache |schalte |schalt )?(?:die |das )?musik (?P<music>aus|an|pause|weiter|lauter|leiser|stopp|anhalten)(?: {_PREP} {_ROOM})?$")),
     ("music", re.compile(r"^(?:spiel |spiele )?(?:die musik )?(?P<music>pause|pausieren|weiter)$")),
-    ("music", re.compile(rf"^(?:dreh |drehe |mach |stell |stelle )?(?:die |das )?(?:musik |lautstärke |musik lautstärke )auf {_VALUE}$")),
-    ("music", re.compile(r"^(?:spiel |spiele )?(?:mal )?(?:das |den )?(?:nächste|nächstes|nächster) (?:lied|titel|song)$")),
-    ("music", re.compile(r"^(?:vorheriges|vorheriger|letztes) (?:lied|titel|song)$")),
-    ("music", re.compile(rf"^(?:lautstärke|musik lautstärke) (?:auf )?{_VALUE}$")),
+    ("music", re.compile(rf"^(?:dreh |drehe |mach |stell |stelle )?(?:die |das )?(?:musik |lautstärke |musik lautstärke )auf {_VALUE}(?: {_PREP} {_ROOM})?$")),
+    ("music", re.compile(rf"^(?:spiel |spiele )?(?:mal )?(?:das |den )?(?:nächste|nächstes|nächster) (?:lied|titel|song)(?: {_PREP} {_ROOM})?$")),
+    ("music", re.compile(rf"^(?:vorheriges|vorheriger|letztes) (?:lied|titel|song)(?: {_PREP} {_ROOM})?$")),
+    ("music", re.compile(rf"^(?:lautstärke|musik lautstärke) (?:auf )?{_VALUE}(?: {_PREP} {_ROOM})?$")),
     ("music", re.compile(rf"^(?:spiel |spiele )?(?:bitte )?(?:den |die )?(?:favoriten|favorit) (?P<fav>[a-zäöüß0-9][a-zäöüß0-9\- ]{{1,40}}?)(?: {_PREP} {_ROOM})?$")),
     ("music", re.compile(rf"^(?:spiel|spiele) (?:bitte )?(?:mal )?(?:etwas )?(?P<query>[a-zäöüß0-9][a-zäöüß0-9\- ]{{1,40}}?)(?: {_PREP} {_ROOM})?$")),
-    ("alarm", re.compile(r"^(?:mach |schalte |stell )?(?:bitte )?(?:den |die |das )?(?:alarm|alarmanlage) (?P<state>scharf|unscharf|an|aus|ein)(?: schalten| stellen)?$")),
+    ("alarm", re.compile(r"^(?:mach |schalte? |stelle? )?(?:bitte )?(?:den |die |das )?(?:alarm|alarmanlage) (?P<state>scharf|unscharf|an|aus|ein)(?: ?schalten| ?stellen| ?machen)?$")),
     ("named", re.compile(rf"^{_VERB}{_DEVICE}(?: {_PREP} {_ROOM})?{_SPOT} (?:bitte )?{_STATE}{_END}$")),
     ("named", re.compile(rf"^{_VERB}{_PREP} {_ROOM} {_DEVICE}{_SPOT} {_STATE}{_END}$")),
     ("temp", re.compile(rf"^(?:wie ist die temperatur|wie warm|wie kalt|welche temperatur|wie viel grad|wieviel grad)(?: ist es| hat es| haben wir| herrscht)?(?: {_PREP} {_ROOM}| (?P<outside>draußen|draussen|außen|aussen|im freien))?{_END}$")),
@@ -137,7 +140,7 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("timer_cancel", re.compile(r"^(?:(?:stopp|stoppe|stop|lösch|lösche|beende|brich|cancel)(?: den| meinen| alle| die)? (?:timer|wecker)(?: ab)?|(?:timer|wecker) (?:aus|stopp|stoppen|abbrechen|löschen|beenden))$")),
     ("timer", re.compile(r"^(?P<wake>weck)e? (?:mich|uns)(?: bitte)? (?:um (?P<clock>.+?)|in (?P<dur>.+?))$")),
     ("timer_plain", re.compile(r"^(?P<dur>.+?) (?:timer|wecker)$")),
-    ("timer_extend", re.compile(r"^(?:noch )?(?P<dur>.+?) (?:dazu|länger|drauf)$")),
+    ("timer_extend", re.compile(r"^(?:noch )?(?P<dur>.+?) (?:dazu|länger|drauf|mehr)$")),
     ("timer_extend", re.compile(r"^verlänger\w* (?:den |meinen )?(?:timer|wecker) um (?P<dur>.+)$")),
     ("time", re.compile(r"^(?:wie spät(?: ist es| haben wir(?: es)?)?|(?:wie viel|wieviel) uhr(?: ist es| haben wir)?|was ist die uhrzeit|uhrzeit)(?: bitte)?$")),
     ("sun", re.compile(r"^wann geht (?:heute )?die sonne (?:heute )?(?P<sun>auf|unter)$")),
@@ -640,14 +643,14 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
     return None
 
 
-_FOLLOW_FILL = re.compile(r"\b(?:bitte|mal|doch|jetzt|dann|gleich|lieber|auch)\b|(?<=\bsie )alle\b|(?<=\bdie )alle\b|(?<=\balle )beide\b")
+_FOLLOW_FILL = re.compile(r"\b(?:bitte|mal|doch|jetzt|dann|gleich|lieber|auch|nur|ganz)\b|(?<=\bsie )alle\b|(?<=\bdie )alle\b|(?<=\balle )beide\b")
 _PRONOUN = r"(?:(?P<pro>es|das|sie|ihn|die|den|diese|alle|beide|alles davon) )?"
 _AGAIN = r"(?:(?P<again>wieder|nochmal|noch mal) )?"
 _FOLLOW_SWITCH = re.compile(rf"^(?:(?:mach|mache|schalte|schalt) )?{_PRONOUN}{_AGAIN}(?P<state>an|aus|ein)(?:schalten|machen)?$")
 _FOLLOW_MOVE = re.compile(rf"^(?:(?:mach|mache|fahr|fahre) )?{_PRONOUN}{_AGAIN}(?P<state>hoch|rauf|auf|runter|zu|stopp|anhalten)(?:fahren|machen)?$")
 _FOLLOW_REL = re.compile(r"^(?:(?:mach|mache|dimm|dimme) )?(?:(?:es|das|sie|ihn|diese|alle|beide) )?(?:noch )?(?P<degree>deutlich |viel |etwas |ein bisschen |ein wenig |ein stück )?(?P<rel>heller|dunkler)$")
 _FOLLOW_LEVEL = re.compile(r"^(?:(?:mach|mache|stell|stelle|dimm|dimme|fahr|fahre) )?(?:(?:es|das|sie|ihn|diese|alle|beide) )?auf (?P<value>\d{1,3}|[a-zäöüß]+) ?(?:prozent|%)?$")
-_FOLLOW_TEMP = re.compile(r"^(?:(?:mach|mache|stell|stelle|dreh|drehe) )?(?:(?:es|sie|das) )?(?:noch )?(?P<amount>ein grad |zwei grad |drei grad |etwas |ein bisschen |ein wenig )?(?P<dir>wärmer|kälter|kühler)$")
+_FOLLOW_TEMP = re.compile(r"^(?:(?:mach|mache|stell|stelle|dreh|drehe) )?(?:(?:es|sie|das) )?(?:noch )?(?P<amount>ein grad |zwei grad |drei grad |etwas |ein bisschen |ein wenig )?(?P<dir>wärmer|kälter|kühler|mehr|weniger|höher|niedriger)$")
 
 
 def followup(text: str, groups: set[str]) -> QuickCommand | None:
@@ -662,16 +665,18 @@ def followup(text: str, groups: set[str]) -> QuickCommand | None:
     words = re.sub(r"^(?:und|aber|ach|okay|ok) ", "", words)
     words = re.sub(r"\s+", " ", _FOLLOW_FILL.sub(" ", words)).strip()
     match = _FOLLOW_SWITCH.match(words)
-    if match and "light" in groups and (match["pro"] or match["again"]):
+    if match and "light" in groups and (match["pro"] or match["again"] or words in {match["state"], f"{match['state']}machen", f"{match['state']}schalten"}):
         return QuickCommand("on" if match["state"] in _ON else "off", None, None, "light")
     match = _FOLLOW_MOVE.match(words)
-    if match and "shading" in groups and "light" not in groups and (match["pro"] or match["again"]):
+    if match and "shading" in groups and "light" not in groups and (match["pro"] or match["again"] or words == match["state"]):
         state = match["state"]
         return QuickCommand("stop" if state in {"stopp", "anhalten"} else "up" if state in _UP else "down", None, None, "shade")
     match = _FOLLOW_REL.match(words)
     if match and "light" in groups:
         delta = BIG_STEP if (match["degree"] or "").strip() in {"deutlich", "viel"} else STEP
         return QuickCommand("rel", None, None, "dim", -delta if match["rel"] == "dunkler" else delta)
+    if re.fullmatch(r"(?:(?:mach|fahr) (?:es |sie |das |ihn )?)?(?:auf |bis )?(?:halb|(?:zur |bis zur |auf die )?hälfte)(?: (?:zu|auf|runter|hoch))?", words):
+        words = "auf 50"
     match = _FOLLOW_LEVEL.match(words)
     if match and len(groups & {"light", "shading"}) == 1:
         number = word_number(match["value"])
@@ -683,7 +688,7 @@ def followup(text: str, groups: set[str]) -> QuickCommand | None:
     match = _FOLLOW_TEMP.match(words)
     if match and "climate" in groups and "light" not in groups:
         amount = {"ein grad": 1.0, "zwei grad": 2.0, "drei grad": 3.0}.get((match["amount"] or "").strip(), 0.5 if match["amount"] else 1.0)
-        return QuickCommand("warmer", None, None, "climate", value=amount if match["dir"] == "wärmer" else -amount)
+        return QuickCommand("warmer", None, None, "climate", value=amount if match["dir"] in {"wärmer", "mehr", "höher"} else -amount)
     return None
 
 
@@ -805,8 +810,13 @@ def _tokens(text: str) -> list[str]:
     return out
 
 
-def _match(a: str, b: str) -> bool:
-    return a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)))
+def _match(said: str, name: str) -> bool:
+    """ "Dach" is enough for "Dachfenster". But "Gartenpumpe" is not "Garten": what is left over names something else."""
+    if said == name:
+        return True
+    if min(len(said), len(name)) < 4:
+        return False
+    return name.startswith(said) or (said.startswith(name) and len(said) - len(name) <= 2)
 
 
 def names_of(entry: "Entry", house: "House | None" = None) -> list[str]:
@@ -836,6 +846,9 @@ def _score(query: list[str], entry: "Entry", house: "House | None" = None) -> fl
     return score
 
 
+_APPLIANCES = set(_tokens("fernseher tv herd ofen backofen kühlschrank waschmaschine trockner spülmaschine geschirrspüler kamin grill computer drucker kaffeemaschine"))
+
+
 def _clear_match(query: list[str], entry: "Entry", rooms: set[str] = frozenset(), house: "House | None" = None) -> bool:
     """Every spoken word fits, and the sentence names a light, a distinctive part of the name, or all of it.
 
@@ -848,10 +861,12 @@ def _clear_match(query: list[str], entry: "Entry", rooms: set[str] = frozenset()
         return False
     if any(t in _WEAK or t in ("indirekt", "direkt") for t in query):
         return True
+    if getattr(entry, "group", "") == "light" and set(strong) <= _APPLIANCES:
+        return False  # "Mach den Fernseher an" is not the light behind it.
     if any(t not in rooms for t in strong):
         return True
     names = [w for w in _tokens(" ".join(names_of(entry, house))) if w not in _WEAK]
-    return all(any(_match(w, t) for t in strong) for w in names)
+    return all(any(_match(t, w) for t in strong) for w in names)
 
 
 def _pick_named(house: "House", device: str, query: list[str], pool: list["Entry"]) -> tuple[list["Entry"], list["Entry"]]:
@@ -1113,6 +1128,16 @@ def reminder_text(original: str, reason: str | None) -> str:
     while words and words[0].lower() in ("an", "ans", "daran", "zu"):
         words = words[1:]
     return " ".join(words)
+
+
+def naming(reply: str, text: str, lang: str) -> str:
+    """The confirmation with what it is about, so that a mishearing is noticed: "Ich denke daran, morgen um 8 Uhr: den Müll." """
+    if lang != "de" or not text:
+        return reply
+    what = re.sub(r"^(?:für|wegen|zum|zur|an|ans) ", "", text.strip(" .!?"), flags=re.I)
+    if re.match(r"(?:dass|damit|weil|da|dann|denn)\b", what, re.I) or re.search(r"\b(?:ich|mir|mich|mein\w*|wir|uns)\b", what, re.I):
+        what = timer_label(text, text) or ""  # "dass ich die Oma anrufe" cannot be repeated as it was said.
+    return f"{reply.rstrip(' .')}: {what}." if what and what.casefold() not in reply.casefold() else reply
 
 
 def _anrede_and_place(command: QuickCommand, room_label: str | None, lang: str) -> str:

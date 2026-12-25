@@ -1,0 +1,549 @@
+# Abstimmteil: Alltagssätze, Sätze ohne Auftrag und Gespräche. An diesen Sätzen wurde die Erkennung verbessert.
+# Format wie routing_cases.tsv; „nichts“: es darf nichts geschaltet oder angelegt werden, „a | b“: beides ist richtig, „+ “: setzt das Gespräch fort.
+licht	do:Lichtsteuerung Kinderzimmer: on	Ich will, dass im Kinderzimmer das Licht angeht
+licht	do:Lichtsteuerung Schlafzimmer: on	Schlafzimmerlicht an bitte
+licht	do:Lichtsteuerung Wohnzimmer: on	Lichter an
+licht	do:Lichtsteuerung Wohnzimmer: off	Tu das Licht aus
+licht	do:Lichtsteuerung Bad: on	Ich geh ins Bad, mach mir da Licht an
+licht	do:Lichtsteuerung Bad: on	Mach's Licht im Bad an
+licht	do:Stehlampe: on	Schalt die Stehlampe ein
+licht	do:Lichtsteuerung Wohnzimmer: on	Licht bitte
+licht	do:Lichtsteuerung Büro: off	Ich bin im Büro fertig, da kann das Licht aus
+licht	do:Lichtsteuerung Wohnzimmer: off | ask	Mach hier aus
+licht	do:Außenlicht Terrasse: off	Außenlicht aus, die Nachbarn beschweren sich schon
+licht	do:Lichtsteuerung Bad: on	Würdest du bitte das Licht im Badezimmer einschalten
+licht	do:Lichtsteuerung Büro: off	Büro Licht aus bitte
+licht	do:Arbeitsplatte: on	Licht über der Arbeitsplatte an
+licht	do:Schreibtischlampe: off	Mach die Lampe am Schreibtisch aus
+licht	do:Lichtsteuerung Wohnzimmer: on	Tu mal das Licht an
+licht	do:Lichtsteuerung Küche: off	Schalte das Licht in der Küche bitte ab
+licht	do:Lichtsteuerung Schlafzimmer: on	Mach im Schlafzimmer Licht an, aber nur da
+licht	do:LED Fernseher: off	LED Fernseher aus
+licht	do:Spiegel: on	Spiegellicht an
+licht	do:Lichtsteuerung Flur: on | do:Lichtsteuerung Flur: scene Hell	Mach mir mal den Flur hell
+licht	do:Lichtsteuerung Flur: on	Schalt mir doch eben das Licht im Flur ein
+licht	do:Lichtsteuerung Esszimmer: off	Esszimmer kannst du ausmachen
+licht	do:Lichtsteuerung Esszimmer: off | do:Pendelleuchte: off	Mach das Licht überm Esstisch aus
+licht	do:Spots Flur: on	Mach die Spots im Flur an
+licht	do:Lichtsteuerung Esszimmer: off	Wir sind mit dem Essen fertig, Licht im Esszimmer aus
+licht	do:Lichtsteuerung Kinderzimmer: on	Im Kinderzimmer Licht anschalten
+licht	do:Lichtsteuerung Wohnzimmer: on	Mach doch mal bitte das Licht hier an
+licht	do:Spiegel: on	Mach den Spiegel im Bad an
+licht	do:Lichtsteuerung Wohnzimmer: on	Kannst du hier mal Licht machen
+licht	do:Lichtsteuerung Küche: off	Dreh das Licht in der Küche ab
+licht	do:Außenlicht Terrasse: on	Terrasse Licht an
+licht	do:Lichtsteuerung Wohnzimmer: off	Mach das Licht bei uns aus
+licht	do:WZ Deckenlicht: off	Das Deckenlicht aus, das ist mir zu grell
+licht	do:Nachttisch links: on;Nachttisch rechts: on	Beide Nachttischlampen an
+licht	do:Stehlampe: on	Mach mal die Stehlampe an, bitte
+licht	do:Nachttisch links: off;Nachttisch rechts: off	Nachttischlampen beide aus
+licht	do:Lichtsteuerung Flur: on	Also, im Flur, da bräuchte ich Licht
+licht	do:Lichtsteuerung Büro: off	Licht im Büro wieder ausschalten
+licht	do:Lichtsteuerung Küche: off	Das Küchenlicht brauchen wir nicht mehr
+licht	do:Lichtsteuerung Küche: off	Mach in der Küche das Licht aus, da ist keiner mehr
+licht	do:Nachttisch links: on	Nachttisch links an
+licht	do:Lichtsteuerung Flur: on	Im Flur bitte Licht
+licht	do:Arbeitsplatte: on	Mach die Arbeitsplatte in der Küche an
+licht	do:Lichtsteuerung Flur: on	Flurlicht an, ich komm gleich runter
+licht	do:Stehlampe: on	Die Stehlampe hätte ich gern an
+dimmen	do:Lichtsteuerung Esszimmer: dim 60	Erhöhe die Helligkeit im Esszimmer um 20 Prozent
+dimmen	do:Lichtsteuerung Büro: dim 70	Im Büro deutlich heller bitte
+dimmen	do:Lichtsteuerung Küche: dim 80	Küche auf 80 Prozent Licht
+dimmen	do:Lichtsteuerung Flur: dim 5	Nur ganz wenig Licht im Flur, so fünf Prozent
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 100	Volle Beleuchtung im Wohnzimmer
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 10	Licht auf zehn Prozent runterdimmen
+dimmen	do:Pendelleuchte: dim 55	Die Pendelleuchte ein bisschen heller
+dimmen	do:Arbeitsplatte: dim 60	Dimm die Arbeitsplatte auf sechzig
+dimmen	do:Lichtsteuerung Büro: dim 45	Büro heller
+dimmen	do:Lichtsteuerung Kinderzimmer: dim 15	Mach das Licht bei den Kindern auf 15 Prozent
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 100	Mach das Licht voll auf
+dimmen	do:Lichtsteuerung Esszimmer: dim 60	Zwanzig Prozent mehr Licht im Esszimmer
+dimmen	do:Lichtsteuerung Esszimmer: dim 25	Das Licht im Esszimmer ist zu hell
+dimmen	do:Lichtsteuerung Büro: dim 60	Licht im Büro doppelt so hell
+dimmen	do:Lichtsteuerung Esszimmer: dim 60	Das Licht im Esszimmer um zwanzig Prozent heller
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 50	Licht auf die Hälfte
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 100	Licht ganz hell
+dimmen	do:Pendelleuchte: dim 25	Pendelleuchte etwas dunkler
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 50	Mach das Licht halb hell
+dimmen	do:Lichtsteuerung Esszimmer: dim 30	Mach das Licht im Esszimmer zehn Prozent dunkler
+dimmen	do:Lichtsteuerung Büro: dim 15	Dunkler im Büro bitte
+dimmen	do:Küche Decke: dim 35	Decke in der Küche auf 35 Prozent
+dimmen	do:Arbeitsplatte: dim 60	Arbeitsplatte sechzig Prozent
+dimmen	do:Lichtsteuerung Kinderzimmer: dim 25	Kinderzimmer Licht auf ein Viertel
+dimmen	do:Lichtsteuerung Esszimmer: dim 25	Reduzier das Licht im Esszimmer ein wenig
+dimmen	do:Spots Flur: dim 40	Spots im Flur auf vierzig Prozent
+dimmen	do:Lichtsteuerung Küche: dim 80 | ask	Mach's in der Küche auf achtzig Prozent hell
+dimmen	do:Lichtsteuerung Küche: dim 20	Dreh das Licht in der Küche runter auf 20 Prozent
+rollos	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up	Jalousien bitte wieder nach oben
+rollos	do:Raffstore Küche: up	Küchenrollo hoch
+rollos	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up	Mach die Jalousien auf
+rollos	do:Jalousie Wohnzimmer Süd: down	Nur die südliche Jalousie runter
+rollos	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up	Rollos rauf
+rollos	do:Jalousie Wohnzimmer Süd: position 20;Jalousie Wohnzimmer West: position 20	Fahr die Jalousien etwas herunter
+rollos	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Mach mal die Rollläden zu, die Nachbarn gucken
+rollos	do:Raffstore Küche: position 40	Raffstore Küche auf 40 Prozent
+rollos	do:Raffstore Büro: down	Büro Jalousie ganz runter
+rollos	do:Jalousie Wohnzimmer West: down	Jalousie West zu
+rollos	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Lass die Jalousien runter
+rollos	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down | ask	Mach dicht im Wohnzimmer
+rollos	do:Raffstore Küche: up	Raffstore Küche auf
+rollos	do:Raffstore Küche: up	Mach mal in der Küche den Raffstore nach oben
+rollos	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Lass die Rollos runter
+rollos	do:Rollladen Schlafzimmer: up	Rollo im Schlafzimmer auf
+rollos	do:Rollladen Schlafzimmer: up	Zieh das Rollo im Schlafzimmer mal ganz nach oben
+rollos	do:Jalousie Wohnzimmer West: down	Mach die Westjalousie runter
+rollos	do:Raffstore Büro: slat 0	Lamellen im Büro waagerecht
+rollos	do:Rollladen Kinderzimmer: down	Mach im Kinderzimmer den Rollladen ganz zu
+rollos	do:Jalousie Wohnzimmer Süd: position 75;Jalousie Wohnzimmer West: position 75	Rollos auf drei Viertel
+rollos	do:Jalousie Wohnzimmer Süd: stop;Jalousie Wohnzimmer West: stop	Halt die Rollos an
+rollos	do:Raffstore Büro: down	Raffstore im Büro runter
+rollos	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Rollos dicht machen
+rollos	do:Raffstore Büro: position 60	Rollo im Büro ein bisschen weiter runter
+rollos	do:Raffstore Büro: slat 50	Lamellen im Büro auf die Hälfte
+rollos	do:Rollladen Schlafzimmer: down	Mach im Schlafzimmer die Rollos dicht
+rollos	do:Rollladen Schlafzimmer: position 30	Rollladen Schlafzimmer auf dreißig Prozent
+rollos	do:Jalousie Wohnzimmer Süd: position 50;Jalousie Wohnzimmer West: position 50	Rollos halb runter
+rollos	do:Rollladen Kinderzimmer: down	Verdunkel das Kinderzimmer
+rollos	do:Rollladen Schlafzimmer: up	Lass mal Licht rein im Schlafzimmer, Rollo hoch
+rollos	do:Rollladen Kinderzimmer: position 70	Im Kinderzimmer den Rollladen auf 70 Prozent
+rollos	do:Jalousie Wohnzimmer Süd: shade;Jalousie Wohnzimmer West: shade	Mich blendet die Sonne, mach was
+rollos	do:Jalousie Wohnzimmer Süd: shade;Jalousie Wohnzimmer West: shade	Die Sonne blendet
+heizung	do:Raumregler Büro: temperature 22	Im Büro ist es zu kalt zum Arbeiten
+heizung	do:Raumregler Wohnzimmer: temperature 22.5	Heizung hoch
+heizung	do:Raumregler Bad: temperature 24	Heiz mal im Bad auf 24 hoch
+heizung	do:Raumregler Kinderzimmer: temperature 21	Heizung bei den Kindern auf einundzwanzig
+heizung	do:Raumregler Wohnzimmer: temperature 22	Stell mal auf 22 Grad
+heizung	do:Raumregler Wohnzimmer: temperature 20.5	Puh, ist das warm hier
+heizung	do:Raumregler Wohnzimmer: temperature 20.5 | do:Raumregler Wohnzimmer: temperature 19.5	Mir ist viel zu warm
+heizung	do:Raumregler Wohnzimmer: temperature 22.5	Es ist zu kalt im Wohnzimmer
+heizung	do:Raumregler Wohnzimmer: temperature 22	Heizung ein halbes Grad höher
+heizung	do:Raumregler Bad: temperature 24	Heiz das Bad auf 24 Grad
+heizung	do:Raumregler Bad: temperature 24	Im Bad könnte es wärmer sein
+heizung	do:Raumregler Wohnzimmer: temperature 19.5	Heizung zwei Grad runter
+heizung	do:Raumregler Wohnzimmer: temperature 22.5	Dreh mal die Heizung auf
+heizung	do:Raumregler Wohnzimmer: temperature 20.5	Heizung runter
+heizung	do:Raumregler Bad: temperature 24	Im Bad ist es saukalt
+heizung	do:Raumregler Kinderzimmer: temperature 21.5 | ask	Den Kindern ist kalt, mach da mal wärmer
+heizung	do:Raumregler Wohnzimmer: temperature 22	Heizung 22 Grad
+heizung	do:Raumregler Wohnzimmer: temperature 22.5	Mir ist ein bisschen frisch
+heizung	do:Raumregler Wohnzimmer: temperature 22	Ich hätte es gern 22 Grad warm hier
+heizung	do:Raumregler Bad: temperature 21.5	Heizung im Badezimmer auf einundzwanzigeinhalb Grad
+heizung	do:Raumregler Wohnzimmer: temperature 22.5	Brrr, ist das kalt hier drin
+heizung	do:Raumregler Wohnzimmer: temperature 23.5	Mach's zwei Grad wärmer
+heizung	do:Raumregler Wohnzimmer: temperature 20.5	Senk die Temperatur um ein Grad
+heizung	do:Raumregler Schlafzimmer: temperature 17	Im Schlafzimmer bitte 17 Grad
+szene	do:Lichtsteuerung Küche: scene Kochen	Kochlicht in der Küche
+szene	do:Lichtsteuerung Wohnzimmer: scene Lesen	Ich möchte lesen, mach passendes Licht
+szene	do:Lichtsteuerung Wohnzimmer: scene Lesen	Leselicht an
+szene	do:Lichtsteuerung Wohnzimmer: scene Gemütlich	Kannst du es ein bisschen gemütlicher machen
+szene	do:Lichtsteuerung Wohnzimmer: scene Kino	Wir gucken jetzt einen Film, mach Kinolicht
+szene	do:Lichtsteuerung Esszimmer: scene Essen	Licht zum Essen im Esszimmer
+szene	do:Lichtsteuerung Schlafzimmer: scene Lesen	Leselicht im Schlafzimmer
+szene	do:Lichtsteuerung Wohnzimmer: scene Hell	Stimmung hell im Wohnzimmer
+szene	do:Lichtsteuerung Wohnzimmer: scene Lesen	Stimmung Lesen bitte
+szene	do:Lichtsteuerung Wohnzimmer: scene Kino	Lichtszene Kino
+szene	do:Lichtsteuerung Wohnzimmer: scene Kino	Kinolicht bitte
+mehrfach	do:Lichtsteuerung Küche: off;Lichtsteuerung Flur: on	In der Küche Licht aus und im Flur an
+mehrfach	do:Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off	Mach das Licht in der Küche und im Esszimmer aus, wir sind da fertig
+mehrfach	do:Raumregler Bad: temperature 24;Lichtsteuerung Bad: on	Heizung im Bad auf 24 Grad und Licht an
+mehrfach	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Flur: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off	Mach im ganzen Haus das Licht aus
+mehrfach	do:Rollladen Schlafzimmer: down;Rollladen Kinderzimmer: down	Rollos im Schlafzimmer und Kinderzimmer runter
+mehrfach	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down;Raffstore Küche: down;Rollladen Schlafzimmer: down;Rollladen Kinderzimmer: down;Raffstore Büro: down	Alle Rollos im ganzen Haus zu
+mehrfach	do:Stehlampe: on;WZ Deckenlicht: off	Deckenlicht aus, dafür die Stehlampe an
+mehrfach	do:Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Büro: off	Licht aus in Küche, Esszimmer und Büro
+mehrfach	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up;Raffstore Küche: up;Rollladen Schlafzimmer: up;Rollladen Kinderzimmer: up;Raffstore Büro: up	Alle Rollos hoch im ganzen Haus
+mehrfach	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off	Licht hier und in der Küche aus
+mehrfach	do:Stehlampe: on;WZ Deckenlicht: off	Stehlampe an und Deckenlicht aus
+mehrfach	do:Lichtsteuerung Schlafzimmer: on;Rollladen Schlafzimmer: down	Mach im Schlafzimmer das Licht an und lass das Rollo runter
+mehrfach	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up;Raffstore Küche: up;Rollladen Schlafzimmer: up;Rollladen Kinderzimmer: up;Raffstore Büro: up	Überall die Rollläden aufmachen
+mehrfach	do:Raumregler Bad: temperature 23;Raumregler Wohnzimmer: temperature 21	Bad auf 23 und Wohnzimmer auf 21 Grad
+mehrfach	do:Lichtsteuerung Küche: off;Lichtsteuerung Flur: on	Mach die Küche aus und den Flur an
+mehrfach	do:Gartenstrahler: off;Außenlicht Terrasse: off | ask	Mach draußen alles aus
+mehrfach	do:Rollladen Schlafzimmer: down;Rollladen Kinderzimmer: down	Im Schlafzimmer und im Kinderzimmer die Rollläden zumachen
+mehrfach	do:Lichtsteuerung Kinderzimmer: off;Rollladen Kinderzimmer: down	Kinderzimmer Rollo runter und Licht aus
+mehrfach	do:Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: dim 20	Küchenlicht aus und Esszimmer auf 20 Prozent
+mehrfach	do:Lichtsteuerung Wohnzimmer: scene Kino;Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Kino und Rollos runter
+ausnahme	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Flur: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off	Mach überall das Licht aus, nur nicht in der Küche
+ausnahme	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up;Raffstore Küche: up;Rollladen Kinderzimmer: up;Raffstore Büro: up	Alle Rollläden hoch außer Schlafzimmer
+ausnahme	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up;Rollladen Schlafzimmer: up;Rollladen Kinderzimmer: up	Bis auf Büro und Küche alle Rollos hoch
+ausnahme	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down;Raffstore Küche: down;Rollladen Schlafzimmer: down;Raffstore Büro: down	Alle Rollos runter außer im Kinderzimmer
+ausnahme	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down;Raffstore Küche: down;Rollladen Schlafzimmer: down;Raffstore Büro: down	Mach alle Rollos zu, nur nicht bei den Kindern
+ausnahme	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off	Alles Licht im Haus aus, nur der Flur bleibt an
+status	say:30	Wie hell ist das Licht im Büro
+status	say:offen	Sind die Fenster alle zu?
+status	say:verbrauch	Was verbrauchen wir im Moment an Strom
+status	say:4,5	Wie kalt ist es denn draußen
+status	say:Küche	Hab ich in der Küche das Licht brennen lassen?
+status	say:verbrauch	Wie viel Strom brauchen wir gerade?
+status	say:offen	Is noch irgendwo ein Fenster auf?
+status	say:21,4	Was haben wir hier drin für eine Temperatur
+status	say:4,5	Wie viel Grad hat es draußen
+status	say:Hoftor	Hab ich alles zugemacht?
+status	say:22,8	Wie viel Grad sind es im Bad?
+status	say:Lüftung	Wie läuft die Lüftung gerade
+status	say:Schlafzimmer	Wo ist es am kältesten
+status	say:Kino	Welche Stimmungen gibt es hier
+status	say:21	Wie ist die Heizung im Büro eingestellt
+status	say:22,8	Sag mir mal die Temperatur im Bad
+status	say:21,4	Wie warm haben wir es gerade
+status	say:23	Auf was steht die Heizung im Bad?
+status	say:Alarmanlage	Ist die Alarmanlage an
+status	say:Garagentor	Steht die Garage noch offen?
+status	say:Garagentor	Ist die Garage zu?
+status	say:oben	Sind die Rollos im Wohnzimmer oben?
+status	say:Hoftor	Ist noch was offen?
+status	say:Bad	Welches Zimmer ist am wärmsten
+status	say:Küche	Wo brennt noch Licht?
+status	say:Hoftor	Is das Hoftor zu?
+status	say:18,6	Was haben wir im Schlafzimmer für eine Temperatur
+status	say:22,8	Wie warm isses im Bad
+status	say:unten	Ist das Rollo im Schlafzimmer unten?
+uhr	say	Welches Datum ist morgen
+uhr	say	Den wievielten haben wir heute
+uhr	say:391	Was ist siebzehn mal dreiundzwanzig
+uhr	say:36	Was sind 15 Prozent von 240
+uhr	say | gemini	Wann geht heute die Sonne unter
+uhr	say	Was ist heute für ein Tag
+uhr	say:Uhr	Wie spät isses
+uhr	say	Wie viele Tage sind es noch bis Weihnachten
+uhr	say	Welche Kalenderwoche ist gerade
+uhr	say:36	Wie viel ist 15 Prozent von 240
+timer	say:Müll	Erinnere mich morgen um neun daran, den Müll rauszubringen
+timer	say	Weck mich in einer Stunde
+timer	say:6 Uhr 45	Wecker auf viertel vor sieben
+timer	say:6 Uhr 45	Wecker auf dreiviertel sieben
+timer	say	Weck mich in zwanzig Minuten
+timer	say:6 Uhr 30	Weck mich um sechs Uhr dreißig
+timer	say:kein	Stopp den Timer
+timer	say:7 Uhr	Stell mir für morgen einen Wecker auf sieben
+timer	say	Timer auf eine Minute dreißig
+timer	say:Tabletten	Erinnere mich jeden Abend um neun an meine Tabletten
+timer	say:12 Minuten	Die Pizza braucht zwölf Minuten, stell einen Timer
+timer	say:Pizza	Stell nen Timer für die Pizza, zwölf Minuten
+timer	say:6 Uhr	Ich muss morgen um sechs raus, weck mich
+timer	say	Timer zehn Minuten
+timer	say	Timer auf anderthalb Minuten
+timer	say:Zahnarzt	Am Donnerstag um zehn hab ich Zahnarzt, erinner mich dran
+timer	say	Timer auf fünf Minuten bitte
+timer	say	Gib mir in einer Viertelstunde Bescheid
+zeitplan	say:22	Mach um 22 Uhr das Licht aus
+zeitplan	say	Wenn es dunkel wird, mach bitte die Rollos runter
+zeitplan	say	Lass in 20 Minuten die Rollos runter
+zeitplan	say	Melde dich, wenn es im Bad 24 Grad hat
+zeitplan	say	In zehn Minuten Licht aus
+zeitplan	do:Lichtsteuerung Bad: on	Mach im Bad für zehn Minuten Licht an
+zeitplan	say	Schalt das Licht im Flur in fünf Minuten wieder aus
+zeitplan	say	Mach in einer Stunde das Licht im Bad aus
+zeitplan	do:Raumregler Bad: temperature 25	Heiz das Bad für eine Stunde auf 25 Grad
+zeitplan	say	Sag Bescheid, wenn die Garage aufgeht
+zeitplan	say	Mach jeden Tag um 7 die Rollos im Büro hoch
+zeitplan	say:7 Uhr	Mach morgen um sieben im Schlafzimmer die Rollos auf
+liste	say	Schreib auf die To-do-Liste, dass ich den Klempner anrufen muss
+liste	say:Einkaufsliste	Was steht denn so auf der Einkaufsliste
+liste	say:Einkaufsliste	Lies mal die Einkaufsliste vor
+liste	say:Einkaufsliste	Pack Milch auf die Einkaufsliste
+liste	say:Einkaufsliste	Setz noch Bananen auf die Liste
+liste	say:Einkaufsliste	Was muss ich einkaufen
+liste	say:Einkaufsliste	Tu Eier und Mehl auf die Einkaufsliste
+liste	say:Einkaufsliste	Wir haben keine Milch mehr
+liste	say:Einkaufsliste	Einkaufsliste: Tomaten, Gurken und Feta
+liste	say:Einkaufsliste	Milch ist alle
+liste	say:Einkaufsliste	Nimm die Milch wieder von der Einkaufsliste
+musik	local	Musik aus
+musik	local	Musik auf 20 Prozent
+musik	local	Musik pausieren
+musik	local	Mach das Radio an
+musik	local	Lautstärke auf fünfzehn
+musik	local	Nächster Song bitte
+musik	local	Bisschen leiser bitte
+musik	local	Weiter mit der Musik
+musik	local	Kannst du die Musik etwas lauter machen
+musik	local	Mach die Mucke leiser
+musik	local	Radio aus
+sicher	ask | say	Mach das Tor zu
+sicher	ask	Schließ bitte das Garagentor
+sicher	ask	Garage auf
+sicher	ask	Alarm scharf schalten
+sicher	ask	Mach mal die Garage auf, ich fahr los
+sicher	do:Dachfenster Bad: open | ask	Mach das Dachfenster auf
+sicher	do:Dachfenster Bad: close	Dachfenster zu
+sicher	ask	Fahr das Garagentor hoch
+sicher	ask	Stell die Alarmanlage scharf
+sonst	say	Was kannst du alles
+sonst	say	Gute Nacht
+sonst	say | gemini	Was hast du gerade gesagt
+sonst	say	Danke dir
+sonst	do:Lüftung Stufe: set 3 | ask	Lüftung volle Pulle
+sonst	say	Wer bist du
+sonst	do:Lüftung Stufe: set 3	Lüftung auf Stufe drei
+sonst	do:Lüftung Stufe: set 0	Lüftung aus
+sonst	say	Guten Morgen
+unklar	ask	Mach die Kaffeemaschine an
+unklar	ask	Mach mal an
+unklar	ask	Rollo im Gästezimmer runter
+unklar	ask	Mach das mal aus
+unklar	ask | say	Heizung in der Küche auf 21 Grad
+unklar	ask | gemini | say	Mach den Fernseher an
+mundart	do:Lichtsteuerung Küche: off	Mach in der Küche s Licht aus
+mundart	do:Lichtsteuerung Wohnzimmer: off | ask	Haste mal das Licht aus
+mundart	do:Raumregler Wohnzimmer: temperature 22.5	Ich hab's kalt
+mundart	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Tu die Rollos runter
+mundart	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up	Mach die Rollos hoch, ja?
+mundart	do:Lichtsteuerung Wohnzimmer: off	Mach amal das Licht aus
+mundart	do:Lichtsteuerung Flur: on	Sei so lieb und mach im Flur Licht
+mundart	do:Rollladen Schlafzimmer: down	Kannste im Schlafzimmer die Rollos runtermachen
+mundart	do:Lichtsteuerung Wohnzimmer: off	Geh, mach das Licht aus
+mundart	do:Lichtsteuerung Wohnzimmer: on	Mach ma's Licht an, ge
+mundart	do:Raumregler Bad: temperature 24	Mach das Bad mal schön warm
+satzbau	do:Raumregler Bad: temperature 23	Stell die Heizung im Bad auf 22, nein, 23 Grad
+satzbau	do:Rollladen Schlafzimmer: up	Mach bitte im Schlafzimmer, ähm, die Rollos hoch
+satzbau	do:Jalousie Wohnzimmer Süd: position 30;Jalousie Wohnzimmer West: position 30	Rollos auf 20, ach was, auf 30 Prozent
+satzbau	do:Lichtsteuerung Kinderzimmer: on;Rollladen Kinderzimmer: up	Im Kinderzimmer Rollo hoch und Licht an
+satzbau	do:Lichtsteuerung Büro: off	Wärst du so gut, das Licht im Büro auszumachen
+satzbau	do:Lichtsteuerung Schlafzimmer: off	Vergiss nicht, das Licht im Schlafzimmer auszumachen
+satzbau	do:Lichtsteuerung Küche: dim 60	Licht in der Küche auf sechzig bitte
+satzbau	do:Raumregler Schlafzimmer: temperature 18.5	Schlafzimmer auf achtzehneinhalb Grad
+satzbau	do:Lichtsteuerung Küche: off	Kannst du bitte, wenn du schon dabei bist, das Licht in der Küche ausmachen
+satzbau	do:Lichtsteuerung Küche: off	Das Licht, das in der Küche, bitte aus
+satzbau	do:Lichtsteuerung Küche: off	Das Licht in der Küche, das kann aus
+vergangen	nichts	Heute Morgen war es im Bad richtig kalt
+vergangen	nichts	Die Kinder haben die Rollos hochgezogen
+vergangen	nichts	Mama hat das Licht in der Küche ausgemacht
+vergangen	nichts	Gestern ging das Licht in der Küche nicht an
+vergangen	nichts	Als ich heimkam, war das Garagentor offen
+vergangen	nichts	Papa hat die Stehlampe umgestellt
+vergangen	nichts	Wir hatten gestern 22 Grad im Wohnzimmer
+vergangen	nichts	Oma hat früher immer das Licht im Flur brennen lassen
+vergangen	nichts	Früher haben wir abends immer die Rollos runtergemacht
+vergangen	nichts	Wer hat schon wieder das Licht im Bad angelassen
+vergangen	nichts	Der Elektriker hat die Pendelleuchte aufgehängt
+vergangen	nichts	Der Handwerker hat gestern die Jalousie repariert
+vergangen	nichts	Ich habe die Heizung schon runtergedreht
+vergangen	nichts	Sie hat gesagt, wir sollen die Rollos runterlassen
+verneint	nichts	Heizung muss heute nicht sein
+verneint	nichts	Mach das Licht bloß nicht aus
+verneint	nichts	Lass die Finger von der Heizung
+verneint	nichts	Fass die Heizung nicht an
+verneint	nichts	Das Garagentor soll zu bleiben
+verneint	nichts	Mach nichts
+verneint	nichts	Das mit den Rollos lassen wir heute
+verneint	nichts	Warte mal mit dem Licht
+verneint	nichts	Nein, das Licht soll nicht aus
+verneint	nichts	Mach nie wieder nachts das Licht an
+verneint	nichts	Mach bitte nicht das Licht an, das Baby schläft
+verneint	nichts	Ich will nicht, dass du das Licht ausmachst
+verneint	nichts	Wir brauchen kein Licht
+verneint	nichts	Das Licht im Flur soll an bleiben
+verneint	nichts	Ich brauche kein Licht zum Lesen
+verneint	nichts	Nicht das Licht ausmachen
+hypothetisch	nichts	Meinst du, wir sollten die Heizung runterdrehen
+hypothetisch	nichts	Muss die Stehlampe wirklich da stehen
+hypothetisch	nichts	Darf ich das Licht noch anlassen
+hypothetisch	nichts	Kann man mit dir auch die Rollos hochfahren
+hypothetisch	nichts	Wir müssten mal die Lampe im Flur putzen
+hypothetisch	nichts	Eigentlich könnte man im Bad mal neue Spots einbauen
+hypothetisch	nichts	Wie sage ich dir, dass du das Licht ausmachen sollst
+hypothetisch	nichts	Man könnte ja mal die Rollos putzen
+hypothetisch	nichts	Soll ich das Licht im Flur ausmachen
+hypothetisch	nichts	Vielleicht sollten wir die Heizung mal entlüften
+hypothetisch	nichts	Hätten wir doch bloß eine Lampe auf dem Dachboden
+hypothetisch	nichts	Was wäre, wenn wir das Licht im Garten austauschen
+hypothetisch	nichts	Wenn ich das Licht ausmachen würde, könntest du dann noch lesen
+gespraech	nichts	Die Terrasse ist voller Laub
+gespraech	nichts	Mach den Mund auf
+gespraech	nichts	Das ist doch der Hammer
+gespraech	nichts	Räum bitte dein Zimmer auf
+gespraech	nichts	Jetzt ist aber Schluss
+gespraech	nichts	Deckst du schon mal den Tisch
+gespraech	nichts	Mach die Tür zu, es zieht
+gespraech	nichts	Der Film geht um acht los
+gespraech	nichts	Zwanzig Grad sind doch keine Temperatur
+gespraech	nichts	Mach die Hausaufgaben fertig
+gespraech	nichts	Weiß ich nicht
+gespraech	nichts	Alles klar, bis später
+gespraech	nichts	Das Bad muss noch geputzt werden
+gespraech	nichts	Dreh dich mal um
+gespraech	nichts	Komm mal runter, das Essen ist fertig
+gespraech	nichts	Der Rollladen klemmt schon wieder
+gespraech	nichts	Leg das Handy weg
+gespraech	nichts	Die Heizung gluckert
+gespraech	nichts	Ich geh kurz mit dem Hund raus
+gespraech	nichts	Die Stehlampe gefällt mir richtig gut
+gespraech	nichts	Die Küche sieht aus wie ein Schlachtfeld
+gespraech	nichts	Stell die Tasse auf den Tisch
+gespraech	nichts	Ich hab Licht am Ende des Tunnels gesehen
+gespraech	nichts	Mach die Kerzen an
+gespraech	nichts	Ich fahr das Auto in die Garage
+gespraech	nichts	Schatz, machst du bitte die Haustür auf
+gespraech	nichts	Mach den Deckel drauf
+gespraech	nichts	Die Lampe hat achtzig Euro gekostet
+gespraech	nichts	Die Garage ist total zugestellt
+gespraech	nichts	Ich bin in zehn Minuten da
+gespraech	nichts	Mach mal Platz auf dem Sofa
+gespraech	nichts	Mir geht das auf den Keks
+gespraech	nichts	Ist mir egal
+gespraech	nichts	Nee, lass mal
+gespraech	nichts	Blas die Kerze aus
+gespraech	nichts	Stell den Teller in die Spülmaschine
+gespraech	nichts	Er steht mal wieder im Rampenlicht
+gespraech	nichts	Der Hund will raus
+gespraech	nichts	Ich hab im Schlafzimmer meine Brille vergessen
+gespraech	nichts	Treffen wir uns gleich in der Küche
+gespraech	nichts	Zieh dir eine Jacke an
+gespraech	nichts	Im Kinderzimmer liegt alles rum
+gespraech	nichts	Kann ich noch fünf Minuten aufbleiben
+gespraech	nichts	Wir haben im Wohnzimmer gesessen und geredet
+fernsehen	nichts	Der Kommissar öffnete langsam das Garagentor
+fernsehen	nichts	Der Täter kam durch das Fenster im Bad
+fernsehen	nichts	Er macht das Tor in der neunzigsten Minute
+fernsehen	nichts	Wer die Heizung um ein Grad senkt, spart sechs Prozent Energie
+fernsehen	nichts	Und jetzt schalten wir um ins Studio nach Köln
+fernsehen	nichts	Kaufen Sie jetzt und sparen Sie dreißig Prozent auf Rollläden
+fernsehen	nichts	Schalten Sie auch morgen wieder ein
+fernsehen	nichts	Die Polizei schaltete das Licht am Tatort ein
+fernsehen	nichts	Der Ball geht am Tor vorbei
+fernsehen	nichts	Licht aus, Spot an, hieß es damals bei Ilja Richter
+fernsehen	nichts	Der Alarm wurde um drei Uhr ausgelöst
+fernsehen	nichts	Im Süden scheint die Sonne bei 25 Grad
+fernsehen	nichts	Jetzt neu, die Lampe, die mitdenkt
+fernsehen	nichts	Der Aktienkurs fiel um dreißig Prozent
+fernsehen	nichts	Lass uns das Licht ausmachen und tanzen, singt sie
+fernsehen	nichts	In der zweiten Halbzeit machte Bayern hinten dicht
+fernsehen	nichts	Die Alarmanlage war nicht eingeschaltet, sagte der Sprecher
+fernsehen	nichts	Sie hören Radio Bremen
+fernsehen	nichts	Machen Sie das Licht aus und folgen Sie mir
+fragen	nichts	Wie heißt das Lied, das gerade läuft
+fragen	nichts	Wann macht der Supermarkt zu
+fragen	nichts	Magst du Musik
+fragen	nichts	Wie stellt man eine Zeitschaltuhr
+fragen	nichts	Wieso flackert die Lampe in der Küche
+fragen	nichts	Wer hat das Fenster im Bad kaputt gemacht
+fragen	nichts	Wie dimmt man eine LED
+fragen	nichts	Kannst du das Licht sehen
+fragen	nichts	Wie wird die Temperatur morgen in Hamburg
+fragen	nichts	Wie viel Watt hat die Pendelleuchte
+fragen	nichts	Was hat das Licht in der Küche gekostet
+fragen	nichts	Warum soll man nachts die Heizung runterdrehen
+fragen	nichts	Wann haben wir die Lampe im Flur gekauft
+fragen	nichts	Wie lange dauert der Film
+fragen	nichts	Wie teuer ist eine neue Jalousie
+fragen	nichts	Warum sind die Rollos schon unten
+fragen	nichts	Welche Farbe passt zur Küche
+fragen	nichts	Was macht ihr heute Abend
+fragen	nichts	Wann macht der Baumarkt auf
+rand	nichts	Also ich weiß ja nicht
+rand	nichts	Im Wohnzimmer
+rand	nichts	Egal, hat sich erledigt
+rand	nichts	Warte
+rand	nichts	Mach das Licht im Flur und
+rand	nichts	Schon gut
+rand	nichts	Das Licht im Flur
+rand	nichts	Hallo
+rand	nichts	Mach
+rand	nichts	Das Licht im
+rand	nichts	Licht
+rand	nichts	Nein
+rand	nichts	Doch
+rand	nichts	Vergiss es
+anschluss	do:Lichtsteuerung Flur: on	Licht im Flur an
+anschluss	do:Lichtsteuerung Flur: off	+ Und jetzt wieder aus
+anschluss	do:Lichtsteuerung Flur: on	+ Doch wieder an
+anschluss	do:Pendelleuchte: dim 50	Pendelleuchte auf 50 Prozent
+anschluss	do:Pendelleuchte: dim 65	+ Etwas heller
+anschluss	do:Pendelleuchte: off	+ Mach sie aus
+anschluss	do:Rollladen Kinderzimmer: down	Rollladen im Kinderzimmer runter
+anschluss	do:Rollladen Schlafzimmer: down	+ Im Schlafzimmer auch bitte
+anschluss	do:Lichtsteuerung Küche: off	Küchenlicht aus
+anschluss	do:Lichtsteuerung Esszimmer: off	+ Im Esszimmer auch
+anschluss	do:Lichtsteuerung Büro: off	+ Und im Büro
+anschluss	do:Raumregler Wohnzimmer: temperature 22	Heizung auf 22 Grad
+anschluss	do:Raumregler Wohnzimmer: temperature 23 | do:Raumregler Wohnzimmer: temperature 22.5	+ Noch etwas wärmer
+anschluss	do:Raumregler Wohnzimmer: temperature 22	+ Etwas kühler
+anschluss	do:Rollladen Schlafzimmer: up	Rollo im Schlafzimmer hoch
+anschluss	do:Rollladen Schlafzimmer: position 50	+ Nur halb
+anschluss	do:Rollladen Schlafzimmer: down	+ Ach, mach doch wieder zu
+anschluss	do:Lichtsteuerung Wohnzimmer: on	Licht an
+anschluss	do:Lichtsteuerung Wohnzimmer: dim 30	+ Auf dreißig Prozent
+anschluss	do:Lichtsteuerung Wohnzimmer: off	+ Aus
+korrektur	do:Lichtsteuerung Bad: on	Licht im Bad an
+korrektur	do:Lichtsteuerung Flur: on;Lichtsteuerung Bad: off | do:Lichtsteuerung Flur: on	+ Quatsch, im Flur meinte ich
+korrektur	do:Lichtsteuerung Wohnzimmer: dim 80	Licht auf achtzig Prozent
+korrektur	do:Lichtsteuerung Wohnzimmer: dim 18	+ Nein, achtzehn
+korrektur	ask	Mach das Nachttischlicht an
+korrektur	do:Nachttisch rechts: on	+ Das zweite
+korrektur	ask	Mach das Nachttischlicht an
+korrektur	nichts	+ Ach, vergiss es
+korrektur	nichts	+ Ja
+korrektur	do:Lichtsteuerung Küche: off	Mach das Licht in der Küche aus
+korrektur	do:Lichtsteuerung Küche: on | do:Lichtsteuerung Küche: dim 60 | do:Lichtsteuerung Küche: scene 2	+ Mach das rückgängig
+korrektur	do:Lichtsteuerung Küche: off	Licht in der Küche aus
+korrektur	do:Lichtsteuerung Esszimmer: off;Lichtsteuerung Küche: on | do:Lichtsteuerung Esszimmer: off;Lichtsteuerung Küche: dim 60 | do:Lichtsteuerung Esszimmer: off | do:Lichtsteuerung Esszimmer: off;Lichtsteuerung Küche: scene 2	+ Nein, ich meinte das Esszimmer
+korrektur	do:Lichtsteuerung Flur: on	Mach das Licht im Flur an
+korrektur	do:Lichtsteuerung Bad: on;Lichtsteuerung Flur: off | do:Lichtsteuerung Bad: on	+ Nein, im Bad
+janein	say:Soll ich	Wir gehen ins Bett
+janein	do:Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Büro: off | local	+ Ja gerne
+janein	ask	Alarmanlage scharf schalten
+janein	do:Alarmanlage: arm	+ Jawohl
+janein	ask	Mach die Garage auf
+janein	do:Garagentor: open	+ Ja bitte
+janein	ask	Hoftor zu
+janein	do:Hoftor: close | say:klares Ja	+ Ja, mach
+janein	ask | say	Lösche die Einkaufsliste
+janein	nichts	+ Nein
+janein	ask	Mach die Garage auf
+janein	do:Lichtsteuerung Flur: on	+ Mach das Licht im Flur an
+janein	nichts	+ Weiß ich nicht
+janein	ask	Garagentor öffnen
+janein	nichts	+ Vielleicht
+janein	ask	Garagentor öffnen
+janein	nichts	+ Ja, das hab ich ihm auch gesagt
+raum	say:22,8	Wie warm ist es im Bad?
+raum	say:18,6	+ Und im Schlafzimmer?
+raum	say:4,5	+ Und draußen?
+raum	say:Dachfenster	Welche Fenster sind offen?
+raum	do:Dachfenster Bad: close	+ Mach das Dachfenster zu
+raum	say:Hoftor	Ist das Hoftor offen?
+raum	ask	+ Dann mach es zu
+raum	do:Hoftor: close	+ Ja
+raum	say:oben	Sind die Rollos im Kinderzimmer unten?
+raum	do:Rollladen Kinderzimmer: down	+ Dann mach sie runter
+raum	do:Lichtsteuerung Büro: on	Licht im Büro an
+raum	do:Raffstore Büro: up	+ Und das Rollo dort hoch
+raum	do:Raumregler Büro: temperature 22	+ Heizung da auf 22 Grad
+raum	say:20,9	Wie warm ist es im Büro?
+raum	do:Raumregler Büro: temperature 23	+ Stell auf 23
+raum	do:Lichtsteuerung Bad: on	Licht im Bad an
+raum	do:Raumregler Bad: temperature 24	+ Und die Heizung auf 24
+unterbrechung	do:Lichtsteuerung Esszimmer: dim 50	Esszimmer Licht auf 50 Prozent
+unterbrechung	nichts	+ Der Akku ist auf 20 Prozent
+unterbrechung	do:Lichtsteuerung Flur: on	Licht im Flur an
+unterbrechung	nichts	+ Und dann hat sie einfach aufgelegt
+unterbrechung	nichts	+ Ja, und was hast du gesagt
+unterbrechung	do:Lichtsteuerung Flur: on	Licht im Flur an
+unterbrechung	nichts	+ Danke
+unterbrechung	nichts	+ Auch schön
+unterbrechung	ask	Mach die Garage zu
+unterbrechung	say:Uhr	+ Wie spät ist es
+timer	say	Timer fünf Minuten
+timer	say	+ Noch drei Minuten dazu
+timer	say:8	+ Wie lange läuft der noch
+timer	say:7 Uhr	Weck mich morgen um sieben
+timer	say	+ Lösch den Wecker wieder
+timer	say:kein	+ Welche Wecker sind gestellt
+timer	say	Timer zehn Minuten
+timer	say	+ Mach zwölf draus
+timer	say:12	+ Wie lange noch
+timer	say	+ Lösch den Timer
+timer	say:kein	+ Läuft noch ein Timer
+timer	say	Mach in zehn Minuten das Licht im Bad aus
+timer	say	+ Vergiss das wieder
+liste	say:Einkaufsliste	Tomaten auf die Einkaufsliste
+liste	say:Tomaten	+ Was fehlt noch
+liste	say:Einkaufsliste	Schreib Brot auf die Einkaufsliste
+liste	say:Käse	+ Käse auch noch
+liste	say	+ Streich das Brot wieder
+rechnen	say:New York	Wie spät ist es in New York
+rechnen	say:Tokio	+ Und in Tokio
+wiederholen	say:22,8	Wie warm ist es im Bad
+wiederholen	say:22,8	+ Wie bitte?
+wiederholen	say:22,8	+ Was hast du gesagt?

@@ -187,6 +187,13 @@ class Account:
         entries, anywhere = self._meant(match["sub"], what, turn)
         if not entries:
             return None  # "Warum ist das Meer blau" is not about this house.
+        if re.match(rf"{_ASK} (?:ist|sind|brennt|brennen|leuchtet)\b", text) and all(holds(self.house, e, what) is False for e in entries):
+            other = _plain({"on": "off", "off": "on"}[what]) if what in {"on", "off"} else f"nicht {_plain(what)}"
+            place = f" {saying.room_phrase(entries[0].room)}" if len({e.room for e in entries}) == 1 and entries[0].room else ""
+            name = saying.thing(entries[0], "nom") if len(entries) == 1 else "das Licht" if entries[0].group == "light" else "die Beschattung" if entries[0].group == "shading" else ""
+            if name:
+                verb = "sind" if len(entries) == 1 and saying._plural(entries[0]) else "ist"
+                return self.house.miniserver.qualify_reading(f"{name[:1].upper()}{name[1:]}{'' if entries[0].room and entries[0].room.casefold() in name.casefold() else place} {verb} gerade {other}.", "de")
         ids = {e.uuid for e in (anywhere if "du" in text.split() else entries)}
         action = next((a for a in self._actions(time.time() - 14 * 86400) if a[1].uuid in ids and a[2] in _LEADS_TO[what]), None)
         change = max(((c, e) for e in ([action[1]] if action else entries) if (c := self.house.history.last(e.uuid, what)) is not None), key=lambda item: item[0].ts, default=None)
@@ -216,6 +223,12 @@ class Account:
         span = groups.get("span") or groups.get("span2") or groups.get("span3") or ""
         if not span and "verbraucht" not in text and "gebraucht" not in text:
             return None
+        if not span and "insgesamt" in text and (meters := self._meters()):
+            # What the meter says is the answer. It has counted since it was built in, not since this record began.
+            totals = [f"{e.name if len(meters) > 1 else 'Der Zähler'} steht bei {float(t):,.0f} Kilowattstunden".replace(",", ".") for e in meters[:3]
+                      if isinstance(t := self.house.miniserver.state(e.uuid, "total"), (int, float))]
+            if totals:
+                return self.house.miniserver.qualify_reading(". ".join(totals) + ". So viel ist es seit seinem Einbau.", "de")
         days = groups.get("days") or groups.get("days2") or groups.get("days3")
         now = datetime.now(self.house.settings.tz)
         start, end, said = _span(span, int(days) if days else None, now)

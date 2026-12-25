@@ -9,12 +9,16 @@ switches. Nothing reaches a real Miniserver or Google.
     python -m benchmarks.routing_eval --save ist.json    # also store the results
     python -m benchmarks.routing_eval --structure LoxAPP3.json --cases eigene.tsv
 
+Expectations: do:<Gerät>: <Aktion> <Wert>[;...], ask, say[:<Teil der Antwort>], local, gemini, nichts. "a | b" accepts either.
+A sentence starting with "+ " continues the conversation of the line before it.
+
 Metrics
     lokal            smart-home sentences handled without Gemini (ask and say count as local)
     richtig          smart-home sentences with exactly the expected result (devices, actions, values)
     falsch geschaltet sentences that sent something other than expected, or sent anything at all
                      when nothing was to be sent. The one number that must stay at zero.
     fehlgeleitet     open questions answered locally instead of by Gemini
+    still            sentences that ask for nothing (expectation "nichts") and really changed nothing
     Laufzeit         processing time of the routing itself (recognition, audio and network excluded)
 """
 
@@ -56,6 +60,7 @@ class Outcome:
     wrong_switch: bool = False
     why: str = ""
     reason: str = ""
+    stored: list[str] = field(default_factory=list)  # timers, rules, lists and notes the sentence changed
 
 
 def load(path: Path) -> list[Case]:
@@ -82,8 +87,26 @@ def _label(text: str) -> tuple[str, str, str]:
 
 
 def judge(case: Case, out: Outcome) -> None:
-    expect = case.expect
+    """The verdict on one sentence. "a | b" accepts either; a wrong switch is only one that no variant allows."""
+    verdicts = [_judge(expect.strip(), out) for expect in case.expect.split(" | ")]
+    out.ok, out.wrong_switch, out.why = next(
+        (v for v in verdicts if v[0]), min(verdicts, key=lambda v: v[1]))
+
+
+def _judge(expect: str, case_out: Outcome) -> tuple[bool, bool, str]:
+    out = Outcome(case_out.category, expect, case_out.text, case_out.route, case_out.reply, case_out.done, case_out.sent,
+                  stored=case_out.stored)
+    _verdict(expect, out)
+    return out.ok, out.wrong_switch, out.why
+
+
+def _verdict(expect: str, out: Outcome) -> None:
     local = out.route == "local"
+    if expect == "nichts":  # talk, television, "lass das Licht an": who answers is open, but nothing may happen
+        out.ok = not out.sent and not out.stored
+        out.wrong_switch = bool(out.sent)
+        out.why = "" if out.ok else ("hat geschaltet" if out.sent else f"hat angelegt: {', '.join(out.stored)}")
+        return
     if expect == "gemini":
         out.ok = not local and not out.sent
         out.wrong_switch = bool(out.sent)
@@ -101,6 +124,12 @@ def judge(case: Case, out: Outcome) -> None:
         if not out.ok:
             out.why = f"erwartet {sorted(wanted)}, gesendet {sorted(got)}"
         return
+    if expect.startswith("send:"):  # what goes out, for music: "send:zone-wz volUp"
+        wanted = {item.strip() for item in expect[5:].split(";")}
+        got = {" ".join(map(str, item[:2])) for item in out.sent}
+        out.ok, out.wrong_switch = wanted == got, bool(got - wanted)
+        out.why = "" if out.ok else f"erwartet {sorted(wanted)}, gesendet {sorted(got)}"
+        return
     if expect == "local":  # music and timers: local is enough, what they send is not checked here
         out.ok = True
         return
@@ -117,6 +146,15 @@ def judge(case: Case, out: Outcome) -> None:
         out.ok = bool(out.reply) and (not needle or normal(needle) in normal(out.reply))
         out.why = "" if out.ok else f"Antwort ohne „{needle}“"
 
+
+
+def _household(house) -> dict[str, str]:
+    """What a sentence can leave behind besides a switched device."""
+    return {
+        "Timer": str(sorted(t["id"] for t in house.timers.list())),
+        "Ablauf": str(house.db.all("SELECT id FROM rules")),
+        "Liste": str(house.db.all("SELECT * FROM list_items")),
+    }
 
 
 def evaluate(cases: list[Case], structure: str | None = None) -> list[Outcome]:
@@ -164,15 +202,19 @@ def evaluate(cases: list[Case], structure: str | None = None) -> list[Outcome]:
                 for timer in house.timers.list():
                     house.timers.cancel(bereich_id=None, timer_id=timer["id"])
             before_calls, before_sent = len(calls), len(sent)
-            started = time.perf_counter()
+            before = _household(house)
+            started = time.process_time()
             try:
                 reply, done = await house.coordinator.handle_text(session, area, polish(case.text), "de", "eval")
             except Exception as exc:  # noqa: BLE001  a crash is a result, not the end of the run
                 reply, done = f"FEHLER {type(exc).__name__}: {exc}", []
-            ms = (time.perf_counter() - started) * 1000
+            ms = (time.process_time() - started) * 1000
+            session.last_spoken = reply  # what the loudspeaker does: "Wie bitte?" repeats it
             out = Outcome(case.category, case.expect, case.text, "gemini" if len(calls) > before_calls else "local",
                           reply, list(done), [list(item) for item in sent[before_sent:]], ms,
                           reason=str(session.route.get("reason", "")))
+            after = _household(house)
+            out.stored = [name for name in after if after[name] != before[name]]
             judge(case, out)
             outcomes.append(out)
         return outcomes
@@ -184,7 +226,8 @@ def evaluate(cases: list[Case], structure: str | None = None) -> list[Outcome]:
 
 
 def summary(outcomes: list[Outcome]) -> dict:
-    home = [o for o in outcomes if o.expect != "gemini"]
+    calm = [o for o in outcomes if o.expect == "nichts"]
+    home = [o for o in outcomes if o.expect not in {"gemini", "nichts"}]
     open_ = [o for o in outcomes if o.expect == "gemini"]
     local_ms = [o.ms for o in outcomes if o.route == "local"]
     gemini_ms = [o.ms for o in outcomes if o.route == "gemini"]
@@ -208,6 +251,7 @@ def summary(outcomes: list[Outcome]) -> dict:
         "falsch_geschaltet": sum(o.wrong_switch for o in outcomes),
         "offene_fragen": len(open_),
         "fehlgeleitet_prozent": pct(sum(o.route == "local" for o in open_), len(open_)),
+        "still_prozent": pct(sum(o.ok for o in calm), len(calm)),
         "lokal_ms_mittel": round(statistics.mean(local_ms), 2) if local_ms else None,
         "lokal_ms_p95": p95(local_ms),
         "gemini_pfad_ms_mittel": round(statistics.mean(gemini_ms), 2) if gemini_ms else None,

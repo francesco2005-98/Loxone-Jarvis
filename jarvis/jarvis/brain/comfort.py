@@ -561,6 +561,15 @@ class Comfort:
         turn.pending = Pending("house", question, lang="de", person_id=turn.person_id,
                                state={"actions": [[e.short_id, action, value] for e, action, value in actions if not e.critical], **state})
 
+    def ask_frost(self, turn: Turn, orders: list[tuple["Entry", float]]) -> str:
+        """ "Heizung auf 5 Grad": the same worry as "Heizung aus", so the same question before anything is sent."""
+        degrees = f"{min(value for _, value in orders):g}".replace(".", ",")
+        rooms = list(dict.fromkeys(e.room for e, _ in orders if e.room))
+        where = f" {overview.joined([saying.room_phrase(r) for r in rooms])}" if rooms else ""
+        question = f"Bei {degrees} Grad drohen Frostschäden. Soll ich die Heizung{where} wirklich so weit senken?"
+        self._ask(turn, question, [(e, "temperature", value) for e, value in orders], done=f"Ich stelle die Heizung{where} auf {degrees} Grad", strict=True)
+        return question
+
     async def confirmed(self, state: dict, turn: Turn) -> str:
         """The yes to a question asked here. Every device is looked up again and stays out when it was locked since."""
         orders = [(e, action, value, None) for key, action, value in state["actions"]

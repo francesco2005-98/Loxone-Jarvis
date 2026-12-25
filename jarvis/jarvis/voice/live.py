@@ -27,7 +27,7 @@ from .. import persona, voicelog
 from .stt import KROKO
 from .vad import FRAME_BYTES, Endpointer, VadConfig, high_pass
 from ..brain.tools import Turn
-from .coordinator import NO_RECOGNITION, STT_TIMEOUT, TURN_TIMEOUT, _failed, _missed, _too_long, hold_line
+from .coordinator import FAST_END_MS, NO_RECOGNITION, STT_TIMEOUT, TURN_TIMEOUT, _failed, _missed, _too_long, hold_line
 from .wake import has_words, says_name, split_wake
 
 if TYPE_CHECKING:
@@ -46,6 +46,10 @@ PREROLL_FRAMES = 10
 # so the device can show "listening" before the speaker has finished.
 EARLY_CHECKS_MS = (700, 1400)
 SPECULATE_MS = 250
+# The loudspeaker of the device still rings this long after an answer.
+TAIL_S = 0.3
+
+
 def early_model(model: str) -> str:
     """Kroko is fast enough for the early check; with Whisper the small base model does it."""
     return KROKO if model == KROKO else "base"
@@ -70,6 +74,7 @@ class Segmenter:
         self._noise: float | None = None
         self.count = 0
         self.speech_ends = deque(maxlen=8)
+        self.speech_starts = deque(maxlen=8)
         self.reset()
 
     @property
@@ -119,7 +124,7 @@ class Segmenter:
                 segment = bytes(self._audio) if result == "end" else b""
                 key = self.key
                 if segment:
-                    self.speech_ends.append((key, time.monotonic() - ep.silence_ms / 1000))
+                    self._note(key)
                 remaining = self._buffer
                 self.reset()
                 self._buffer = remaining
@@ -127,13 +132,18 @@ class Segmenter:
                     done.append((segment, key))
         return done
 
+    def _note(self, key: tuple[int, int]) -> None:
+        end = time.monotonic() - self.silence_ms / 1000
+        self.speech_ends.append((key, end))
+        self.speech_starts.append((key, end - self._endpointer.speech_ms / 1000))
+
     def cut(self) -> tuple[bytes, tuple[int, int]] | None:
         """End the running sentence now, as if the pause had been long enough."""
         if not self.speaking or not self._audio:
             return None
         self._noise = self._endpointer._noise
         item = (bytes(self._audio), self.key)
-        self.speech_ends.append((self.key, time.monotonic() - self.silence_ms / 1000))
+        self._note(self.key)
         self.reset()
         return item
 
@@ -162,6 +172,7 @@ class LiveSession:
         self._stt_ms = 0
         self._early: asyncio.Task | None = None
         self._spec: tuple[tuple[int, int], asyncio.Future] | None = None
+        self._fast: tuple[int, int] | None = None  # a sentence that is a whole order as it stands
         self._early_segment = 0
         self._early_step = 0
         self._acoustic_segment = None
@@ -169,6 +180,7 @@ class LiveSession:
         self._job: asyncio.Task | None = None
         self._gen = 0
         self._epoch = 0
+        self._played_at = float("-inf")
 
     # ----------------------------------------------------------- browser
     def _spawn(self, coroutine):
@@ -222,6 +234,7 @@ class LiveSession:
                 self._audio_report = None
         elif kind == "played" and message.get("turn") == self._expected_turn:
             self._playback_ok = message.get("heard", True) is True
+            self._played_at = time.monotonic()
             self._played.set()
 
     def feed(self, data: bytes) -> None:
@@ -229,11 +242,20 @@ class LiveSession:
         self.segmenter.config.end_silence_ms = int(self.house.settings.get("voice.end_silence_ms"))
         busy = self.phase in ("thinking", "speaking")
         for item in self.segmenter.feed(data):
-            self._enqueue(item)
+            if not self._own_tail(item[1]):
+                self._enqueue(item)
         if busy:
             return
         self._maybe_early()
         self._speculate()
+        if self._fast is not None:
+            self._cut_fast()
+
+    def _own_tail(self, key: tuple[int, int]) -> bool:
+        """A short sound that began and ended right after an answer is the loudspeaker. Closing the microphone for that
+        moment instead cost the first word of whoever answered quickly."""
+        return (dict(self.segmenter.speech_starts)[key] >= self._played_at - 0.1
+                and dict(self.segmenter.speech_ends)[key] <= self._played_at + TAIL_S)
 
     def _enqueue(self, item: tuple[bytes, tuple[int, int]]) -> None:
         while self.queue.qsize() >= MAX_BACKLOG:
@@ -268,9 +290,27 @@ class LiveSession:
         transcript = done.result()
         if transcript.usable:
             self.house.coordinator.prepare(transcript.text, self.area)
-        if not transcript.usable or not self.house.coordinator.complete(transcript.text, self.session):
+        if not transcript.usable:
             return
-        item = seg.cut()
+        if not self.house.coordinator.complete(transcript.text, self.session):
+            # As at the boards: a whole order for one clear device needs only a short pause.
+            addressed = self.phase in ("listening", "followup") or split_wake(transcript.text)[0]
+            if addressed and self.house.coordinator._fast_order(transcript.text, self.session, self.area):
+                self._fast = key
+                self._cut_fast()
+            return
+        self._cut()
+
+    def _cut_fast(self) -> None:
+        seg = self.segmenter
+        if self._fast != seg.key:
+            self._fast = None  # The speaker went on.
+        elif seg.silence_ms >= FAST_END_MS:
+            self._fast = None
+            self._cut()
+
+    def _cut(self) -> None:
+        item = self.segmenter.cut()
         if item is not None:
             self._enqueue(item)
 
@@ -698,10 +738,6 @@ class LiveSession:
             if not self._current(gen):
                 return
             coordinator.note_playback(self.session, offer.question, heard)
-        # A sentence already spoken during the answer stays queued. Only drop the
-        # tail of this device's own voice when the user is not already talking.
-        if not self.segmenter.speaking:
-            self.segmenter.reset()
         seconds = float(self.house.settings.get("voice.followup_s"))
         if self.session.pending is not None or self.session.affair is not None:
             seconds = max(seconds, 6.0)
@@ -729,5 +765,4 @@ class LiveSession:
         """Back to waiting for "Jarvis", with a fresh conversation next time."""
         self._expected_turn = None
         self.session.reset()
-        self.segmenter.reset()
         await self._state("idle")

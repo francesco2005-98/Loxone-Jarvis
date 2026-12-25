@@ -47,7 +47,8 @@ def numbers(text: str) -> str:
         after = words[index + 1] if index + 1 < len(words) else ""
         before = words[index - 1] if index else ""
         if value is not None and word not in _NOT_NUMBERS and not re.fullmatch(r"\d+(?:\.\d+)?", word):
-            clear = word not in _ARTICLE_LIKE or re.fullmatch(_UNIT, after) or before in {"auf", "stufe"}
+            # At the end of the sentence "ein" belongs to the verb: "Stelle das Licht auf die höchste Stufe ein".
+            clear = word not in _ARTICLE_LIKE or re.fullmatch(_UNIT, after) or before in {"auf", "stufe"} and (word != "ein" or after)
             # "halb" stays: "auf halb" and "halb sieben" have their own handling.
             if clear and word not in {"halb", "halbe", "halben"}:
                 out.append(f"{value:g}")

@@ -38,6 +38,8 @@ def word_number(word: str) -> float | None:
     if (big := re.fullmatch(r"(zwei|drei|vier|fünf|sechs|sieben|acht|neun)?hundert(\w+)?", word)) and (big[1] or big[2]):
         rest = word_number(big[2]) if big[2] else 0.0
         return None if rest is None or rest >= 100 or rest % 1 else (_ONES[big[1]] if big[1] else 1) * 100.0 + rest
+    if (half := re.fullmatch(r"(\w{3,})einhalb", word)) and (whole := word_number(half[1])) is not None and whole >= 2:
+        return whole + 0.5  # "einundzwanzigeinhalb Grad"
     match = re.fullmatch(r"(\w+?)und(zwanzig|dreißig|dreissig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig)", word)
     if match and match.group(1) in _ONES:
         return float(_ONES[match.group(1)] + _TENS[match.group(2)])
@@ -97,6 +99,14 @@ def parse_clock(text: str, now: datetime) -> datetime | None:
         exact = bool(match.group(2)) or hour >= 13 or hour == 0
     elif t in ("mitternacht", "mittag", "zwölf uhr mittags", "12 uhr mittags"):
         hour, minute, exact = 0 if t == "mitternacht" else 12, 0, True
+    elif match := re.fullmatch(r"(?:(?P<amount>viertel|fünf|zehn|zwanzig|\d{1,2})(?: minuten)? (?P<way>vor|nach) |(?P<three>dreiviertel ))(?P<half>halb )?(?P<hour>\w+)(?: uhr)?", t):
+        # "viertel vor sieben", "dreiviertel sieben", "fünf nach halb acht"
+        number = word_number(match["hour"])
+        amount = 15 if match["three"] or match["amount"] == "viertel" else int(word_number(match["amount"]) or 0)
+        if number is not None and number == int(number) and 1 <= number <= 24 and amount < 60:
+            total = int(number) * 60 - (30 if match["half"] else 0) + (amount if match["way"] == "nach" else -amount)
+            hour, minute = total // 60, total % 60
+            exact = hour >= 13
     else:
         match = re.fullmatch(r"halb (\w+)", t)
         number = word_number(match.group(1)) if match else None

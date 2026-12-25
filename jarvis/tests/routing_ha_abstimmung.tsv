@@ -1,0 +1,403 @@
+# Deutsche Testsätze aus OHF-Voice/intents (https://github.com/OHF-Voice/intents, tests/de), Lizenz CC-BY-4.0
+# (https://creativecommons.org/licenses/by/4.0/). Bearbeitet: Auswahl, Räume, Geräte und Werte an das simulierte Haus angepasst,
+# Erwartungen von Hand vergeben, per Zufall (fester Startwert) in Abstimmung und Gegenprobe geteilt.
+# Aufbau der Zeilen wie in routing_cases.tsv. "send:" prüft, was an die Zone geht.
+frage	say:60	ist irgendein Licht an in der Küche
+farbe	say | ask	Beim Licht im Büro die Farbtemperatur zu kaltweiss verändern
+musik	send:zone-wz play	lass die Musik hier wieder spielen
+musik	send:zone-wz next	den song nicht
+licht	do:Lichtsteuerung Wohnzimmer: on	dreh alle Lichter auf
+musik	send:zone-wz volDown	die Lautstärke etwas leiser
+frage	say:60	welche Lichter in der Küche sind an
+heizung	say:18,6	Wie viel Grad hat es im Schlafzimmer?
+frage	say:4,5	wie viel ° haben wir draußen
+frage	say:Dezember | say:2026 | say:Heute | say:heute | say:Es ist	welches datum haben wir heute
+rollos	do:Jalousie Wohnzimmer Süd: position 50	die Position von der Jalousie Süd im Wohnzimmer auf 50% stellen
+licht	do:Schreibtischlampe: off	schalte die Schreibtischlampe aus
+frage	say:Dachfenster	welche Fenster im Bad sind offen
+heizung	do:Raumregler Wohnzimmer: temperature 20	Heize auf 20 Grad auf hier
+heizung	do:Raumregler Büro: temperature 22	Das Büro auf 22 Grad aufheizen
+frage	say:Dachfenster	wie viele Fenster sind im Bad offen
+fremd	nichts	gib in allen Bereichen bekannt das Abendessen ist fertig
+farbe	say | ask	die Farbe des Lichts im Kinderzimmer auf blau setzen
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:20 Minuten	+ wie lange geht der Pizza Timer noch
+dimmen	do:Lichtsteuerung Bad: dim 1 | do:Lichtsteuerung Bad: dim 5 | do:Lichtsteuerung Bad: dim 10	die Helligkeit Bad auf minimale Stufe dimmen
+rollos	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up	im Wohnzimmer die Rollos öffnen
+timer	say	Timer auf 20 Minuten
+timer	say:15	+ verringere meinen Timer um 5 Minuten
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ lösch meinen Pizza Timer
+heizung	do:Raumregler Büro: temperature 22	Heiz das Büro auf 22 Grad auf
+timer	say	Timer auf 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ stoppe unseren Timer
+licht	do:Lichtsteuerung Küche: on	Schalte das Licht in der Küche an
+timer	say:Pizza	Starte einen Timer namens Pizza für 5 Minuten
+frage	say:Dachfenster	ist im Bad das Dachfenster offen
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:20 Minuten	+ wie lange dauert der Pizza Timer noch
+timer	say	Timer auf 20 Minuten
+timer	say:15	+ 5 Minuten weniger
+frage	say:Dezember | say:2026 | say:Heute | say:heute | say:Es ist	gib mir das aktuelle datum von heute
+licht	do:Schreibtischlampe: on	mach die Schreibtischlampe an
+frage	say:Uhr	gib mir die aktuelle uhrzeit
+licht	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Flur: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off | do:Lichtsteuerung Wohnzimmer: off	alle Lichter ausschalten
+fremd	nichts	Hauptventil zudrehen
+heizung	say:23	Auf welche Zieltemperatur ist das Thermostat im Bad gestellt?
+timer	say	Timer auf 20 Minuten
+timer	say:20 Minuten	+ Timer Status
+musik	send:zone-wz next	Im Wohnzimmer zum nächsten Lied vorspulen
+heizung	say:23	Auf wie viel Grad ist die Heizung im Bad eingestellt?
+timer	say	Timer auf 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ alle Timer ausschalten
+fenster	do:Dachfenster Bad: open | ask	öffne das Fenster im Bad
+farbe	say | ask	Stelle das Licht im Schlafzimmer auf blau ein
+frage	say:Uhr	sag mir die uhrzeit
+timer	say	Timer auf 20 Minuten
+timer	say:Timer	+ halt meinen Timer an
+licht	do:Stehlampe: on	schalt die Stehlampe im Wohnzimmer ein
+frage	say:Dachfenster | say:1 offen	sind alle Fenster geschlossen
+rollos	do:Jalousie Wohnzimmer Süd: position 50	mache im Wohnzimmer die Jalousie Süd auf 50%
+musik	send:zone-wz volUp	die Musik lauter im Wohnzimmer
+fremd	nichts	schalte den Ventilator ein hier
+musik	send:zone-wz prev	zum vorherigen Lied springen
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 30	Stelle die Helligkeit auf 30 ein
+abbruch	ask	Garagentor auf
+abbruch	nichts	+ nichts
+fremd	nichts	gib in der ganzen Wohnung bekannt das Abendessen ist fertig
+liste	say	Milch auf die Einkaufsliste
+liste	say:gestrichen | say:Milch	+ Entferne Milch von unserer Liste
+fremd	nichts	schicke den Rover
+musik	send:zone-wz play	Lass meine Musik weiter laufen
+frage	say:Dezember | say:2026 | say:Heute | say:heute | say:Es ist	sage mir das aktuelle datum
+musik	send:zone-wz volUp	die Musik ist zu leise
+timer	say	Timer auf 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ beende sämtliche meiner Timer
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 30	30 Helligkeit hier einstellen
+musik	send:zone-wz volUp	erhöhe die Lautstärke
+licht	do:Lichtsteuerung Wohnzimmer: on	schalte hier das Licht an
+heizung	say:18,6	Wie hoch ist im Schlafzimmer die Temperatur?
+fremd	nichts	schick rover saugen
+liste	say:Milch	Milch auf die Liste packen
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:20 Minuten	+ wie lange läuft der Pizza Timer noch
+rollos	do:Raffstore Büro: up	Die Rollläden im Büro hochfahren
+timer	say:5 Minuten	Starte einen 5 Minuten Timer
+musik	send:zone-wz volume/10	Lautstärke im Raum zu 10 % verändern
+dimmen	do:Lichtsteuerung Büro: dim 1 | do:Lichtsteuerung Büro: dim 5 | do:Lichtsteuerung Büro: dim 10	Büro auf minimale Stufe
+licht	do:Schreibtischlampe: off	deaktiviere die Schreibtischlampe
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 30	alle Lichter hier auf 30 einstellen
+timer	say:15 Minuten | say:Viertelstunde	einen Timer auf eine viertel Stunde
+rollos	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	schließe die Jalousien
+licht	do:Schreibtischlampe: off	Schreibtischlampe aus
+timer	say	Timer auf 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ meinen Timer deaktivieren
+fremd	nichts	schließe die Haustür zu
+fenster	do:Dachfenster Bad: close	schließe das Fenster im Bad
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ stoppe Timer namens Pizza
+tor	ask	das Garagentor schließen
+dimmen	do:Lichtsteuerung Kinderzimmer: dim 100	Kinderzimmer auf maximale Helligkeit dimmen
+frage	say:60	wie viele Lichter in der Küche sind an
+liste	say	Milch auf die Einkaufsliste
+liste	say:gestrichen | say:Milch	+ Hake Milch von der Einkaufsliste ab
+fremd	nichts	schließe das Hauptventil
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:15	+ Pizza Timer 5 Minuten weniger
+rollos	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	die Jalousien zumachen
+licht	do:Lichtsteuerung Wohnzimmer: off	hier die Lichter abdrehen
+timer	say	Timer auf 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ lösche meinen Timer
+licht	do:Außenlicht Terrasse: on	Licht auf der Terrasse einschalten
+rollos	do:Jalousie Wohnzimmer Süd: position 50	fahre die Jalousie Süd im Wohnzimmer auf 50 Prozent
+musik	send:zone-wz volume/10	Lautstärke im Wohnzimmer auf 10 %
+musik	send:zone-wz next	Den nächsten Titel abspielen
+musik	send:zone-wz play	Musik im Wohnzimmer weiter laufen lassen
+licht	do:Lichtsteuerung Wohnzimmer: on	Licht an
+tor	ask	mach das Tor zu
+rollos	do:Jalousie Wohnzimmer Süd: position 20;Jalousie Wohnzimmer West: position 20	Rollos auf 20% schließen
+liste	say:Milch	füge der Einkaufsliste Milch hinzu
+licht	do:Lichtsteuerung Küche: off	Licht ausschalten in der Küche
+musik	send:zone-wz pause	pausiere die Musik hier im Raum
+musik	send:zone-wz pause	Die Musik anhalten im Wohnzimmer
+stimmung	do:Lichtsteuerung Wohnzimmer: scene Kino	Kino an
+licht	do:Schreibtischlampe: off	Schreibtischlampe abdrehen
+rollos	do:Rollladen Schlafzimmer: up	Öffne im Schlafzimmer die Rollläden
+rollos	do:Raffstore Büro: down	Die Rollläden im Büro runterfahren
+fenster	do:Dachfenster Bad: open | ask	das Fenster im Bad öffnen
+dimmen	do:Lichtsteuerung Esszimmer: dim 40	alle Lichter im Esszimmer 40 Helligkeit
+timer	say	Timer auf 20 Minuten
+timer	say:Timer	+ Timer pausieren
+stimmung	do:Lichtsteuerung Schlafzimmer: scene 1 | do:Lichtsteuerung Schlafzimmer: scene Lesen	Lesen im Schlafzimmer starten
+heizung	do:Raumregler Wohnzimmer: temperature 20	Wohnzimmertemperatur auf 20 Grad
+stimmung	do:Lichtsteuerung Schlafzimmer: scene 1 | do:Lichtsteuerung Schlafzimmer: scene Lesen	Lesen im Schlafzimmer aktivieren
+heizung	do:Raumregler Wohnzimmer: temperature 20	Ändere die Temperatur auf 20 Grad
+fremd	nichts	Ventilator anschalten hier
+fremd	nichts	nimmst du ständig auf?
+musik	send:zone-wz volume/10	stelle die Lautstärke hier im Raum auf 10 Prozent ein
+heizung	do:Raumregler Wohnzimmer: temperature 20	Setze die Wohnzimmertemperatur auf 20 Grad
+licht	do:Lichtsteuerung Wohnzimmer: on	dreh das Licht auf
+rollos	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	die Jalousien herunterfahren
+frage	say:Uhr	sage mir die aktuelle uhrzeit
+heizung	say:18,6	Wie hoch ist die Temperatur im Schlafzimmer?
+licht	do:Außenlicht Terrasse: on	Schalte auf der Terrasse das Licht ein
+licht	do:Stehlampe: off	die Stehlampe im Wohnzimmer deaktivieren
+licht	ask	Schalte die Lichter im Obergeschoss ab
+rollos	do:Raffstore Büro: position 20	stelle das Rollo im Büro auf 20%
+fremd	nichts	schalte hier den Ventilator ein
+licht	do:Schreibtischlampe: on	aktiviere die Schreibtischlampe
+dimmen	do:Pendelleuchte: dim 10	die Pendelleuchte auf 10 dimmen
+timer	say	Timer auf 20 Minuten
+timer	say:20 Minuten	+ wie lange läuft der Timer noch
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ Pizza Timer abbrechen
+dimmen	do:Lichtsteuerung Esszimmer: dim 40	Schalte das Licht im Esszimmer auf 40
+stimmung	do:Lichtsteuerung Wohnzimmer: scene Kino	Kino ausführen
+heizung	say:21,4	Temperatur hier
+rollos	do:Jalousie Wohnzimmer Süd: position 20;Jalousie Wohnzimmer West: position 20	stelle die Rollos auf 20%
+fenster	do:Dachfenster Bad: close	das Fenster im Bad schließen
+licht	do:Schreibtischlampe: on	die Schreibtischlampe einschalten
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:15	+ verkürze Pizza Timer um 5 Minuten
+musik	send:zone-wz play	lass die Musik hier im Raum weiter spielen
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ den Pizza Timer ausschalten
+musik	send:zone-wz next	Das nächste Lied abspielen
+heizung	do:Raumregler Wohnzimmer: temperature 20	Stelle die Temperatur im Raum auf 20 Grad ein
+musik	send:zone-wz pause	pausiere die Musik im Wohnzimmer
+heizung	do:Raumregler Wohnzimmer: temperature 20	in diesem Raum 20 Grad
+musik	send:zone-wz play	lass die Musik im Raum wieder laufen
+stimmung	do:Lichtsteuerung Schlafzimmer: scene 1 | do:Lichtsteuerung Schlafzimmer: scene Lesen	Lesen im Schlafzimmer ausführen
+liste	say:Milch	füge Milch unserer Einkaufsliste hinzu
+licht	ask	Schalte im Obergeschoss alle Lichter aus
+frage	say:Garagentor	ist in der Garage das Garagentor offen
+licht	do:Stehlampe: on	dreh die Stehlampe im Wohnzimmer auf
+stimmung	do:Lichtsteuerung Wohnzimmer: scene Kino	Szene Kino aktivieren
+stimmung	do:Lichtsteuerung Schlafzimmer: scene 1 | do:Lichtsteuerung Schlafzimmer: scene Lesen	Lesen im Schlafzimmer an
+musik	send:zone-wz volume/10	die Lautstärke hier im Raum auf 10 Prozent einstellen
+fremd	nichts	verriegle die Haustür
+timer	say	Timer auf 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ stoppe alle Timer
+musik	send:zone-wz pause	pausiere die Musik
+fremd	nichts	Rasenmäher starten
+licht	do:Außenlicht Terrasse: on	Mach das Licht auf der Terrasse an
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:20 Minuten	+ wann endet der Timer für die Pizza
+musik	send:zone-wz volume/10	Ändere die Lautstärke im Wohnzimmer auf 10
+heizung	do:Raumregler Büro: temperature 22	Stelle im Büro die Temperatur auf 22 ° ein
+tor	ask	mach das Garagentor zu
+liste	say:Milch	Milch zum Einkauf hinzufügen
+licht	do:Lichtsteuerung Küche: on	Licht in der Küche an
+fremd	nichts	mäh die Wiese
+dimmen	do:Arbeitsplatte: dim 100	Setze die Arbeitsplatte auf die höchste Stufe
+frage	say:4,5	sag mir den Zustand der Außentemperatur
+frage	say:60	welche Lichter sind an in der Küche
+fremd	nichts	sage Im ganzen Haus das Abendessen ist fertig
+frage	say:Küche	ist irgendein Licht an
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:25	+ Pizza Timer um 5 Minuten verlängern
+licht	do:Stehlampe: on	Stehlampe im Wohnzimmer anmachen
+licht	do:Lichtsteuerung Küche: off	schalte das Licht in der Küche aus
+timer	say	Timer auf 20 Minuten
+timer	say:20 Minuten	+ wann läuft mein Timer ab
+dimmen	do:Lichtsteuerung Esszimmer: dim 100	Esszimmer Helligkeit maximale Stufe
+dimmen	do:Arbeitsplatte: dim 100	die Arbeitsplatte auf maximale Stufe dimmen
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:25	+ den Timer für Pizza um 5 Minuten verlängern
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:25	+ Pizza Timer 5 Minuten länger
+musik	send:zone-wz play	Lass meine Musik im Wohnzimmer weiter laufen
+licht	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Flur: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off	schalte die Lampen überall ab
+dimmen	do:Lichtsteuerung Bad: dim 100	Stelle die Helligkeit Bad auf die maximale Stufe ein
+heizung	say:21,4	Wie kalt ist es im Raum?
+heizung	say:18,6	Wie hoch ist die Temperatur vom Schlafzimmer?
+rollos	do:Jalousie Wohnzimmer Süd: down	schließe die Jalousie Süd im Wohnzimmer
+licht	do:Lichtsteuerung Küche: off	dreh das Licht in der Küche ab
+heizung	do:Raumregler Büro: temperature 22	Büro 22 Grad
+dimmen	do:Lichtsteuerung Büro: dim 100	die Helligkeit Büro auf maximale Stufe dimmen
+fremd	nichts	wo befindet sich Thomas
+tor	ask	das Hoftor auf machen
+licht	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Flur: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off	schalte überall die Lampen aus
+rollos	do:Rollladen Kinderzimmer: up	Mach im Kinderzimmer die Rollläden auf
+musik	send:zone-wz volUp	mach die Lautstärke lauter
+frage	say:4,5	wie viel Grad haben wir außen
+heizung	say:21,4	Wie viel Grad sind es?
+fremd	nichts	hi home assistant
+musik	send:zone-wz pause	die Musik im Raum pausieren
+frage	say:Dezember | say:2026 | say:Heute | say:heute | say:Es ist	welches Datum haben wir
+frage	say:Dachfenster	sind im Bad alle Fenster geschlossen
+timer	say:15 Minuten | say:Viertelstunde	Timer für eine viertel Stunde
+zeitplan	say:5 Minuten	schalte in 5 Minuten das Licht im Wohnzimmer aus
+licht	do:Lichtsteuerung Wohnzimmer: on	schalte alle Lichter an
+fremd	nichts	Hauptventil schließen
+licht	do:Außenlicht Terrasse: on	Schalte das Licht auf der Terrasse ein
+rollos	do:Jalousie Wohnzimmer Süd: position 50	die Jalousie Süd im Wohnzimmer auf 50% fahren
+stimmung	do:Lichtsteuerung Schlafzimmer: scene 1 | do:Lichtsteuerung Schlafzimmer: scene Lesen	aktiviere die Szene Lesen im Schlafzimmer
+musik	send:zone-wz pause	Im Wohnzimmer die Musik ausschalten
+fenster	do:Dachfenster Bad: open | ask	öffne im Bad das Fenster
+liste	say:Milch	füge Milch zur Einkaufsliste hinzu
+frage	say:Uhr	wie spät ist es jetzt
+liste	say:Milch	Milch meiner Liste hinzufügen
+licht	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Flur: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off	dreh das Licht überall ab
+licht	ask	Schalte im Obergeschoss alle Lichter an
+frage	say:Dezember | say:2026 | say:Heute | say:heute | say:Es ist	nenne mir das datum von heute
+heizung	do:Raumregler Kinderzimmer: temperature 19	Stelle die Temperatur im Kinderzimmer auf 19 Grad ein
+fremd	nichts	entsperre die Haustür
+timer	say:2 Stunden	Starte einen Timer für 2 Stunden
+rollos	do:Rollladen Kinderzimmer: position 20	mache im Kinderzimmer das Rollo auf 20%
+heizung	say:21,4	Wie viel Grad hat es?
+tor	ask	schließ die Tore
+musik	send:zone-wz volDown	dreh die Lautstärke runter
+rollos	do:Jalousie Wohnzimmer Süd: down	mach die Jalousie Süd im Wohnzimmer zu
+licht	do:Lichtsteuerung Küche: on	Dreh in der Küche das Licht auf
+heizung	say:23	Solltemperatur Bad
+rollos	do:Jalousie Wohnzimmer Süd: position 50	stelle die Position von der Jalousie Süd im Wohnzimmer auf 50% ein
+musik	send:zone-wz next	Spule ein lied vor
+rollos	do:Raffstore Büro: up	Die Rollläden im Büro öffnen
+licht	do:Lichtsteuerung Wohnzimmer: on	mach alle Lampen an
+dimmen	do:Lichtsteuerung Schlafzimmer: dim 100	Schlafzimmer auf maximale Stufe
+liste	say	Milch auf die Einkaufsliste
+liste	say:gestrichen | say:Milch	+ Milch von meiner Einkaufsliste runter nehmen
+fremd	nichts	halte TV an
+fremd	nichts	mähe Rasen
+frage	say:60	sind in der Küche Lichter an
+licht	do:Stehlampe: off	Stehlampe im Wohnzimmer aus
+heizung	do:Raumregler Bad: temperature 24	Das Thermostat im Bad auf 24 Grad ändern
+frage	say:Dezember | say:2026 | say:Heute | say:heute | say:Es ist	verrat mir das datum
+licht	ask	Die Lichter anmachen im Obergeschoss
+fremd	nichts	führe die Batteriewarnung aus
+frage	say:60	wie viele Lichter sind an in der Küche
+timer	say:Pizza	einen Timer für 5 Minuten stellen und ihn Pizza nennen
+musik	send:zone-wz next	Im Wohnzimmer das nächste Lied abspielen
+tor	ask	schließ hier die Tore
+stimmung	do:Lichtsteuerung Wohnzimmer: scene Kino	aktiviere den Kino
+musik	send:zone-wz next	zum nächsten Lied vorspulen
+musik	send:zone-wz play	Lass meine Musik im Wohnzimmer weiterlaufen
+musik	send:zone-wz volume/10	Stelle die Lautstärke auf 10
+fremd	nichts	servus
+timer	say:5 Minuten	5 Minuten Timer
+licht	do:Stehlampe: off	Stehlampe im Wohnzimmer abdrehen
+musik	send:zone-wz pause	Musik im Wohnzimmer ausschalten
+licht	do:Stehlampe: off	mach die Stehlampe im Wohnzimmer aus
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 30	dimme die Lichter hier auf 30
+licht	do:Stehlampe: on	schalte die Stehlampe im Wohnzimmer an
+farbe	say | ask	Färbe das Kinderzimmer kaltweiss ein
+timer	say:2 Stunden	Timer für 2 Stunden
+dimmen	do:Pendelleuchte: dim 10	Stelle die Helligkeit von der Pendelleuchte auf 10 ein
+heizung	do:Raumregler Wohnzimmer: temperature 20	Stell hier die Temperatur auf 20 Grad ein
+timer	say	Timer auf 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ sämtliche meiner Timer abbrechen
+liste	say	Milch auf die Einkaufsliste
+liste	say:gestrichen | say:Milch	+ Entferne Milch auf meiner Einkaufsliste
+fremd	nichts	den TV lauter
+timer	say	Timer auf 20 Minuten
+timer	say:Timer	+ pausiere meinen Timer
+fremd	nichts	mache den Rover an
+rollos	do:Jalousie Wohnzimmer Süd: position 50	Jalousie Süd im Wohnzimmer auf 50% schließen
+liste	say:Milch	setze Milch auf die Liste
+licht	ask	Im Obergeschoss das Licht anmachen
+musik	send:zone-wz volUp	die Lautstärke im Wohnzimmer lauter machen
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:20 Minuten	+ wann ist die Pizza fertig
+timer	say	Timer auf 20 Minuten
+timer	say:25	+ 5 Minuten länger
+licht	do:Lichtsteuerung Wohnzimmer: off	Licht abdrehen
+heizung	say:23	Auf welche Temperatur ist der Thermostat im Bad eingestellt?
+heizung	do:Raumregler Kinderzimmer: temperature 19	Heiz das Kinderzimmer auf 19 Grad auf
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 30	Setze die Helligkeit hier auf 30
+frage	say:Uhr	verrat mir die uhrzeit
+dimmen	do:Arbeitsplatte: dim 100	die Helligkeit der Arbeitsplatte auf maximum dimmen
+fremd	nichts	du könntest allen sagen das Abendessen ist fertig
+rollos	do:Rollladen Schlafzimmer: position 20	Rollo im Schlafzimmer auf 20% fahren
+fremd	nichts	schick den rover reinigen
+timer	say:2 Stunden	Starte einen 2 Stunden Timer
+rollos	do:Jalousie Wohnzimmer Süd: down	Jalousie Süd im Wohnzimmer herunterfahren
+fremd	nichts	TV anhalten
+licht	ask	Dreh das Licht im Obergeschoss auf
+licht	do:Lichtsteuerung Wohnzimmer: off;Lichtsteuerung Küche: off;Lichtsteuerung Esszimmer: off;Lichtsteuerung Bad: off;Lichtsteuerung Büro: off;Lichtsteuerung Flur: off;Lichtsteuerung Schlafzimmer: off;Lichtsteuerung Kinderzimmer: off;Außenlicht Terrasse: off;Gartenstrahler: off | do:Lichtsteuerung Wohnzimmer: off	schalte alle Lichter ab
+timer	say	Timer auf 20 Minuten
+timer	say:25	+ Timer um 5 Minuten verlängern
+musik	send:zone-wz pause	Im Wohnzimmer die Musik anhalten
+musik	send:zone-wz volume/10	Lautstärke im Raum auf 10 Prozent
+timer	say:Pizza	Starte einen Timer für 5 Minuten namens Pizza
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ brech den Pizza Timer ab
+heizung	say:21,5	Auf welche Temperatur ist der Thermostat eingestellt?
+rollos	do:Rollladen Schlafzimmer: position 20	mache die Rollläden auf 20% im Schlafzimmer
+frage	say:4,5	wie viel ° sind es draussen
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ den Timer für Pizza abbrechen
+timer	say	Timer auf 20 Minuten
+timer	say:Timer	+ den Timer pausieren
+musik	send:zone-wz volDown	verringere die Lautstärke
+musik	send:zone-wz volUp	dreh die Lautstärke lauter
+rollos	do:Rollladen Kinderzimmer: down	Mach die Rollläden im Kinderzimmer zu
+heizung	do:Raumregler Kinderzimmer: temperature 19	Das Kinderzimmer auf 19 Grad aufheizen
+frage	say:Dachfenster | say:1 offen	ist irgendein Fenster offen
+musik	send:zone-wz pause	stoppe die Musik
+heizung	say:21,4	Wieviel Grad hat es in diesem Bereich?
+licht	do:Lichtsteuerung Küche: off	schalte alle Lichter in der Küche aus
+musik	send:zone-wz pause	Meine Musik pausieren
+fenster	do:Dachfenster Bad: close	das Fenster im Bad zumachen
+abbruch	ask	Garagentor auf
+abbruch	nichts	+ abbrechen
+fremd	nichts	drücke Taster Türöffner
+rollos	do:Rollladen Kinderzimmer: position 20	stelle die Rollläden im Kinderzimmer auf 20%
+licht	do:Stehlampe: on	die Stehlampe im Wohnzimmer einschalten
+liste	say:Milch	Milch auf die Liste hinzufügen
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:20 Minuten	+ was macht der Pizza Timer
+liste	say:Milch	schreibt Milch auf die Einkaufsliste
+licht	do:Lichtsteuerung Wohnzimmer: off	Licht aus
+frage	say:Dachfenster	wie viele Fenster im Bad sind offen
+abbruch	ask	Garagentor auf
+abbruch	nichts	+ nix
+heizung	do:Raumregler Kinderzimmer: temperature 19	Stelle im Kinderzimmer die Temperatur auf 19 ° ein
+liste	say	Milch auf die Einkaufsliste
+liste	say:gestrichen | say:Milch	+ streiche Milch von meiner Einkaufsliste runter
+timer	say	Timer auf 20 Minuten
+timer	say:20 Minuten	+ wie lange
+farbe	say | ask	Farbe Büro blau
+frage	say:Dachfenster	ist das Dachfenster offen im Bad
+tor	ask	öffne das Hoftor
+heizung	say:21,4	Temperatur in diesem Raum
+heizung	say:18,6	Welche Temperatur hat es im Schlafzimmer?
+musik	send:zone-wz volUp	mach die Lautstärke im Wohnzimmer lauter
+frage	say:Dachfenster	ist irgendein Fenster offen im Bad
+licht	do:Stehlampe: off	dreh die Stehlampe im Wohnzimmer ab
+frage	say:Uhr	wie viel uhr ist es
+farbe	say | ask	die Farbtemperatur des Lichts im Bad auf kaltweiss setzen
+timer	say	Timer für die Pizza 20 Minuten
+timer	say:15	+ Pizza Timer 5 Minuten kürzer
+liste	say:Milch	schreib Milch auf die Liste
+musik	send:zone-wz prev	Spule einen Song zurück
+musik	send:zone-wz pause	Halt meine Musik im Wohnzimmer an
+stimmung	do:Lichtsteuerung Schlafzimmer: scene 1 | do:Lichtsteuerung Schlafzimmer: scene Lesen	führe die Szene Lesen im Schlafzimmer aus
+licht	do:Lichtsteuerung Küche: on	In der Küche Licht an
+rollos	do:Jalousie Wohnzimmer West: up	Jalousie West im Wohnzimmer herauffahren
+timer	say	Timer auf 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ breche meinen Timer ab
+farbe	say | ask	ändere alle Lampen im Esszimmer zu blau
+dimmen	do:Pendelleuchte: dim 10	Dimme die Pendelleuchte auf 10 Prozent
+fremd	nichts	Hi
+fremd	nichts	hörst du immer zu
+frage	say:60	wie viele Lichter sind in der Küche an
+fenster	do:Dachfenster Bad: close	schließe im Bad das Fenster
+heizung	do:Raumregler Wohnzimmer: temperature 20	Stelle die Temperatur auf 20 ° ein
+heizung	do:Raumregler Bad: temperature 24	Bad 24 Grad
+fremd	nichts	öffne die Haustür
+musik	send:zone-wz pause	Halt meine Musik an
+timer	say	Timer auf 20 Minuten
+timer	say:gestoppt | say:gelöscht	+ Timer abbrechen
+timer	say	Timer auf 20 Minuten
+timer	say:15	+ verkürze meinen Timer um 5 Minuten
+licht	ask	Im Obergeschoss das Licht ausschalten
+fremd	nichts	hey home assistant
+fremd	nichts	die Lautstärke von dem TV etwas lauter
+liste	say:Milch	ergänze Milch in der Einkaufsliste
+abbruch	ask	Garagentor auf
+abbruch	nichts	+ doch nicht
+licht	do:Lichtsteuerung Wohnzimmer: off	mach das Licht hier aus
+stimmung	do:Lichtsteuerung Schlafzimmer: scene 1 | do:Lichtsteuerung Schlafzimmer: scene Lesen	die Szene Lesen im Schlafzimmer an
+licht	do:Stehlampe: off	schalte die Stehlampe im Wohnzimmer aus
+fremd	nichts	führe die Batteriewarnung Skript aus

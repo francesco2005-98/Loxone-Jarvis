@@ -19,7 +19,7 @@ _ACK = re.compile(
     re.IGNORECASE,
 )
 _PAUSE = re.compile(r"\b(warte|moment|gleich|mache ich|mach ich|noch zu)\b", re.IGNORECASE)
-_CANCEL = re.compile(r"\b(lass es|lass das|vergiss es|doch nicht|abbrechen|für heute nicht|lass es für heute|nicht mehr)\b", re.IGNORECASE)
+_CANCEL = re.compile(r"\b(lass es|lass das|vergiss es|doch nicht|abbrechen|abbruch|für heute nicht|lass es für heute|nicht mehr)\b", re.IGNORECASE)
 _QUESTION = re.compile(r"\b(welche|warum|wieso|weshalb|regnet|wetter|wie wird|morgen|heute nacht)\b|\?", re.IGNORECASE)
 
 
