@@ -21,6 +21,7 @@ _NUMBER = r"(?:\d+(?:[.,]\d+)?|[a-zäöüß]+)"
 # "Nein", "ach was", "ich meine" between two versions of the same thing: only the second one counts.
 _MARK = r"(?:(?:äh|ach|oh|halt|nein|nee|nö|quatsch|ach was|ach nein|sorry|moment|ich meine|ich meinte|besser|lieber|oder nein|doch|doch lieber)[ ,.]+)+"
 _SURE_MARK = re.compile(r"\b(?:nein|nee|nö|quatsch|ach was|sorry|ich meine|ich meinte)\b", _I)
+_WEEKDAY = r"(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)"
 _PREP = r"(?:im|in der|in dem|auf der|auf dem|am|beim)"
 
 # (what is heard, what is written). Applied in this order.
@@ -67,6 +68,20 @@ _WRITTEN: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(pattern, _I), s
     (rf"^aus(?: bitte)? ({_PREP} .+?),? (das licht|die lichter)([.!]*)$", r"\2 \1 aus\3"),
     (rf"^das licht,? das ({_PREP} [a-zäöüß]+),? ", r"das Licht \1 "),
     (r"\bbeide (\w*(?:lampen|leuchten|lichter|rollos|jalousien|rollläden|fenster))\b", r"beide \1"),
+    (r"^licht bitte([.!]*)$", r"Licht an\1"),
+    (r", (?:aber )?dafür (?=(?:das|die|den) )", " und "),
+    # "Bad auf 23 und Wohnzimmer auf 21 Grad": the unit at the end counts for both.
+    (r"\bauf (\d+(?:[.,]\d+)?|[a-zäöüß]+) (und (?:[a-zäöüß]+ ){1,5}auf (?:\d+(?:[.,]\d+)?|[a-zäöüß]+) ?(grad|prozent)\b)", lambda m: f"auf {m[1]} {m[3]} {m[2]}" if _number(m[1]) else m[0]),
+    # ---- alarm clock, timer and reminder with the reason in front
+    (r"\bdreiviertel (?=(?:ein|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|\d{1,2})\b(?! stunden?))", "viertel vor "),
+    (r"^(?:(?:stelle?|mach) )?(?:mir |uns )?(?:(?:den|einen) )?wecker (?:auf|um|für) (.+)$", r"Weck mich um \1"),
+    (rf"^(?:stelle?|mach) (?:mir |uns )?für ((?:über)?morgen|{_WEEKDAY})( früh)? (?:einen|den) wecker (?:auf|um|für) (.+)$", r"Weck mich \1\2 um \3"),
+    (r"^(?:ich muss|wir müssen) (.+?) (?:raus|aufstehen|hoch|los),? (?:also |bitte )?weck (mich|uns)(?: bitte)?[.!]*$", r"Weck \2 \1"),
+    (rf"^((?:am {_WEEKDAY}|heute|morgen|übermorgen)(?: früh| abend| nachmittag)? um .+?) (?:hab|habe|haben) (?:ich|wir) (.+?)[,.]? (?:und |also )?erinner[en]? mich (?:bitte )?(?:dran|daran)[.!]*$", r"Erinnere mich \1 an \2"),
+    (r"^(die|der|das) (\w+) (?:braucht|muss|dauert) (.+? (?:sekunden?|minuten?|stunden?|viertelstunde))(?: in den ofen| kochen| backen| ziehen)?,? (?:also )?(?:stelle?|mach) (?:mir |bitte |mal |dafür )*einen timer[.!]*$", r"Stell einen Timer für \1 \2 auf \3"),
+    (r"\b(wenn|sobald|falls) die garage (?=auf|zu|offen|geöffnet|geschlossen)", r"\1 das Garagentor "),
+    (r"^(?:schreibe?|setze?|notiere?|pack)(?: bitte| mal)? auf (die|meine|unsere) ([\w -]*liste),? dass (?:ich|wir) (?:noch )?(.+?) (?:muss|müssen|soll|sollen)[.!]*$", r"Setz \3 auf \1 \2"),
+    (r"^(einkaufsliste|to-?do-?liste): ?(.+)$", r"Setz \2 auf die \1"),
     # ---- compass points and sides
     (r"\b(nord|süd|ost|west)(jalousie|rollladen|rollo|raffstore)n?\b", lambda m: f"{m[2].capitalize()} {m[1].capitalize()}"),
     (r"\b(nörd|süd|öst|west)liche[nr]? (jalousie|rollladen|rollo|raffstore)\b", lambda m: f"{m[2].capitalize()} {m[1].capitalize().replace('Ö', 'O').replace('Nörd', 'Nord')}"),
@@ -133,6 +148,9 @@ def _written(text: str, rooms: tuple[str, ...], here: str, children: str) -> str
         # "... aus, aber nicht die Stehlampe" is the exception "alle Lichter ... außer der Stehlampe".
         text = re.sub(rf"^(?:mache?|schalte?) (?:bitte |mal )*(?:das licht|die lichter)(?P<where> {places})? (?P<state>an|aus),? aber (?:bitte )?nicht (?P<art>das|die|den) (?P<what>[\wäöüß -]+?)[.!]*$",
                       lambda m: f"alle Lichter{m['where'] or (' ' + here if here else '')} {m['state']} außer {'der' if m['art'].lower() == 'die' else 'dem'} {m['what']}", text, flags=_I)
+        # "Licht aus in Küche, Esszimmer und Büro": the switch belongs behind the last room, or only the first one gets it.
+        names = "|".join(re.escape(r) for r in sorted(rooms, key=len, reverse=True))
+        text = re.sub(rf"^(?P<head>.*{_NOUN}) (?P<state>{_SPLIT_STATE}) (?P<list>(?:im|in(?: der)?) (?:{names})(?:(?:, | und )(?:(?:im|in(?: der)?|auf der) )?(?:{names}))+)[.!]*$", r"\g<head> \g<list> \g<state>", text, flags=_I)
         if here:
             text = re.sub(rf"\bhier(?= und (?:auch )?{places})|(?<= und )hier(?= (?:{_SPLIT_STATE})\b)", here, text, flags=_I)
     if children:

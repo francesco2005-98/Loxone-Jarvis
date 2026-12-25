@@ -48,7 +48,7 @@ REPEAT = re.compile(
     r"^(?:(?:was|wie) (?:hast du|hattest du|haben sie)(?: gerade| eben| da)? gesagt|wie|was|was war das|hä|(?:sag|wiederhole?|wiederhol) (?:das |es )?(?:bitte )?(?:noch ?mal|noch einmal|nochmals)"
     r"|(?:noch ?mal|noch einmal) bitte|wiederhole?(?: das| dich)?|(?:ich habe? )?(?:das |dich )(?:akustisch )?nicht verstanden|kannst du das (?:bitte )?(?:wiederholen|noch ?mal sagen))$")
 UNDO = re.compile(
-    r"^(?:(?:mach|mache|macht|nimm|war|kannst du)(?: bitte)? (?:das|es|das letzte|alles|die letzte änderung|den letzten befehl)(?: bitte| mal| wieder)* (?:rückgängig|zurück|ungeschehen)(?: machen)?|rückgängig(?: machen)?"
+    r"^(?:(?:mach|mache|macht|nimm|war|kannst du)(?: bitte)? (?:das|es|das letzte|alles|die letzte änderung|den letzten befehl)(?: bitte| mal| wieder)* (?:rückgängig|zurück|ungeschehen)(?: machen)?|rückgängig(?: machen)?|vergiss (?:das|es) wieder"
     r"|(?:das )?(?:war|ist) (?:doch )?(?:falsch|nicht (?:richtig|gemeint)) (?:mach|nimm) (?:das|es) (?:wieder )?(?:rückgängig|zurück)|(?:stelle?|mache?) (?:das |alles |es |die |den )?(?:licht |rollos |rollo |heizung |lichter )?(?:wieder )?(?:so )?(?:her )?wie (?:vorher|es war|zuvor))$")
 
 _NOTE = re.compile(r"^(?:merke?|notiere?) dir (?:mal |doch )?(?:dass |folgendes )?(?P<note>.{4,})$")

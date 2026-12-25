@@ -19,7 +19,7 @@ from ..brain import confirm, fallback, quick, when
 from .. import persona, undo
 from ..brain.household import REPEAT
 from ..brain.orders import words_of
-from ..brain import affair, block_voice, colloquial, dialog, emergency, later, misheard, normalize, saying, slots, spoken
+from ..brain import affair, block_voice, colloquial, dialog, emergency, followon, later, misheard, normalize, saying, slots, spoken
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.comfort import FADE, Comfort
 from ..brain.scenes import SceneNames
@@ -1272,7 +1272,7 @@ class Coordinator:
         """The spoken reply and the actions taken. An empty reply means: not meant for Jarvis, stay quiet."""
         if text.casefold().strip(" .!?") in {"vergiss den kontext", "vergiss das gespräch", "forget this conversation"}:
             session.reset()
-            session.last_order = None
+            session.last_order = session.topic = None
             return ("Gespräch vergessen." if lang == "de" else "Conversation forgotten."), []
         trace = active_switch.get()
         station = trace.station if trace else origin
@@ -1407,8 +1407,14 @@ class Coordinator:
         if lang == "de":
             text = self._as_written(area, text)
             text = misheard.as_order(text)
+            topic, session.topic = getattr(session, "topic", None), followon.Topic(text, person_id, area.id)
+            if (topic is not None and session.pending is None and session.affair is None and topic.valid(person_id, area.id)
+                    and (whole := followon.complete(text, topic, self.room_names())) is not None):
+                text = whole
+                topic.at = time.monotonic()
+                session.topic = topic  # Still the same subject: "Wie lange noch", "Und jetzt?"
             if session.pending is None and session.affair is None and self.house.settings.get("brain.quick"):
-                if (meant := colloquial.meant(text, self.room_names())) and not self._taught(area, text):
+                if (meant := colloquial.meant(text, self.room_names(), self._own_words())) and not self._taught(area, text):
                     text = meant
         if lang == "de" and REPEAT.match(words_of(text)) and (said := session.last_spoken or self._recent_said(area.id)):
             # A question that is still open stays open.
@@ -1857,6 +1863,8 @@ class Coordinator:
                 back = await self._take_back(session, turn)
             reply, done = await self._route_text(session, area, rest, lang, person_id, origin, followup, hold)
             return (reply + back[1]).strip(), back[0] + done
+        if step.kind == "again" and quick.parse(self.normalized(rest)) is not None and (set(words) & slots.VERBS or quick._PART_NOUN.search(rest)):
+            return await self._route_text(session, area, rest, lang, person_id, origin, followup, hold)  # "Und alle Rollos runter"
         if command is None or not last.switched or not step.sure or len(words) > 5 or set(words) & (slots.VERBS | slots.OPEN):
             return None
         return await self._other_device(session, turn, command, rest, instead)
@@ -1870,6 +1878,17 @@ class Coordinator:
         if any(re.search(rf"\b{re.escape(spoken)}\b", text, re.I) for spoken in self.room_names()):
             return None
         order = spoken.in_room(text, place)
+        if order is None and re.match(r"\W*und (?:die |das |den )?(?:licht|lampen|heizung|rollos?|roll\w*|jalousien?|raffstores?)\b", text, re.I) and not re.search(r"\b(?:hier|haus|überall|alle)\b", text, re.I):
+            groups = {e.group for e in self.house.catalog.entries(only_allowed=True) if e.room == there}
+            noun = re.search(r"\b(?:licht|lampen|heizung|\w*rollos?|roll\w*|\w*jalousien?|\w*raffstores?)\b", text, re.I)
+            wanted = "light" if noun[0].lower() in {"licht", "lampen"} else "climate" if noun[0].lower() == "heizung" else "shading"
+            order = re.sub(r"^\W*und ", "", text.strip(" .!"), flags=re.I)
+            if wanted == "climate":
+                order = re.sub(r"(auf (?:\d+(?:[.,]\d+)?|[a-zäöüß]{4,}))$", r"\1 grad", order, flags=re.I)
+            # "Licht im Bad an." - "Und die Heizung auf 24": as in one breath, where the room carries over too.
+            # Without blinds in the bath the ones here are meant.
+            named = re.sub(rf"\b{noun[0]}\b", f"{noun[0]} {place}", order, count=1) if wanted in groups else order
+            return named if quick.parse(self.normalized(named)) is not None else None
         if order is None:
             return None
         bare = re.sub(r"^\W*und ", "", order, flags=re.I).strip(" .!")

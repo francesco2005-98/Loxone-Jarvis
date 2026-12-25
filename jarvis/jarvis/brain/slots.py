@@ -61,9 +61,9 @@ FILLER = {"das", "die", "der", "den", "dem", "des", "ein", "eine", "einen", "ein
           "ich", "wir", "mir", "uns", "hier", "jetzt", "auch", "alle", "alles", "sämtliche", "überall", "grad", "prozent", "stufe",
           "ist", "sind", "hab", "habe", "haben", "steht", "stehen", "läuft", "brennt", "irgendwo", "wie", "welche", "welches",
           "hat", "genug", "angelassen", "gerade", "heller", "dunkler", "wärmer", "kälter", "kühler", "mehr", "weniger", "halb",
-          "maximum", "voll", "stimmung", "szene", "lichtstimmung", "modus", "oben", "unten", "offen", "geschlossen",
+          "maximum", "minimum", "voll", "stimmung", "szene", "lichtstimmung", "modus", "oben", "unten", "offen", "geschlossen",
           "welcher", "welchem", "welchen", "viel", "wieviel", "weit", "steht", "läuft", "laufen", "leuchtet",
-          "wieder", "nochmal", "gleich", "sofort", "schnell", "dann", "eben", "nun"}
+          "wieder", "nochmal", "gleich", "sofort", "schnell", "dann", "eben", "nun", "gern", "gerne", "hätte", "beide", "beiden"}
 FLOOR_WORDS = {"unten", "oben", "erdgeschoss", "obergeschoss", "dachgeschoss", "untergeschoss", "eg", "og", "dg", "ug"}
 MODES = {"automatik": 0, "auto": 0, "heizen": 1, "kühlen": 2, "manuell": 3}
 
@@ -133,8 +133,10 @@ def _value(text: str):
         return float(match.group(1)), unit
     if re.search(r"\b(?:auf )?halb\b", text):
         return 50.0, "prozent"
-    if re.search(r"\b(?:maximum|volle helligkeit|ganz hell|voll)\b", text):
+    if re.search(r"\b(?:maximum|volle helligkeit|ganz hell|volle pulle|voll)\b", text):
         return 100.0, "prozent"
+    if re.search(r"(?:lüftung|lüfter|ventilator)\b.*\bminimum\b", text):
+        return 0.0, "prozent"  # Not for a light: is its minimum off, or as dark as it can be?
     return None, None
 
 
@@ -273,6 +275,8 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
             return Understood(question=f"Eine Markise finde ich {_where(rooms[0]) if rooms else 'in diesem Haus'} nicht. Ich habe nichts bewegt.",
                               reason="keine Markise im Haus")
         found, ambiguous = (known, []) if len(known) == 1 else ([], known)
+    if ambiguous and {"beide", "beiden"} & set(words) and len(ambiguous) == 2 and len({e.group for e in ambiguous}) == 1:
+        found, ambiguous = ambiguous, []  # "Beide Nachttischlampen an"
     if ambiguous:
         names = ", ".join(e.name for e in ambiguous[:4])
         planned = _for_devices(ambiguous[:1], action, detail, unit, rooms)
@@ -307,6 +311,10 @@ def _order(text, words, house, area, rooms, unknown_places, groups, content) -> 
     if not groups and action == "value" and unit != "grad" and rooms:
         # "Küche auf 25 Prozent": the light or the blinds? Only one of them in that room settles it.
         present = {e.group for e in house.catalog.entries(only_allowed=True) if e.room in rooms} & {"light", "shading"}
+        if unit is None and 15 <= detail <= 28 and any(e.type == "IRoomControllerV2" and e.room in rooms for e in house.catalog.entries(only_allowed=True)):
+            # "Bad auf 23" is far more often the heating than the light, but not surely.
+            return Understood(question=f"Meinen Sie die Heizung oder das Licht {_where(rooms[0])}?", gap={"wants": "kind", "text": "{} " + text},
+                              reason="Heizung oder Licht offen")
         if len(present) == 1:
             groups = present
         elif present:
@@ -339,6 +347,8 @@ def _out_of_range(house, entry, action, detail, unit, words) -> "Understood | fl
     if limits is None:
         return None
     low, high = limits
+    if "minimum" in words:
+        return low
     if {"maximum", "voll", "volle", "pulle"} & set(words):
         return high
     if low <= detail <= high and unit != "prozent" or unit == "prozent" and (low, high) == (0.0, 100.0):
@@ -451,6 +461,8 @@ def _for_devices(found, action, detail, unit, rooms) -> Understood | None:
     entry = found[0]
     room = rooms[0] if rooms else None
     prep = "im" if room else None
+    if entry.type in _VALUE_BLOCKS and action == "off":
+        return Understood(command=quick.QuickCommand("set", room, prep, "named", value=0.0, device=entry.name), entries=found, reason="Wertbaustein auf null", confidence=0.9)
     if entry.type in _VALUE_BLOCKS and action == "value":
         return Understood(command=quick.QuickCommand("set", room, prep, "named", value=detail, device=entry.name),
                           entries=found, reason="Wertbaustein über Namen", confidence=0.9)

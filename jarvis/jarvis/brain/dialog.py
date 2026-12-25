@@ -51,7 +51,7 @@ _NO = re.compile(r"(?:nein|nee|nö|falsch|quatsch|nein nein|nicht das|das falsch
 _SONDERN = re.compile(r"(?:(?:nein|nee) )?nicht (?P<not>.+?) sondern (?P<rest>.+)")
 _INSTEAD = re.compile(r"(?P<mark>(?:(?:nein|nee|falsch|quatsch|ach|stopp|halt|moment|entschuldigung|sorry|verzeihung|ich mein(?:e|te)|ich habe|gemeint (?:war|ist)|sondern|lieber|"
                       r"besser|doch|eher|warte) )+)(?P<rest>.+)")
-_MEANT = re.compile(r"(?:(?:nein|nee|falsch) )?(?P<rest>.+?) (?:meinte ich|habe ich gemeint|war gemeint|hatte ich gemeint)")
+_MEANT = re.compile(r"(?:(?:nein|nee|falsch|quatsch|ach) )*(?P<rest>.+?) (?:meinte ich|habe ich gemeint|war gemeint|hatte ich gemeint)")
 _AGAIN = re.compile(r"(?P<mark>(?:(?:und|auch|noch|genauso|ebenso|das|das ?selbe|gleiche|dann|jetzt|bitte) )+)(?P<rest>.+?)(?P<tail>(?: (?:auch|noch|genauso|ebenso|bitte))*)")
 _ALSO = re.compile(r"(?P<rest>.+?) (?:auch(?: noch)?|genauso|ebenso)")
 _AGAIN_WORDS = {"und", "auch", "noch", "genauso", "ebenso", "dasselbe", "selbe", "gleiche"}
@@ -209,7 +209,7 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
             return template.replace("{}", "im ganzen haus")
         return template.replace("{}", " und ".join(phrase(r).lower() for r in rooms))
     if wants == "kind":
-        for word, pattern in (("licht", r"licht\w*|lampen?|beleuchtung"), ("rollo", r"beschattung|\w*rollos?|\w*jalousien?|\w*raffstores?|\w*rolll?[aä]den")):
+        for word, pattern in (("licht", r"licht\w*|lampen?|beleuchtung"), ("heizung", r"heizung|temperatur|wärme"), ("rollo", r"beschattung|\w*rollos?|\w*jalousien?|\w*raffstores?|\w*rolll?[aä]den")):
             if re.fullmatch(pattern, rest):
                 return template.replace("{}", word)
         return None

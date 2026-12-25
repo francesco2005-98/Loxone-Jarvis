@@ -81,12 +81,13 @@ class Timekeeping:
             return None
         text = re.sub(r"\b(?:bitte|mal|doch|jetzt)\b ?", "", words_of(turn.text)).strip()
         text = re.sub(r"^(?:(?:kannst|könntest|würdest) du |ich möchte |ich will )", "", text)
+        text = re.sub(r"^((?:lösche?|stoppe?|streiche?|vergiss) .*(?:timer|wecker|erinnerung\w*)) wieder$", r"\1", text)
         if told := _TELL_ME.fullmatch(text):
             asked = f"erinnere mich {told['when']} daran, {quick.original_words(turn.text, told['why'])}" if told["why"] else f"stell einen timer {told['when'].replace('in ', 'auf ', 1)}"
             command = quick.parse(asked)
             if command is not None and command.kind in ("timer", "reminder"):
                 return self.house.coordinator._quick_timer(replace(turn, text=asked), command, self.house.coordinator._anrede(turn))
-        for part in (self._snooze, self._set, self._move, self._extend, self._extend_any, self._stop, self._stop_any, self._left, self._left_any, self._timers, self._reminders, self._forget):
+        for part in (self._snooze, self._reset, self._set, self._move, self._extend, self._extend_any, self._stop, self._stop_any, self._left, self._left_any, self._timers, self._reminders, self._forget):
             if (reply := part(text, turn)) is not None:
                 return reply
         return None
@@ -135,6 +136,16 @@ class Timekeeping:
         turn.done.append(f"Verschoben: {timer['label']}")
 
     # --------------------------------------------------------------- timers
+    def _reset(self, text: str, turn: Turn) -> str | None:
+        """ "Mach zwölf draus": the running timer gets the new time, no second one (see brain/followon.py)."""
+        match = re.fullmatch(rf"timer neu auf (?P<span>{_SPAN})", text)
+        seconds = when.parse_duration(match["span"]) if match else None
+        rows = self._own(turn) if seconds else []
+        if not rows:
+            return None
+        self._shift(turn, max(rows, key=lambda t: t["created_at"]), time.time() + seconds)
+        return f"Geändert{self._anrede(turn)}. Der Timer läuft jetzt noch {when.human_duration(seconds)}."
+
     def _set(self, text: str, turn: Turn) -> str | None:
         if (another := _ANOTHER.fullmatch(text)) and (seconds := when.parse_duration(another["span"])):
             self._add(turn, kind="timer", due_at=time.time() + seconds, label="Timer", text="")

@@ -9,13 +9,13 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
-from . import normalize
+from . import normalize, saying
 
 _PREP = r"(?:im|in|in der|in dem|in den|auf der|auf dem|am|an der|bei der|beim)"
 _BLIND = r"(?:rollos?|rollläden|rolläden|rollladen|rolladen|jalousien?|raffstores?|storen|beschattung|verschattung)"
 _LIGHT = r"(?:licht|lichter|beleuchtung|lampen?|deckenlicht)"
 _A_BIT = r"(?:etwas|ein bisschen|bisschen|ein wenig|ein klein wenig|ein stück|noch etwas|noch ein bisschen)"
-_VERY = r"(?:so|viel zu|viel|zu|echt|aber|ja|ganz schön|ziemlich|richtig|total|ganz|sehr|recht|wirklich|schon|langsam|mir|uns|hier|einfach|bisschen|ein|etwas)"
+_VERY = r"(?:so|schön|viel zu|viel|zu|echt|aber|ja|ganz schön|ziemlich|richtig|total|ganz|sehr|recht|wirklich|schon|langsam|mir|uns|hier|einfach|bisschen|ein|etwas)"
 _ASK = r"(?:kannst du|könntest du|würdest du|magst du)"
 _NEED = r"(?:brauche ich|brauch ich|brauchen wir|ist|gibt es)"
 _N = r"(?P<n>\d+(?:\.\d+)?)"
@@ -59,7 +59,8 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"(?:{ask} )?(?:die heizung |die temperatur )?{in} auf {n} grad (?:stellen|heizen|machen|drehen|setzen)", "{in} auf {n} grad heizen"),
     (r"{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|eiskalt|arschkalt|saukalt)", "{in} ist es zu kalt"),
     (r"{in} ist es(?: {very})* (?P<k>warm|heiß|stickig warm)", "{in} ist es zu warm"),
-    (r"(?:dreh|drehe|mach|mache|stell|stelle) die heizung {in}(?: (?P<a>{bit}))? (?:auf|hoch|höher|rauf|stärker|wärmer)", "mach es {in} {a} wärmer"),
+    (r"(?:dreh|drehe|mach|mache|stell|stelle) die heizung {in}(?: (?P<a>{bit}))? (?:hoch|höher|rauf|stärker|wärmer)", "mach es {in} {a} wärmer"),
+    (r"(?:dreh|drehe) die heizung {in} auf", "mach es {in} wärmer"),  # "Stell die Heizung im Bad auf" is half a sentence.
     (r"(?:dreh|drehe|mach|mache|stell|stelle) die heizung {in}(?: (?P<a>{bit}))? (?:runter|herunter|zurück|niedriger|tiefer|schwächer|kälter)", "mach es {in} {a} kälter"),
     (r"(?:(?:mach|mache) )?(?:es )?{in}(?: es)? (?P<a>{bit}) (?P<s>wärmer|kälter|kühler)", "mach es {in} {a} {s}"),
     (r"{in} (?:könnte|dürfte|sollte|darf|kann|soll) es(?: ruhig| gern| gerne)*(?: (?P<a>{bit}))? (?P<s>wärmer|kälter|kühler|heller|dunkler) (?:sein|werden)", "mach es {in} {a} {s}"),
@@ -78,6 +79,61 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"wie viel(?: strom)? (?:produziert|liefert|bringt|erzeugt|macht)(?: gerade)? (?:die|unsere) (?:solaranlage|photovoltaik|photovoltaikanlage|pv|pv anlage|solar)(?: gerade| im moment| aktuell| momentan)?", "wie viel strom produzieren wir gerade"),
     # ---- two orders in one breath
     (r"(?P<x>(?:mach |mache |schalt |schalte )?(?:das |die )?(?:{l}|{b})(?: {in})? (?:an|aus|hoch|runter|auf|zu))[ ,]+(?P<y>(?:mach |fahr )?(?:das |die )?(?:{l}|{b})(?: {in})? (?:an|aus|hoch|runter|auf|zu))", "{x} und {y}"),
+    # ---- light, said without its verb or with another one
+    (r"(?:(?:mach|mache|schalte?) )?{room} (?P<s>an|aus)|{room2} (?:kannst du|könntest du|darfst du) (?P<s2>an|aus)(?:machen|schalten)", "=licht {in} {s}"),
+    (r"(?:mach|mache) (?:mir |uns )?{room}(?: schön| richtig| ganz)? hell", "licht {in} an"),
+    (r"(?:also )?{in}(?: (?:da|dort))? (?:bräuchte|brauche|brauch|bräuchten|brauchen) (?:ich|wir)(?: noch| etwas| ein bisschen)? licht", "licht {in} an"),
+    (r"(?:{ask} )?{in}(?: noch| etwas| ein bisschen)? licht(?: machen)?|{ask} licht {in2} machen", "=licht {in} an"),
+    (r"(?:mach|mache) (?:mir|uns) {in} licht(?: an)?", "licht {in} an"),
+    (r"(?:das |die )?{l}(?: {in})? (?:(?:brauchen wir|brauche ich|brauch ich) nicht|braucht (?:da |dort |hier )?(?:keiner|niemand)) mehr", "licht {in} aus"),
+    (r"(?:mach )?(?:volle beleuchtung|volle helligkeit|volles licht)(?: {in})?|{in2} volle (?:beleuchtung|helligkeit)", "licht {in} auf 100 prozent"),
+    (r"(?:nur )?(?:ganz |sehr )?wenig licht {in} (?:so |etwa )?(?:auf )?{n} prozent", "licht {in} auf {n} prozent"),
+    (r"{n} prozent (?P<more>mehr|weniger) licht(?: {in})?", "licht {in} um {n} prozent {more}"),
+    (r"(?P<raise>erhöhe?|steigere?|senke?|verringere?|reduzier|reduziere) (?:die helligkeit|das {l})(?: {in})?(?: um {n} prozent| {bit})?(?: {in2})?", "licht {in} {n} {raise}"),
+    (r"{in} (?:deutlich|viel|wesentlich|merklich) (?P<s>heller|dunkler)", "mach es {in} viel {s}"),
+    (r"(?:mach |stell )?(?:das |die )?{l}(?: {in})? auf {n} prozent (?:runter|hoch|herunter)(?:dimmen|drehen|stellen|fahren)?", "licht {in} auf {n} prozent"),
+    # ---- moods by the purpose of the light
+    (r"(?:(?:ich|wir) (?:gucken?|schauen?|sehen?|machen?)(?: \w+){1,3} )?(?:mach )?(?:das )?kinolicht(?: {in})?(?: an)?", "stimmung kino {in}"),
+    (r"(?:mach )?(?:das )?kochlicht(?: {in})?(?: an)?", "stimmung kochen {in}"),
+    (r"(?:ich|wir) (?:möchten?|will|wollen) (?:hier )?(?P<x>lesen|essen|kochen|arbeiten|putzen|fernsehen) mach (?:mir |uns )?(?:das |ein )?(?:passende[s]?|richtige[s]?) licht(?: an)?", "stimmung {x}"),
+    (r"(?:mach |stell )?(?:die )?lichtszene (?P<x>[a-zäöüß]+)(?: {in})?(?: an| ein)?", "szene {x} {in}"),
+    (r"(?:{ask} |mach )?es(?: {in})?(?: {bit})? gemütlicher(?: machen)?", "mach es {in} gemütlich"),
+    (r"(?:mach|mache|schalte?)(?: hier| hier alles)? (?P<s>an|aus)", "=mach es {s}"),
+    # ---- blinds
+    (r"(?:die )?(?P<b>{b})(?: {in})? (?:wieder|nochmal|alle) (?P<s>hoch|rauf|runter|herunter|auf|zu)", "{blind} {in} {s}"),
+    (r"{ask} {in}(?: die| das| den)? (?P<b>{b}) (?P<s>hoch|rauf|runter|herunter|auf|zu)(?:machen|fahren|lassen|ziehen)", "{blind} {in} {s}"),
+    (r"(?:mach )?(?:die )?{b}(?: {in})? dicht(?: machen)?|(?:mach|mache) (?:{in2} dicht|dicht {in3})", "rollos {in} runter"),
+    (r"(?:verdunkel|verdunkle) {room}|{room2} (?:verdunkeln|abdunkeln)", "rollos {in} runter"),
+    (r"(?:lass|lasse)(?: etwas| ein bisschen)? licht (?:rein|herein)(?: {in})?(?: (?:mach )?(?:die |das |den )?{b} (?:hoch|auf))?", "rollos {in} hoch"),
+    (r"(?:mich|uns) blendet(?: hier)? die sonne(?: (?:mach|tu) (?:was|etwas))?", "die sonne blendet"),
+    # ---- heating
+    (r"(?:heiz|heize) (?:{in}|{room}) auf {n}(?: grad)?(?: hoch| vor| auf)?|(?:{ask} )?(?:{in2}|{room2}) auf {n2}(?: grad)? (?:hochheizen|vorheizen|aufheizen)", "{in} auf {n} grad heizen"),
+    (r"(?:mach|mache|heiz|heize) (?:{in}|{room})(?: {very})* warm|(?:heiz|heize) {in2} ein", "mach es {in} wärmer"),
+    (r"{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|warm|heiß) (?:zum|um zu) \w+", "{in} ist es zu {k}"),
+    (r"(?!.*\b(?:viel|sehr|total|richtig)\b)(?:mir|uns) ist(?: es)?(?: hier)?(?: {very})* (?:kalt|kühl|frisch|eisig|eiskalt)(?: hier)?(?: drin| drinnen)?", "mir ist kalt"),
+    (r"(?!.*\b(?:viel|sehr|total|richtig)\b)(?:mir|uns) ist(?: es)?(?: hier)?(?: {very})* (?:warm|heiß)(?: hier)?(?: drin| drinnen)?", "mir ist zu warm"),
+    (r"(?:ist|wird) das (?:{very} )*(?:kalt|kühl|frisch|eisig|eiskalt)(?: hier)?(?: drin| drinnen)?", "!mir ist kalt"),
+    (r"(?:ist|wird) das (?:{very} )*(?:warm|heiß)(?: hier)?(?: drin| drinnen)?", "!mir ist zu warm"),
+    (r"ich habe? (?:es )?(?:{very} )*(?P<k>kalt|warm)", "mir ist {k}"),
+    (r"(?:ich|wir) hätten? es(?: gerne?)?(?: {in})?(?: gerne?)? {n} grad(?: warm)?(?: {in2})?(?: gerne?)?", "heizung {in} auf {n} grad"),
+    (r"(?:dreh|drehe) die heizung (?:auf|hoch|höher)", "heizung wärmer"),
+    (r"(?P<raise>erhöhe?|steigere?|senke?|verringere?|reduzier|reduziere) (?:die )?(?:temperatur|heizung)(?: {in})?(?: um {n} grad| {bit})?(?: {in2})?", "heizung {in} {n} {raise}"),
+    (r"(?:die |mach die |stell die )?(?P<x>\w*lüftung) (?:auf )?(?:volle pulle|volle kraft|voll|maximal|ganz hoch|höchste stufe|die höchste stufe)", "{x} auf maximum"),
+    (r"(?:die |mach die |stell die )?(?P<x>\w*lüftung) (?:auf )?(?:minimal|minimum|niedrigste stufe|die niedrigste stufe|kleinste stufe|die kleinste stufe)", "{x} auf minimum"),
+    # ---- questions
+    (r"was haben wir(?: denn| gerade)?(?: {in})?(?: denn| gerade)? für (?:eine )?temperatur(?:en)?", "wie warm ist es {in}"),
+    (r"(?:auf was|worauf) (?:steht|ist)(?: denn)? die heizung(?: {in})?(?: eingestellt| gestellt)?", "auf wie viel grad steht die heizung {in}"),
+    (r"(?:wie|auf was) läuft(?: denn)? die lüftung(?: gerade)?", "auf welcher stufe läuft die lüftung"),
+    (r"(?:habe?|haben) (?:ich|wir) (?:auch |schon )?alles (?:zu|dicht)(?:gemacht)?|ist (?:noch |hier |irgendwo )*(?:irgendwas|irgend was|irgendetwas|was|etwas) (?:offen|auf)|steht (?:noch |irgendwo )*(?:was|etwas) (?:offen|auf)", "ist alles zu"),
+    (r"was (?:verbrauchen|verbraten|ziehen) wir(?: denn)?(?: gerade| im moment| momentan| aktuell| so)*(?: an)? strom(?: gerade| im moment)?", "wie viel strom verbrauchen wir gerade"),
+    (r"was steht(?: denn| so| noch| alles| schon| da)* auf der (?P<x>[a-zäöüß]*liste)", "was steht auf der {x}"),
+    # ---- lists and music
+    (r"(?:(?:der|die|das|unsere?) )?(?P<w>{g}(?:(?: und)? {g})*) (?:ist|sind|geht|gehen)(?: bald| fast| schon| auch)? (?:alle|leer|aus|aufgebraucht)(?: schreib (?:es|sie|das|ihn) auf(?: die (?:einkaufs)?liste)?)?", "setz {w} auf die einkaufsliste"),
+    (r"wir haben (?:gar |fast |auch )*keine?n? (?P<w>{g}(?:(?: und)? {g})*) mehr", "setz {w} auf die einkaufsliste"),
+    (r"(?:(?:die|das) )?(?:musik|radio) (?:pausieren|anhalten|stoppen)", "musik pause"),
+    (r"(?:mach )?weiter mit (?:der musik|dem radio)|(?:mach |lass )?(?:die )?musik weiter(?:laufen|spielen)?", "musik weiter"),
+    (r"(?:mach |schalte? )?(?:das )?radio (?P<s>an|aus|leiser|lauter)", "musik {s}"),
+    (r"{bit} (?P<s>leiser|lauter)", "etwas {s}"),
     # ---- the rest
     (r"(?:weck|wecke) mich früh um (?P<t>.+)", "weck mich morgen früh um {t}"),
     (r"(?:pausiere|pausier|halte|halt) die musik(?: an)?", "musik pause"),
@@ -86,55 +142,91 @@ _RULES: tuple[tuple[str, str], ...] = (
 _FILL = {"l": _LIGHT, "b": _BLIND, "very": _VERY, "bit": _A_BIT, "ask": _ASK, "need": _NEED, "n": _N, "g": _GROCERIES}
 
 
+# "Erhöhe" and "senke" say with a verb what "heller" and "wärmer" say for light and heating.
+_UP = ("erhöh", "steiger")
+_DONE = re.compile(r"\b(?:an|aus|ein|auf|zu|hoch|runter|heller|dunkler|wärmer|kälter|prozent|grad)$")
+_WEAK_WORDS = re.compile(r"\b(?:bitte|mal|doch|eben|kurz|danke|jetzt)\b")
+
+
 @lru_cache(maxsize=4)
 def _compiled(rooms: tuple[str, ...]) -> list[tuple[re.Pattern, str]]:
     names = "|".join(re.escape(r) for r in sorted(rooms, key=len, reverse=True)) or r"(?!)"
     place = rf"(?:{_PREP} (?:{names})|hier(?: drin| drinnen)?)"
     out = []
     for rule, meaning in _RULES:
-        count = 0
+        seen: dict[str, int] = {}
 
         def slot(match: re.Match) -> str:
-            nonlocal count
-            if match[1] != "in":
+            kind = re.sub(r"\d$", "", match[1])
+            if kind not in {"in", "room", "n"}:
                 return _FILL[match[1]]
-            count += 1
-            return f"(?P<in{count}>{place})"
+            seen[kind] = seen.get(kind, 0) + 1
+            if kind == "n":
+                return _N if seen[kind] == 1 else _N.replace("<n>", f"<n{seen[kind]}>")
+            return f"(?P<in{seen[kind]}>{place})" if kind == "in" else rf"(?:(?:das|die|der|den) )?(?P<room{seen[kind]}>{names})"
 
-        out.append((re.compile(re.sub(r"\{(\w+)\}", slot, rule)), meaning))
+        out.append((re.compile(re.sub(r"\{([a-z]+\d?)\}", slot, rule)), meaning))
     return out
 
 
-def _whole(text: str, rules: list[tuple[re.Pattern, str]]) -> str | None:
+def _whole(text: str, rules: list[tuple[re.Pattern, str]], phrase, asked: bool = False, alone: bool = True) -> str | None:
     for pattern, meaning in rules:
         match = pattern.fullmatch(text)
         if match is None:
             continue
+        if meaning.startswith("="):
+            if not alone:
+                continue
+            meaning = meaning[1:]
+        if meaning.startswith("!"):
+            if asked:
+                continue  # "Ist das warm hier?" wants a number, "Puh, ist das warm hier" wants it cooler.
+            meaning = meaning[1:]
         found = {name: value or "" for name, value in match.groupdict().items()}
-        found["in"] = next((v for k, v in found.items() if re.fullmatch(r"in\d", k) and v), "")
+        found["in"] = next((v for k, v in found.items() if re.fullmatch(r"in\d", k) and v), "") or \
+            next((phrase(v) for k, v in found.items() if re.fullmatch(r"room\d", k) and v), "")
         found["blind"] = found.get("b") or found.get("b2") or "rollos"
-        for name in ("a", "s", "n"):
-            found.setdefault(name, "")
+        found["n"] = found.get("n") or found.get("n2") or ""
+        found["s"] = found.get("s") or found.get("s2") or ""
+        found.setdefault("a", "")
+        if found.get("raise") or found.get("more"):
+            unit, more, less = ("grad", "wärmer", "kälter") if meaning.startswith("heizung") else ("prozent", "heller", "dunkler")
+            way = more if found.get("more") == "mehr" or found.get("raise", "").startswith(_UP) else less
+            found["raise"] = found["more"] = way
+            if meaning.endswith("{raise}"):
+                found["n"] = f"um {found['n']} {unit}" if found["n"] else ""
         return " ".join(re.sub(r"\{(\w+)\}", lambda m: found[m[1]], meaning).split())
     return None
 
 
-def meant(text: str, rooms) -> str | None:
+def meant(text: str, rooms: dict[str, str], keep: frozenset[str] = frozenset()) -> str | None:
     """The sentence as Jarvis knows it, or None when it is not one of these."""
-    rules = _compiled(tuple(sorted(rooms)))
+    return _meant(text, tuple(sorted(rooms.items())), keep)
+
+
+@lru_cache(maxsize=512)
+def _meant(text: str, named: tuple[tuple[str, str], ...], keep: frozenset[str]) -> str | None:
+    rooms = dict(named)
+    rules = _compiled(tuple(rooms))
+
+    def phrase(spoken: str) -> str:
+        return saying.room_phrase(rooms[spoken]).lower()
+
     # "Lichtküche an", "Das Lichtesszimmer": two words the recognition wrote as one.
     apart = re.sub(rf"\b(licht|beleuchtung|rollos?|heizung)({'|'.join(re.escape(r) for r in rooms if len(r) > 2) or '(?!)'})\b", r"\1 \2", text, flags=re.I)
     # As it was said first: the normal form drops "wir brauchen" and "kannst du", which decide some of the rules.
+    # Last with the room taken out of its compound: "Das Küchenlicht brauchen wir nicht mehr".
     said = normalize.numbers(" ".join(re.findall(r"[a-zäöüß]+|\d+(?:[.,]\d+)?", apart.lower().replace("%", " prozent ").replace("°", " grad "))))
-    for form in (said, normalize.basic(apart)):
+    basic = normalize.basic(apart)
+    for form in dict.fromkeys((said, basic, normalize._compounds(said, rooms, saying.room_phrase, keep))):
         form = re.sub(rf"^{normalize.WAKE}\b\s*|\s*\b{normalize.WAKE}$", "", form)
-        said = " ".join(re.sub(r"\b(?:bitte|mal|doch|eben|kurz|danke|jetzt)\b", " ", form).split())
-        if (whole := _whole(said, rules)) is not None:
+        if (whole := _whole(" ".join(_WEAK_WORDS.sub(" ", form).split()), rules, phrase, "?" in text)) is not None:
             return whole
     if apart != text:
         return apart
-    parts = re.split(r" und (?:dann )?", said)
+    parts = re.split(r" und (?:dann )?", " ".join(_WEAK_WORDS.sub(" ", basic).split()))
     if not 1 < len(parts) < 4:
         return None
-    found = [_whole(part, rules) for part in parts]
+    # "Licht in Küche, Bad und Flur aus": "Flur aus" is an order of its own only when the part before it is complete.
+    found = [_whole(part, rules, phrase, alone=all(_DONE.search(p) for p in parts[:i])) for i, part in enumerate(parts)]
     return " und ".join(new or part for new, part in zip(found, parts, strict=True)) if any(found) else None

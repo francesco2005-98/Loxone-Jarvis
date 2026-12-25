@@ -640,7 +640,7 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
     return None
 
 
-_FOLLOW_FILL = re.compile(r"\b(?:bitte|mal|doch|jetzt|dann|gleich|lieber|auch)\b|(?<=\bsie )alle\b|(?<=\bdie )alle\b|(?<=\balle )beide\b")
+_FOLLOW_FILL = re.compile(r"\b(?:bitte|mal|doch|jetzt|dann|gleich|lieber|auch|nur)\b|(?<=\bsie )alle\b|(?<=\bdie )alle\b|(?<=\balle )beide\b")
 _PRONOUN = r"(?:(?P<pro>es|das|sie|ihn|die|den|diese|alle|beide|alles davon) )?"
 _AGAIN = r"(?:(?P<again>wieder|nochmal|noch mal) )?"
 _FOLLOW_SWITCH = re.compile(rf"^(?:(?:mach|mache|schalte|schalt) )?{_PRONOUN}{_AGAIN}(?P<state>an|aus|ein)(?:schalten|machen)?$")
@@ -662,16 +662,18 @@ def followup(text: str, groups: set[str]) -> QuickCommand | None:
     words = re.sub(r"^(?:und|aber|ach|okay|ok) ", "", words)
     words = re.sub(r"\s+", " ", _FOLLOW_FILL.sub(" ", words)).strip()
     match = _FOLLOW_SWITCH.match(words)
-    if match and "light" in groups and (match["pro"] or match["again"]):
+    if match and "light" in groups and (match["pro"] or match["again"] or words == match["state"]):
         return QuickCommand("on" if match["state"] in _ON else "off", None, None, "light")
     match = _FOLLOW_MOVE.match(words)
-    if match and "shading" in groups and "light" not in groups and (match["pro"] or match["again"]):
+    if match and "shading" in groups and "light" not in groups and (match["pro"] or match["again"] or words == match["state"]):
         state = match["state"]
         return QuickCommand("stop" if state in {"stopp", "anhalten"} else "up" if state in _UP else "down", None, None, "shade")
     match = _FOLLOW_REL.match(words)
     if match and "light" in groups:
         delta = BIG_STEP if (match["degree"] or "").strip() in {"deutlich", "viel"} else STEP
         return QuickCommand("rel", None, None, "dim", -delta if match["rel"] == "dunkler" else delta)
+    if re.fullmatch(r"(?:(?:mach|fahr) (?:es |sie |das |ihn )?)?(?:auf |bis )?(?:halb|(?:zur |bis zur |auf die )?hälfte)(?: (?:zu|auf|runter|hoch))?", words):
+        words = "auf 50"
     match = _FOLLOW_LEVEL.match(words)
     if match and len(groups & {"light", "shading"}) == 1:
         number = word_number(match["value"])
@@ -841,6 +843,9 @@ def _score(query: list[str], entry: "Entry", house: "House | None" = None) -> fl
     return score
 
 
+_APPLIANCES = set(_tokens("fernseher tv herd ofen backofen kühlschrank waschmaschine trockner spülmaschine geschirrspüler kamin grill computer drucker kaffeemaschine"))
+
+
 def _clear_match(query: list[str], entry: "Entry", rooms: set[str] = frozenset(), house: "House | None" = None) -> bool:
     """Every spoken word fits, and the sentence names a light, a distinctive part of the name, or all of it.
 
@@ -853,6 +858,8 @@ def _clear_match(query: list[str], entry: "Entry", rooms: set[str] = frozenset()
         return False
     if any(t in _WEAK or t in ("indirekt", "direkt") for t in query):
         return True
+    if entry.group == "light" and set(strong) <= _APPLIANCES:
+        return False  # "Mach den Fernseher an" is not the light behind it.
     if any(t not in rooms for t in strong):
         return True
     names = [w for w in _tokens(" ".join(names_of(entry, house))) if w not in _WEAK]
