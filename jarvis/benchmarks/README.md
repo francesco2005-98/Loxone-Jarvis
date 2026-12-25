@@ -18,6 +18,12 @@ Ab Durchlauf drei ist der Cache für die Schaltbestätigungen vorgewärmt. Ab Du
 
 `python -m benchmarks.gemini_stream` sendet drei synthetische Fragen mit gewünschter Antwortlänge von einem, drei und acht Sätzen an Google. Der Schlüssel kommt aus der Umgebungsvariable `GEMINI_API_KEY`; mit `--model` lässt sich das Modell der Installation wählen. Jede Messung zeigt die Zeit bis zur Übergabe des ersten Textsegments an die Sprachausgabe und die Zeit bis zur vollständigen Antwort. Die Messung verwendet eine temporäre, leere Hauskonfiguration und simuliert die Wiedergabe. Die tatsächliche Lautsprecherlatenz erfordert eine Messung im Haus.
 
+## Satzende und Weg bis zum ersten Ton
+
+`python -m benchmarks.durchlauf --models /pfad/modelle --uhr` zerlegt für jeden Satz die Zeit vom letzten Wort bis zum Schalten und bis zum ersten Ton. Mit `--uhr` läuft eine gedachte Uhr: Warten wird übersprungen, Rechnen zählt als Rechenzeit. Die Werte bleiben damit auch auf einem ausgelasteten Rechner vergleichbar, die Laufzeit im Haus geben sie nicht wieder.
+
+`python -m benchmarks.satzende --models /pfad/modelle` prüft Sätze mit Denkpausen von 350 bis 1100 ms, langsame Sprecher und Befehle, die nach einem Atemzug weitergehen. Gezählt werden abgeschnittene Sätze und Schaltungen, die der ganze Satz nicht ausgelöst hätte. `--teil dev` dient zum Abstimmen, `halt` und `frisch` haben andere Sätze und Stimmen (`frisch`: `miro-high`, `dii-high`, `pavoque-low`). `--kurz` stellt schnell gesprochene kurze Fragen gegen Husten, Klicken, Fernsehfetzen und Reste des Weckworts. `--lesung` nimmt vorgelesene Sätze von Menschen (FLEURS).
+
 ## Spracherkennung im Raum
 
 `python -m benchmarks.stt_eval --models /pfad/modelle` lässt die Sätze der Routing-Prüfung von Piper-Stimmen sprechen, verschlechtert sie wie ein Raummikrofon (Nachhall, Lüfter, Fernseher, leise, übersteuert, angeschnitten) und schickt sie durch Satzerkennung, Kroko, den zweiten Blick (`voice/ear.py`), die Namenskorrektur und die Befehlslogik des simulierten Hauses. Benötigt `piper-tts` und im Modellverzeichnis die Ordner `kroko`, `thorsten`, `kerstin`, `eva`, `ramona`, `karlsson`. Kroko legt dort eine Datei `bpe.vocab` ab, das Verzeichnis muss also nicht schreibgeschützt sein.

@@ -9,6 +9,10 @@ end in a question, never in a command nobody gave. Nothing reaches a real Minise
     cd jarvis
     python -m benchmarks.durchlauf --models /pfad/modelle            # about a minute
     python -m benchmarks.durchlauf --models /pfad/modelle --rounds 5 # longer, watches memory and tasks
+    python -m benchmarks.durchlauf --models /pfad/modelle --uhr      # one room at a time, on a clock that counts work only
+
+At the end the time from the last word to the first sound is taken apart: what the house was busy with, on average and in
+the slowest sentences. With --uhr (see uhr.py) that also holds while other programs keep the computer busy.
 
 The models directory holds kroko and the voices thorsten, kerstin and ramona (sherpa-onnx packages
 vits-piper-de_DE-*); piper-tts speaks them.
@@ -18,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import logging
 import os
 import re
@@ -30,6 +35,9 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from benchmarks import uhr
+
+GAIN = 2.0  # with --uhr: how much quicker the encoder and the voice are on four cores than on one
 CHUNK = 1024  # bytes per packet of the board, 32 ms
 VOICES = {"Wohnzimmer": "thorsten", "Küche": "kerstin", "Schlafzimmer": "ramona"}
 # (sentence, commands sent or None, answer matches). "+" continues the conversation.
@@ -79,8 +87,20 @@ def _plain(text: str) -> str:
 class Voices:
     """The people and Jarvis himself."""
 
-    def __init__(self, models: Path):
-        self.models, self._tts = models, {}
+    def __init__(self, models: Path, cache: Path | None = None):
+        self.models, self._tts, self.cache = models, {}, cache
+
+    def recorded(self, text: str, voice: str) -> tuple[np.ndarray, int]:
+        """The same recording in every run: the voices never say a sentence twice alike."""
+        if self.cache is None:
+            return self.say(text, voice)
+        path = self.cache / f"{hashlib.sha256(f'{voice}|{text}'.encode()).hexdigest()[:24]}.npz"
+        if not path.exists():
+            samples, rate = self.say(text, voice)
+            self.cache.mkdir(parents=True, exist_ok=True)
+            np.savez(path, samples=samples, rate=rate)
+        with np.load(path) as kept:
+            return kept["samples"], int(kept["rate"])
 
     def say(self, text: str, voice: str) -> tuple[np.ndarray, int]:
         from piper import PiperVoice
@@ -102,6 +122,31 @@ def at_the_microphone(samples: np.ndarray, rate: int, rng: np.random.Generator) 
     return (audio.clip(-1, 1) * 32767).astype("<i2").tobytes()
 
 
+# The marks of a sentence (VoiceTrace) and what the house was busy with until each of them.
+STEPS = {"look": "Pause bis zum ersten Hinhören", "decoded": "Kroko", "settled": "zweiter Blick", "end": "Warten auf das Satzende",
+         "transcript": "Abschrift übernehmen", "sent": "Befehl bis zum Schalten", "answer": "Antwort formulieren", "tts": "Stimme",
+         "playback_started": "Übergabe an den Audioserver"}
+
+
+def taken_apart(trace, speech_end: float, sent_at: float | None) -> dict[str, float]:
+    """Where the milliseconds between the last word and the first sound went."""
+    times = [(s["stage"], trace.started + s["ms"] / 1000) for s in trace.stages]
+    known = [(stage, at) for stage, at in times if stage in STEPS]
+    if sent_at is not None:
+        known.append(("sent", sent_at))
+    # An attempt in an earlier pause was dropped. Only the last one counts.
+    looks = [at for stage, at in known if stage == "look"]
+    known = sorted(((stage, at) for stage, at in known if stage not in ("look", "decoded", "settled") or at >= looks[-1]), key=lambda k: k[1])
+    steps, now = dict.fromkeys(STEPS.values(), 0.0), speech_end
+    for stage, at in known:
+        if at > now:
+            steps[STEPS[stage]] += (at - now) * 1000
+            now = at
+        if stage == "playback_started":
+            break
+    return steps
+
+
 class Boardless:
     """Takes every call of the board's client and answers nothing."""
 
@@ -109,12 +154,13 @@ class Boardless:
         return lambda *args, **kwargs: None
 
 
-async def run(models: Path, rounds: int) -> int:
+async def run(models: Path, rounds: int, clock: bool = False, cache: Path | None = None, details: bool = False) -> int:
     from google.genai import types
 
     from benchmarks import eval_house
     from jarvis.audio import wav
     from jarvis.audio.audioserver import Announcement
+    from jarvis.voice import ear
     from jarvis.voice.arbitration import Phase
     from jarvis.voice.mics import Mic
 
@@ -132,7 +178,7 @@ async def run(models: Path, rounds: int) -> int:
     house, living, sent = eval_house.build()
     os.environ["JARVIS_MODELS_DIR"] = str(models)
     house.stt.models_dir = models
-    voices = Voices(models)
+    voices = Voices(models, cache)
     problems: list[str] = []
     errors = Counter()
 
@@ -170,7 +216,7 @@ async def run(models: Path, rounds: int) -> int:
 
     async def piper(payload):
         async with speaking:
-            samples, rate = await asyncio.to_thread(voices.say, payload["text"], "thorsten")
+            samples, rate = await asyncio.to_thread(speak, payload["text"], "thorsten")
         return wav.encode(wav.Pcm((samples.clip(-1, 1) * 32767).astype(np.int16), rate))
 
     heard: dict[int, list[tuple[float, float]]] = {3: [], 4: [], 5: []}
@@ -190,33 +236,59 @@ async def run(models: Path, rounds: int) -> int:
     async def warm(zone):
         return None
 
+    async def upload(targets, data):
+        return None
+
     house.piper._post = piper
+    house.audioserver.preload = upload
     house.audioserver.announce, house.audioserver.player_for, house.audioserver.warm = announce, player_for, warm
 
     loop = asyncio.get_running_loop()
+    speak = voices.say
+    if clock:
+        house.stt._threads = lambda: 1
     house.stt.preload("kroko")
+    if clock:
+        house.stt.kroko.encode = uhr.shared(house.stt.kroko.encode, GAIN)
+        speak = uhr.shared(speak, GAIN)
+    await piper({"text": "Bereit."})  # as after every start
+    order = house.miniserver.command
+    sent_at: list[float] = []
+
+    async def command(uuid, cmd):
+        sent_at.append(time.monotonic())
+        return await order(uuid, cmd)
+
+    house.miniserver.command = command
     rng = np.random.default_rng(7)
     recordings = {}
     for room, lines in SCENES.items():
         for text, *_ in lines:
-            samples, rate = await loop.run_in_executor(None, voices.say, text, VOICES[room])
+            samples, rate = await loop.run_in_executor(None, voices.recorded, text, VOICES[room])
             recordings[room, text] = at_the_microphone(samples, rate, rng)
 
     entries = {e.name: e for e in house.catalog.entries()}
     ended: dict[str, asyncio.Event] = {}
     house.mics.send = lambda mic, event, data=None: ended[mic.id].set() if event == "RUN_END" else None
-    waits: list[float] = []
+    waits: list[tuple[float, str, dict[str, float]]] = []
+    switched: list[float] = []
     misheard: list[str] = []
     count = 0
 
-    async def room_day(room: str, player: int) -> None:
-        nonlocal count
+    areas = {}
+    for room in SCENES:
         area = living
         if room != "Wohnzimmer":
             main = entries[f"Lichtsteuerung {room}"]
             zone = "zone-kue" if room == "Küche" else "zone-schlaf"
             known = next((a for a in house.areas.list() if a.name == room), None) or house.areas.create(room)
             area = house.areas.update(known.id, rooms=[room], main_light=main.short_id, zone_uuid=zone)
+        areas[room] = area
+    await asyncio.to_thread(ear.prepare, house)  # as after every start and every change of the house
+
+    async def room_day(room: str, player: int) -> None:
+        nonlocal count
+        area = areas[room]
         mic = house.mics.mics.get(room)
         if mic is None:
             mic = Mic(room, f"jarvis-mic-{room}", f"Mikrofon {room}", "aa:bb:cc:dd:ee:ff", None, area.id, None, None)
@@ -266,13 +338,22 @@ async def run(models: Path, rounds: int) -> int:
                 notes = [e["title"] for e in house.events.recent(6)]
                 problems.append(f"{room}: auf „{text}“ war nichts zu hören. {vars(trace) if trace else ''} {notes}")
             elif answer:
-                waits.append(heard[player][spoken_before][0] - speech_end)
+                first = next((at for (uuid, cmd), at in zip(sent[before:], sent_at[before:]) if f"{uuid} {cmd}" in commands), None)
+                trace = next(t for t in reversed(house.coordinator.traces) if t.station == mic.id and any(s["stage"] == "playback_started" for s in t.stages))
+                waits.append((heard[player][spoken_before][0] - speech_end, text, taken_apart(trace, speech_end, first)))
+                if first is not None:
+                    switched.append(first - speech_end)
             await asyncio.sleep(0.3)
 
     memory = []
     tasks = []
     for number in range(rounds):
-        await asyncio.gather(*(room_day(room, player) for room, player in zip(SCENES, heard)))
+        days = [room_day(room, player) for room, player in zip(SCENES, heard)]
+        if clock:
+            for day in days:
+                await day
+        else:
+            await asyncio.gather(*days)
         for timer in house.timers.list():
             house.timers.cancel(bereich_id=None, timer_id=timer["id"])
         for rule in house.agenda.list(None):
@@ -292,9 +373,17 @@ async def run(models: Path, rounds: int) -> int:
     print(f"Verhört, ohne Folgen: {len(misheard)} von {count}")
     for line in misheard:
         print("  ~", line)
-    waits.sort()
+    waits.sort(key=lambda w: w[0])
     if waits:
-        print(f"Satzende bis erster Ton: Median {waits[len(waits) // 2] * 1000:.0f} ms, 95 % unter {waits[int(len(waits) * 0.95) - 1] * 1000:.0f} ms")
+        slowest = waits[int(len(waits) * 0.8):]
+        print(f"Satzende bis erster Ton: Median {waits[len(waits) // 2][0] * 1000:.0f} ms, 95 % unter {waits[int(len(waits) * 0.95) - 1][0] * 1000:.0f} ms")
+        if switched:
+            print(f"Satzende bis zum Schalten: Median {np.median(switched) * 1000:.0f} ms, höchstens {max(switched) * 1000:.0f} ms")
+        print(f"{'Mittel in ms':32}{'alle':>7}{'langsamstes Fünftel':>21}")
+        for step in STEPS.values():
+            print(f"{step:32}{np.mean([w[2][step] for w in waits]):7.0f}{np.mean([w[2][step] for w in slowest]):21.0f}")
+        for wait, text, steps in reversed(waits) if details else slowest[::-1]:
+            print(f"  {wait * 1000:6.0f}  {text}  " + ", ".join(f"{k} {v:.0f}" for k, v in steps.items() if v >= 20))
     print("FEHLERFREI" if not problems else f"{len(problems)} PROBLEME")
     await house.stop()
     return bool(problems)
@@ -304,5 +393,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--models", type=Path, default=os.environ.get("JARVIS_STT_MODELS"), required="JARVIS_STT_MODELS" not in os.environ)
     parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument("--uhr", action="store_true", help="count processor time instead of the time on the wall, one room at a time")
+    parser.add_argument("--langsamer", type=float, default=1.0, help="with --uhr: how much slower the server is than this computer")
+    parser.add_argument("--cache", type=Path, help="keep the spoken sentences here, so that two runs hear the same")
+    parser.add_argument("--alle", action="store_true", help="show every sentence, not only the slowest")
     args = parser.parse_args()
-    sys.exit(asyncio.run(run(args.models.resolve(), args.rounds)))
+    loop = uhr.install(args.langsamer) if args.uhr else asyncio.new_event_loop()
+    sys.exit(loop.run_until_complete(run(args.models.resolve(), args.rounds, args.uhr, args.cache, args.alle)))
