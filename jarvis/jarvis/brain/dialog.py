@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from . import normalize, quick
-from .when import word_number
+from .when import parse_duration, word_number
 
 if TYPE_CHECKING:
     from ..house import House
@@ -41,7 +41,7 @@ _ORDINALS = {"erste": 0, "zweite": 1, "dritte": 2, "vierte": 3, "fünfte": 4, "l
 _LEAD = re.compile(r"^(?:(?:nein|nee|nö|ja|ach|also|na|gut|ok|okay|ich mein(?:e|te)|ich will|ich möchte|ich nehme|nimm|dann|die|der|das|den|dem|natürlich|"
                    r"lieber|doch|eher|am besten|und|bitte) )+")
 _ALL = re.compile(r"(?:beide|beides|alle|alles)(?: beide| zusammen| drei| vier| davon)?|(?:die|alle) (?:zwei|drei|vier)")
-_NONE = re.compile(r"(?:gar )?kein(?:s|e|en|er|es)(?: davon| von beiden| der beiden)?|gar nicht(?:s)?|nichts(?: davon)?|weder noch|vergiss es|egal|lass es|lass gut sein|abbrechen")
+_NONE = re.compile(r"(?:gar )?kein(?:s|e|en|er|es)(?: davon| von beiden| der beiden)?|gar nicht(?:s)?|nichts(?: davon)?|weder noch|vergiss es|egal|lass es|lass mal|lass|lass gut sein|schon gut|abbrechen")
 _SIDES = {"link": "link", "recht": "recht", "ober": "ober", "unter": "unter", "vorder": "vorder", "vorne": "vorder", "hinter": "hinter", "hinten": "hinter",
           "mittler": "mitt", "mitte": "mitt", "gross": "groß", "groß": "groß", "klein": "klein"}
 
@@ -51,7 +51,7 @@ _NO = re.compile(r"(?:nein|nee|nö|falsch|quatsch|nein nein|nicht das|das falsch
 _SONDERN = re.compile(r"(?:(?:nein|nee) )?nicht (?P<not>.+?) sondern (?P<rest>.+)")
 _INSTEAD = re.compile(r"(?P<mark>(?:(?:nein|nee|falsch|quatsch|ach|stopp|halt|moment|entschuldigung|sorry|verzeihung|ich mein(?:e|te)|ich habe|gemeint (?:war|ist)|sondern|lieber|"
                       r"besser|doch|eher|warte) )+)(?P<rest>.+)")
-_MEANT = re.compile(r"(?:(?:nein|nee|falsch) )?(?P<rest>.+?) (?:meinte ich|habe ich gemeint|war gemeint|hatte ich gemeint)")
+_MEANT = re.compile(r"(?:(?:nein|nee|falsch|quatsch|ach) )*(?P<rest>.+?) (?:meinte ich|habe ich gemeint|war gemeint|hatte ich gemeint)")
 _AGAIN = re.compile(r"(?P<mark>(?:(?:und|auch|noch|genauso|ebenso|das|das ?selbe|gleiche|dann|jetzt|bitte) )+)(?P<rest>.+?)(?P<tail>(?: (?:auch|noch|genauso|ebenso|bitte))*)")
 _ALSO = re.compile(r"(?P<rest>.+?) (?:auch(?: noch)?|genauso|ebenso)")
 _AGAIN_WORDS = {"und", "auch", "noch", "genauso", "ebenso", "dasselbe", "selbe", "gleiche"}
@@ -196,6 +196,22 @@ def choose(text: str, entries: list["Entry"], house: "House", room_names: dict[s
 
 
 # ------------------------------------------------------------------ filling a gap
+# Words of a whole sentence, of a value or of courtesy: no name of a device.
+_NO_DEVICE = re.compile(r"\b(?:ich|wir|du|er|ihr|es|man|ist|sind|bin|war|hat|hab\w*|komm\w*|geh\w*|dank\w*|gut|okay|ok|schon|gleich|später|moment|grad|prozent|mehr|weniger|"
+                        r"wärmer|kälter|kühler|heller|dunkler|lauter|leiser)\b")
+_KINDS = (r"licht\w*|lampen?|\w*leuchten?|\w*lampe", r"heizung\w*|temperatur", r"\w*rollos?|\w*roll?[aä]den|\w*jalousien?|\w*raffstores?", r"musik|radio", r"timer|wecker")
+_STATES = {"an": "an", "ein": "an", "aus": "aus", "hoch": "auf", "rauf": "auf", "auf": "auf", "runter": "zu", "herunter": "zu", "zu": "zu"}
+
+
+def _other_order(said: str, template: str) -> bool:
+    """The answer says another state or another kind of device than the order it was asked for."""
+    asked = {_STATES[w] for w in template.split() if w in _STATES}
+    if (last := said.split()[-1:]) and last[0] in _STATES and asked and _STATES[last[0]] not in asked:
+        return True
+    kinds = [next((i for i, kind in enumerate(_KINDS) if re.search(rf"\b(?:{kind})\b", words)), None) for words in (said, template)]
+    return None not in kinds and kinds[0] != kinds[1]
+
+
 def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, here: str | None = None) -> str | None:
     """The sentence a question was asked about, completed by the answer. None when the answer does not fill the gap."""
     said = plain(text)
@@ -209,10 +225,13 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
             return template.replace("{}", "im ganzen haus")
         return template.replace("{}", " und ".join(phrase(r).lower() for r in rooms))
     if wants == "kind":
-        for word, pattern in (("licht", r"licht\w*|lampen?|beleuchtung"), ("rollo", r"beschattung|\w*rollos?|\w*jalousien?|\w*raffstores?|\w*rolll?[aä]den")):
+        for word, pattern in (("licht", r"licht\w*|lampen?|beleuchtung"), ("heizung", r"heizung|temperatur|wärme"), ("rollo", r"beschattung|\w*rollos?|\w*jalousien?|\w*raffstores?|\w*rolll?[aä]den")):
             if re.fullmatch(pattern, rest):
                 return template.replace("{}", word)
         return None
+    if wants == "scene":
+        name = re.sub(r"^(?:(?:stimmung|szene|lichtszene|auf) )+", "", rest)
+        return template.replace("{}", name) if name in state["names"] else None
     if wants == "percent":
         number = word_number(re.sub(r"^auf | ?(?:prozent|%)$", "", rest))
         return template.replace("{}", f"{number:g}") if number is not None and 0 <= number <= 100 else None
@@ -220,6 +239,9 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
         name = re.sub(r"[- ]?timer$", "", re.sub(r"^(?:für|bei|mit) ", "", rest)).strip()
         name = re.sub(r"^(?:die|der|das|den|dem) ", "", name)
         return template.replace("{}", name) if re.fullmatch(r"[a-zäöüß]{2,20}", name) else None
+    if wants == "duration":
+        span = re.sub(r"^um ", "", rest)
+        return template.replace("{}", span) if re.search(r"(?:minuten?|stunden?|sekunden?)$", span) and len(span.split()) < 5 and parse_duration(span) else None
     if wants == "clock":
         clock = re.sub(r"^(?:um|gegen|so um) ", "", rest)
         if not re.fullmatch(r"(?:halb |viertel (?:vor|nach) |\w+ (?:vor|nach) (?:halb )?)?(?:\d{1,2}(?:[:.]\d{2})?|[a-zäöüß]+)(?: uhr(?: \w+)?)?(?: (?:früh|morgens|vormittags|mittags|nachmittags|abends|nachts))?", clock):
@@ -227,6 +249,8 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
         core = re.sub(r"\b(?:halb|viertel|vor|nach|uhr|früh|morgens|vormittags|mittags|nachmittags|abends|nachts)\b", " ", clock).split()
         if not core and "mitternacht" not in clock or not all(re.fullmatch(r"\d{1,2}(?:[:.]\d{2})?|mitternacht|mittag", w) or word_number(w) is not None for w in core):
             return None
+        if re.fullmatch(r"\w+", clock) and clock not in {"mitternacht", "mittag"}:
+            clock = f"{clock} uhr"  # "Um sieben" alone is clear as the answer, inside an order only with "Uhr".
         return template.replace("{}", f"um {clock}")
     if wants == "number":
         index = ordinal(said)
@@ -234,6 +258,8 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
     if wants == "device":
         if ASKS.match(rest):
             return None  # "Ist das Garagentor offen?" is a new question, not the device somebody was asked for.
+        if _NONE.fullmatch(rest) or re.search(r"\b(?:im|in|am|der|die|das|den|dem|beim)$", said) or _NO_DEVICE.search(said) or _other_order(said, template):
+            return None  # "Rollos im Bad hoch" and "Wir sind im Bad" name a room, but do not answer "Welches Licht?".
         if len(rest.split()) > 6 or re.search(r"\b(?:mach|schalt|stell|fahr|dreh|dimm|spiel|wie|was|wann|wer|warum|erinner|timer|wecker)\w*\b", rest):
             return None
         rest = re.sub(r" (?:an|aus|ein|hoch|runter|auf|zu)$", "", rest)

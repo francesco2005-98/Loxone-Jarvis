@@ -116,6 +116,18 @@ _SPOKEN = {
 }
 
 
+# Below this a pipe in an outer wall may freeze: such a target needs a yes, like switching the heating off.
+FROST_C = 12.0
+
+
+def freezing(entry: Entry, action: str, value: Any) -> bool:
+    """Whether this order would let a room get so cold that pipes may freeze."""
+    try:
+        return entry.type == "IRoomControllerV2" and action == "temperature" and 5 <= float(str(value).replace(",", ".")) < FROST_C
+    except ValueError:
+        return False
+
+
 def spoken_action(name: str, action: str, value: Any, lang: str) -> str:
     """ "Deckenlicht auf 30 Prozent" instead of the log label "Deckenlicht: dim 30"."""
     en = lang == "en"
@@ -475,7 +487,8 @@ class ToolRunner:
             if action.casefold() == "bound":
                 results.append({"device": device, "error": "Nur über die zugeordnete Sprechweise ausführbar."})
                 continue
-            if entry.critical:
+            verb, amount = catalog.normalize(entry, action, item.get("value"), self.house.miniserver.state)
+            if entry.critical or freezing(entry, verb, amount):
                 critical.append((entry, action, item.get("value"), item.get("value2")))
                 continue
             wanted.append((entry, action, item.get("value"), item.get("value2")))
@@ -523,7 +536,7 @@ class ToolRunner:
             action, value = house.catalog.normalize(entry, action, value, house.miniserver.state)
             verb = (_VERBS if de else _VERBS_EN).get(action, "auslösen" if de else "trigger")
             if "{v}" in verb:
-                verb = verb.format(v=str(value).replace(".", ",") if de else value) if value not in (None, "") else ("einstellen" if de else "set")
+                verb = verb.format(v=str(value).removesuffix(".0").replace(".", ",") if de else value) if value not in (None, "") else ("einstellen" if de else "set")
             names = parts.setdefault(verb, [])
             if entry.name not in names:
                 names.append(entry.name)
@@ -615,6 +628,8 @@ class ToolRunner:
         silent = None
         if turn is not None and turn.origin != "live":
             silent = lambda name, area=turn.area, lang=turn.lang: house.device_silent(area, name, lang)  # noqa: E731
+        if action == "set" and entry.type in ("Slider", "ValueSelector", "UpDownAnalog"):
+            value = commands[-1][1]  # The block cuts a value to its limits. What is said has to be what was sent.
         reported = house.feedback.accepted(entry, action, value, started, commands[-1][1], on_silent=silent)
         if turn is not None and turn.session is not None and entry.short_id not in turn.session.last_targets:
             turn.session.last_targets.append(entry.short_id)

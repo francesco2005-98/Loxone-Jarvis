@@ -29,7 +29,7 @@ _LIST = r"(?P<list>(?:[\wäöüß]+[ -]?)?liste|einkaufszettel|to[ -]?do[ -]?lis
 _ARTICLE = r"(?:die|der|den|dem|unsere|unserer|meine|meiner|unseren|meinen)"
 _LIST_ADD = (
     re.compile(rf"^(?:setze?|schreibe?|packe?|notiere?|tue?|nimm|füge?|mache?|leg)(?: mir| uns| mal| noch| auch)* (?P<items>.+?) (?:noch |mit |auch )*(?:auf|zu|zur|in) (?:{_ARTICLE} )?{_LIST}(?: (?:hinzu|dazu|rauf|drauf|auf|mit auf))?$"),
-    re.compile(rf"^(?P<items>(?!was |wie |welche |steht |ist |sind |habe |hab ).+?) (?:noch |mit |auch )*(?:auf|zu|zur) (?:{_ARTICLE} )?{_LIST}(?: (?:setzen|schreiben|hinzufügen|packen|notieren|hinzu|dazu|bitte))?$"),
+    re.compile(rf"^(?P<items>(?!was |wie |welche |steht |ist |sind |habe |hab ).+?) (?:(?:muss|müssen|kommt|kommen|gehört|gehören|soll|sollen) )?(?:noch |mit |auch )*(?:auf|zu|zur) (?:{_ARTICLE} )?{_LIST}(?: (?:setzen|schreiben|hinzufügen|packen|notieren|hinzu|dazu|bitte))?$"),
     re.compile(rf"^(?:auf|zu|zur) (?:{_ARTICLE} )?{_LIST} (?:kommt|kommen|gehört|gehören|muss|müssen|soll|sollen)(?: noch| auch)* (?P<items>.+?)$"),
 )
 # "Butter ist alle, setz sie auf die Einkaufsliste", "Wir haben keine Milch mehr, schreib sie auf die Liste".
@@ -41,14 +41,14 @@ _LIST_SHOW = re.compile(
 _SHOPPING_SHOW = re.compile(r"^was (?:müssen|sollen|muss|soll|brauchen|brauche) (?:wir|ich)(?: noch| alles| denn| heute)*(?: (?:einkaufen|kaufen|besorgen|vom (?:einkaufen|supermarkt|laden)))$|^was fehlt(?: uns| noch| alles)* (?:vom einkauf|zum einkaufen|beim einkauf)$")
 _LIST_HAS = re.compile(rf"^(?:steht|stehen|ist|sind|haben wir|brauchen wir)(?: noch| schon)* (?P<items>.+?)(?: noch| schon)* auf (?:{_ARTICLE} )?{_LIST}$")
 _LIST_REMOVE = re.compile(
-    rf"^(?:streiche?|nimm|lösche?|entferne?|hake?)(?: mal)? (?P<items>.+?) (?:von|aus|auf(?= (?:der|dem|meiner|unserer) )) (?:{_ARTICLE} )?{_LIST}(?: (?:runter|herunter|raus|weg|ab))?$")
+    rf"^(?:streiche?|nimm|lösche?|entferne?|hake?)(?: mal)? (?P<items>.+?)(?: (?:wieder|bitte|doch))* (?:von|aus|auf(?= (?:der|dem|meiner|unserer) )) (?:{_ARTICLE} )?{_LIST}(?: (?:runter|herunter|raus|weg|ab))?$")
 _LIST_CLEAR = re.compile(rf"^(?:lösche?|leere?|streiche?)(?: bitte| mal)? (?:{_ARTICLE} |die ganze |die komplette )?{_LIST}(?: (?:leeren|komplett|ganz))?$|^(?:{_ARTICLE} )?(?P<list2>\w*liste) (?:leeren|löschen)$")
 
 REPEAT = re.compile(
     r"^(?:(?:was|wie) (?:hast du|hattest du|haben sie)(?: gerade| eben| da)? gesagt|wie|was|was war das|hä|(?:sag|wiederhole?|wiederhol) (?:das |es )?(?:bitte )?(?:noch ?mal|noch einmal|nochmals)"
     r"|(?:noch ?mal|noch einmal) bitte|wiederhole?(?: das| dich)?|(?:ich habe? )?(?:das |dich )(?:akustisch )?nicht verstanden|kannst du das (?:bitte )?(?:wiederholen|noch ?mal sagen))$")
 UNDO = re.compile(
-    r"^(?:(?:mach|mache|macht|nimm|war|kannst du)(?: bitte)? (?:das|es|das letzte|alles|die letzte änderung|den letzten befehl)(?: bitte| mal| wieder)* (?:rückgängig|zurück|ungeschehen)(?: machen)?|rückgängig(?: machen)?"
+    r"^(?:(?:mach|mache|macht|nimm|war|kannst du)(?: bitte)? (?:das|es|das letzte|alles|die letzte änderung|den letzten befehl)(?: bitte| mal| wieder)* (?:rückgängig|zurück|ungeschehen)(?: machen)?|rückgängig(?: machen)?|vergiss (?:das|es) wieder"
     r"|(?:das )?(?:war|ist) (?:doch )?(?:falsch|nicht (?:richtig|gemeint)) (?:mach|nimm) (?:das|es) (?:wieder )?(?:rückgängig|zurück)|(?:stelle?|mache?) (?:das |alles |es |die |den )?(?:licht |rollos |rollo |heizung |lichter )?(?:wieder )?(?:so )?(?:her )?wie (?:vorher|es war|zuvor))$")
 
 _NOTE = re.compile(r"^(?:merke?|notiere?) dir (?:mal |doch )?(?:dass |folgendes )?(?P<note>.{4,})$")
@@ -157,7 +157,7 @@ class Household:
             missing = [w for w in wanted if lists.find(name, w) is None]
             if not missing:
                 return f"Ja, auf der {name}: {overview.joined(wanted, 9)}."
-            return f"Nein, auf der {name} fehlt: {overview.joined(missing, 9)}."
+            return f"Nein, {overview.joined(missing, 9)} {'steht' if len(missing) == 1 else 'stehen'} nicht auf der {name}."
         if (match := _LIST_REMOVE.match(text)) and ours(list_name(match["list"])):
             name = list_name(match["list"])
             gone, missing = [], []
@@ -171,7 +171,7 @@ class Household:
                     gone.append(row["text"])
             self._changed(turn, f"{name}: {', '.join(gone)} gestrichen" if gone else "")
             if not gone:
-                return f"{overview.joined(missing, 9)} finde ich nicht auf der {name}."
+                return f"Auf der {name} finde ich nichts mit {overview.joined([re.sub(r'^(?:das|die|den|der) ', '', w, flags=re.I) for w in missing], 9)}."
             return f"Von der {name} gestrichen: {overview.joined(gone, 9)}."
         for pattern in _LIST_ADD:
             if match := pattern.match(text):

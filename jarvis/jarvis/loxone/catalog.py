@@ -682,6 +682,13 @@ class Catalog:
         """An awning is out when a blind would be down, and nobody means it with "alle Rollos"."""
         return entry.type == "Jalousie" and (str(self._details(entry).get("animation")) == "6" or "markise" in entry.name.casefold())
 
+    def limits(self, entry: Entry, state: StateGetter) -> tuple[float, float] | None:
+        """Lowest and highest value of a block that takes a number."""
+        d = self._details(entry)
+        lo = _number(state(entry.uuid, "min") if entry.type == "ValueSelector" else d.get("min"))
+        hi = _number(state(entry.uuid, "max") if entry.type == "ValueSelector" else d.get("max"))
+        return None if lo is None or hi is None or lo > hi else (lo, hi)
+
     def _details(self, entry: Entry) -> dict:
         control = self.structure.controls.get(entry.uuid)
         return control.details if control else {}
