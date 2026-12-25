@@ -282,3 +282,40 @@ def test_a_lost_first_word_is_not_ignored(eval_house, heard, longer, taken_as):
 ])
 def test_what_needs_no_first_word_stays(eval_house, heard, longer, worse):
     assert taken(eval_house, heard, (longer, worse)) == heard
+
+
+# ------------------------------------------------------------------ a gate or the alarm is never guessed from another device
+@pytest.mark.parametrize("said", ["Klimaanlage", "Gartentor", "Rolltor", "Solaranlage", "Kellertor", "Klima Anlage", "Doktor"])
+def test_another_plant_or_gate_does_not_become_the_alarm_or_the_garage(eval_house, said):
+    house, area = eval_house
+    assert correct(said, house) == said
+    for order in (f"{said} einschalten", f"{said} auf", f"Schalte die {said} scharf", f"Mach das {said} zu"):
+        text = settled(house, area, order)
+        assert text == order
+        assert not house.judge.ask([text], area)[0].critical
+
+
+def test_no_name_of_the_house_is_reached_through_another_first_part(eval_house):
+    """Every compound of the simulated house with a foreign first part keeps its word."""
+    house, _ = eval_house
+    names = {word for e in house.catalog.entries(only_allowed=False) for word in e.name.split()}
+    tails = [t for t in ("anlage", "tor", "fenster", "lampe") if any(n.lower().endswith(t) and n.lower() != t for n in names)]
+    assert {"anlage", "tor", "fenster"} <= set(tails)
+    for tail in tails:
+        for head in ("Klima", "Garten", "Roll", "Keller", "Solar", "Haus", "Scheunen", "Carport", "Telefon", "Musik"):
+            assert correct(head + tail, house) == head + tail
+
+
+@pytest.mark.parametrize("heard, meant", [
+    ("Garagntor", "Garagentor"), ("Garagendor", "Garagentor"), ("Karagentor", "Garagentor"), ("Garagetor", "Garagentor"), ("Garagen Tor", "Garagentor"),
+    ("Alamanlage", "Alarmanlage"), ("Alarmanlache", "Alarmanlage"), ("Alarm Anlage", "Alarmanlage"), ("Hofdor", "Hoftor"), ("Dachfensta", "Dachfenster"),
+])
+def test_a_misheard_gate_or_alarm_is_still_found(eval_house, heard, meant):
+    assert correct(heard, eval_house[0]) == meant
+
+
+@pytest.mark.parametrize("heard, other", [
+    ("Klimaanlage einschalten", "Alarmanlage einschalten"), ("Mach das Gartentor auf", "Mach das Garagentor auf"), ("Rolltor auf", "Rollo auf"),
+])
+def test_a_reading_with_another_gate_is_not_taken(eval_house, heard, other):
+    assert taken(eval_house, heard, (other, 0.5)) == heard

@@ -39,6 +39,11 @@ _KEEP = {
 }
 # Last parts many names share (as _sound writes them). They must not make two names look alike.
 _TAILS = ("licht", "lampe", "zimer")
+# The same for things that open, lock or guard the house. Here the first part must be right but for one letter:
+# "Gartentor" is not the "Garagentor", "Klimaanlage" not the "Alarmanlage", even where only the latter exists.
+# As _sound writes them: "fenser" is "fenster", "slos" is "schloss".
+_HEAVY = ("anlage", "fenser", "slos", "luke", "klape", "tur", "tor")
+_GUARDED = {"gate", "window", "alarm", "lock"}
 _WORD = re.compile(r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\-]*")
 
 
@@ -86,6 +91,34 @@ def _head(sound: str) -> str:
     return next((sound[: -len(tail)] for tail in _TAILS if sound.endswith(tail) and len(sound) > len(tail) + 1), sound)
 
 
+def _parts(sound: str, target: str) -> tuple[str, str] | None:
+    """The first parts of both when the target is a compound such as "garagen|tor". The last part may be misheard: "garagendor"."""
+    tail = next((t for t in _HEAVY if target.endswith(t) and len(target) > len(t) + 1), None)
+    if tail is None:
+        return None
+    other, size = target[: -len(tail)], len(sound) - len(tail)
+    cuts = (size,) if sound.endswith(tail) else (size - 1, size, size + 1)
+    return min((sound[: max(cut, 0)] for cut in cuts), key=lambda head: _distance(head, other, 9)), other
+
+
+def _same_thing(sound: str, target: str) -> bool:
+    heads = _parts(sound, target)
+    return _distance(*(heads or (sound, target)), 1) <= 1
+
+
+def _guarded(house) -> frozenset[str]:
+    """Words in the names of gates, doors, windows, locks and the alarm."""
+    return frozenset(_fold(word) for entry in house.catalog.entries(only_allowed=False) if entry.critical or entry.group in _GUARDED
+                     for name in (entry.name, *entry.aliases) for word in _WORD.findall(unicodedata.normalize("NFC", name or "")))
+
+
+def other_thing(heard: str, meant: str) -> bool:
+    """Whether a gate, door, window or plant was named that the second sentence does not have: "Rolltor auf" is not "Rollo auf"."""
+    there = [_sound(w) for w in _WORD.findall(meant)]
+    return any(_parts(sound, sound) and not any(_parts(t, t) and _same_thing(sound, t) for t in there)
+               for sound in map(_sound, _WORD.findall(heard)))
+
+
 def _names(house) -> list[str]:
     raw = []
     rooms = {room for area in house.areas.list() for room in area.rooms}
@@ -124,7 +157,7 @@ def _index(names: tuple[str, ...]):
     return spellings, by_length
 
 
-def _fix_token(word: str, spellings: dict, by_length: dict) -> str:
+def _fix_token(word: str, spellings: dict, by_length: dict, guarded: frozenset = frozenset()) -> str:
     fold = _fold(word)
     if len(fold) < MIN_LENGTH or fold in _KEEP:
         return word
@@ -144,8 +177,16 @@ def _fix_token(word: str, spellings: dict, by_length: dict) -> str:
         return word
     if second is not None and second[0] <= best[0]:
         return word
-    head, other = _head(sound), _head(_sound(best[1]))
-    if (head, other) != (sound, _sound(best[1])) and _distance(head, other, limit) > max(len(head), len(other)) / 2:
+    meant = _sound(best[1])
+    if sound.endswith(meant) and len(sound) > len(meant) + 1:
+        return word  # "Rollfenster" is more than a "Fenster".
+    if _fold(best[1]) in guarded and not _same_thing(sound, meant):
+        return word
+    heads = _parts(sound, meant)
+    if heads and _distance(*heads, limit) > max(map(len, heads)) / 2:
+        return word
+    head, other = _head(sound), _head(meant)
+    if (head, other) != (sound, meant) and _distance(head, other, limit) > max(len(head), len(other)) / 2:
         return word  # "Kuchenlicht" is not "Außenlicht".
     target = _fold(best[1])
     if fold.startswith(target) and fold[len(target):] in _PLURAL:
@@ -153,14 +194,14 @@ def _fix_token(word: str, spellings: dict, by_length: dict) -> str:
     return best[1]
 
 
-def _join(first: str, second: str, spellings: dict, by_length: dict) -> str | None:
+def _join(first: str, second: str, spellings: dict, by_length: dict, guarded: frozenset) -> str | None:
     """'Wohn Zimmer' -> 'Wohnzimmer' when that room exists and neither half is a name of its own."""
     if _fold(first) in spellings or _fold(second) in spellings or _fold(second) in _KEEP - {"zimmer"}:
         return None  # "im Bad nicht aus" is no "Badlicht".
     joined = first + second
     if len(_fold(joined)) < MIN_LENGTH:
         return None
-    fixed = _fix_token(joined, spellings, by_length)
+    fixed = _fix_token(joined, spellings, by_length, guarded)
     if _fold(fixed) not in spellings:
         return None
     # Only glue the two words when together they really are that name.
@@ -191,6 +232,7 @@ def correct(text: str, house) -> str:
     spellings, by_length = _index(tuple(_names(house)))
     if not spellings:
         return text
+    guarded = _guarded(house)
     pieces = re.split(r"([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\-]*)", text)
     index = 0
     out: list[str] = []
@@ -204,11 +246,11 @@ def correct(text: str, house) -> str:
             index + 2 < len(pieces)
             and _WORD.fullmatch(pieces[index + 2] or "")
             and pieces[index + 1].isspace()
-            and (joined := _join(piece, pieces[index + 2], spellings, by_length))
+            and (joined := _join(piece, pieces[index + 2], spellings, by_length, guarded))
         ):
             out.append(joined)
             index += 3
             continue
-        out.append(_fix_token(piece, spellings, by_length))
+        out.append(_fix_token(piece, spellings, by_length, guarded))
         index += 1
     return "".join(out)

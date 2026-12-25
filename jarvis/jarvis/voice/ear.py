@@ -24,7 +24,7 @@ import numpy as np
 from .. import persona
 from ..brain import quick, slots
 from . import grammar, wording
-from .correct import correct
+from .correct import correct, other_thing
 from .kroko import BOLD, CAREFUL
 from .stt import foreground, polish, step
 from .vad import talks
@@ -175,6 +175,7 @@ def _likeliest(found: list[Reading], weights: dict[str, float], near: float, gap
     asks_gemini = any(r.plainly and r.verdict.open for r in found)
     allowed = [r for r in found if r.plainly or not (r.verdict.orders or r.verdict.critical) or (
         r.clues["off"] <= near and -r.clues["sounds"] <= gap and _faithful(first, wording.plain(r.text)))]
+    allowed = [r for r in allowed if r.plainly or not other_thing(first, wording.plain(r.text))]
     if asks_gemini:  # An open question only becomes one for the house when it nearly was one.
         allowed = [r for r in allowed if r.plainly or r.verdict.orders or r.verdict.critical or r.clues["off"] <= _NEAR_QUESTION]
     if not allowed:
@@ -343,6 +344,11 @@ def _by_sound(house: "House", area: "Area", net: grammar.Network, text: str) -> 
 
 
 def _one(house: "House", area: "Area", net: grammar.Network, text: str) -> str | None:
+    found = _nearest(house, area, net, text)
+    return None if found is None or other_thing(text, found) else found
+
+
+def _nearest(house: "House", area: "Area", net: grammar.Network, text: str) -> str | None:
     fixed = correct(text, house)
     if fixed != text and understood(house, area, fixed) and grammar.distance(text, fixed) <= grammar.ONE[0] * max(len(grammar.as_sounds(fixed)), 1):
         return fixed
