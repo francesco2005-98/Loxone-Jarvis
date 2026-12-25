@@ -2,7 +2,8 @@
 
 Several boards in the same Bereich may wake on the same sentence. Jarvis
 collects for ARBITRATION_WINDOW seconds, keeps the board with the clearest
-level and rejects the rest. Different Bereiche never block each other.
+level and rejects the rest. Different Bereiche never block each other, unless
+their boards carry the same sentence through an open door (class Earshot).
 """
 
 from __future__ import annotations
@@ -53,6 +54,62 @@ class Candidate:
     @property
     def level(self) -> float:
         return self.energy / self.frames if self.frames else 0.0
+
+
+FRAME = 512  # samples, 32 ms
+_WINDOW = np.hanning(FRAME)
+_BANDS = [(2, 8), (8, 16), (16, 32), (32, 64), (64, 120)]  # 60 Hz to 3.7 kHz
+_FLOOR = 20_000.0  # keeps the hiss of a quiet microphone out of the comparison
+# Boards that woke further apart than this did not hear the same "Jarvis".
+SAME_CALL_S = 0.7
+MIN_FRAMES = 20
+MAX_SHIFT = 4  # frames, for packets that were late
+SAME_SOUND = 0.72
+
+
+class Earshot:
+    """What one board heard, as the course of its loudness in five bands. Enough to tell whether two boards in different
+    rooms carry the same voice, and at which of them it is louder. No sound is kept."""
+
+    def __init__(self):
+        self._rest = b""
+        self._bands: list[np.ndarray] = []
+        self._power: list[float] = []
+        self._received = 0
+        self.begin = float("inf")  # when the first sample was spoken: the best of all packets, late ones say later
+
+    def feed(self, data: bytes, now: float) -> None:
+        self._received += len(data)
+        self.begin = min(self.begin, now - self._received / 32000)
+        self._rest += data
+        size = FRAME * 2
+        while len(self._rest) >= size:
+            frame = np.frombuffer(self._rest[:size], dtype="<i2").astype(np.float32)
+            self._rest = self._rest[size:]
+            power = np.abs(np.fft.rfft(frame * _WINDOW)) ** 2
+            self._bands.append(np.log([power[a:b].mean() + _FLOOR for a, b in _BANDS]))
+            self._power.append(float(np.mean(frame * frame)))
+
+    def level(self) -> float:
+        """The voice without the noise of the room: a television next door may be louder than the speaker here."""
+        low, high = np.percentile(self._power, (10, 90)) if self._power else (0.0, 0.0)
+        return float(np.sqrt(max(0.0, high - low)))
+
+    def likeness(self, other: "Earshot") -> float:
+        shift = round((other.begin - self.begin) / (FRAME / 16000))
+        mine, theirs = np.array(self._bands), np.array(other._bands)
+        best = 0.0
+        for move in range(shift - MAX_SHIFT, shift + MAX_SHIFT + 1):
+            a, b = (mine[move:], theirs) if move >= 0 else (mine, theirs[-move:])
+            n = min(len(a), len(b))
+            if n < MIN_FRAMES:
+                continue
+            a, b = a[:n] - a[:n].mean(0), b[:n] - b[:n].mean(0)
+            best = max(best, float((a * b).sum() / np.sqrt((a * a).sum() * (b * b).sum() + 1e-9)))
+        return best
+
+    def same_voice(self, other: "Earshot") -> bool:
+        return abs(self.begin - other.begin) <= SAME_CALL_S and self.likeness(other) >= SAME_SOUND
 
 
 class Offer(str, Enum):
