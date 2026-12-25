@@ -67,6 +67,35 @@ _ONE_TOO_MANY = re.compile(rf"(^\s*(?:{normalize.WAKE}\b[\s,.!]*)?|, )(streich|s
 _TO_JARVIS = re.compile(r"\w*(?:liste|bescheid|notiz|erinnerung|timer|wecker)\w*\b", re.I)
 
 
+_LAST_PARTS = ("anlage", "tor", "tür", "schloss", "schloß", "licht", "lampe", "jalousie", "rollladen", "rollo")
+
+
+def trusted(heard: str, corrected: str, house: "House") -> str:
+    """The corrected sentence, or the heard one when the correction would change what is meant.
+
+    "Klimaanlage" is no "Alarmanlage" and "Gartentor" no "Garagentor", however alike they sound: a gate, a lock or the
+    alarm needs its own name. And "Südjalousie" must not become "Jalousie", which would move the others too."""
+    if heard == corrected:
+        return heard
+    before, after = (re.findall(r"[\wäöüß]+", t.lower()) for t in (heard, corrected))
+    guarded = {w for e in house.catalog.entries() if e.critical or e.group in ("gate", "alarm")
+               for name in (e.name, *e.aliases) for w in re.findall(r"[\wäöüß]+", name.lower())}
+    for _, a1, a2, b1, b2 in (op for op in SequenceMatcher(None, before, after, autojunk=False).get_opcodes() if op[0] != "equal"):
+        old = "".join(before[a1:a2])
+        for new in after[b1:b2]:
+            if len(old) - len(new) >= 3 and old.endswith(new):
+                return heard
+            if new not in guarded:
+                continue
+            tail = next((t for t in _LAST_PARTS if new.endswith(t) and len(new) > len(t) + 1), "")
+            head = new[: len(new) - len(tail)]
+            # The part that tells it from its neighbours may differ by one letter, no more.
+            if not any(SequenceMatcher(None, old[:size], head).ratio() >= 1 - 1.01 / len(head) and abs(size - len(head)) <= 1
+                       for size in range(len(head) - 1, len(head) + 2)):
+                return heard
+    return corrected
+
+
 def as_order(text: str) -> str:
     """ "Machte das Licht im Bad aus" is "Mach das Licht im Bad aus": nobody tells a story without saying who did it."""
     if "?" not in text and (_TO_JARVIS.search(text) or re.search(r"t (?:mir|mich|uns)\b", text, re.I)):

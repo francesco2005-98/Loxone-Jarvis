@@ -805,8 +805,13 @@ def _tokens(text: str) -> list[str]:
     return out
 
 
-def _match(a: str, b: str) -> bool:
-    return a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)))
+def _match(said: str, name: str) -> bool:
+    """ "Dach" is enough for "Dachfenster". But "Gartenpumpe" is not "Garten": what is left over names something else."""
+    if said == name:
+        return True
+    if min(len(said), len(name)) < 4:
+        return False
+    return name.startswith(said) or (said.startswith(name) and len(said) - len(name) <= 2)
 
 
 def names_of(entry: "Entry", house: "House | None" = None) -> list[str]:
@@ -851,7 +856,7 @@ def _clear_match(query: list[str], entry: "Entry", rooms: set[str] = frozenset()
     if any(t not in rooms for t in strong):
         return True
     names = [w for w in _tokens(" ".join(names_of(entry, house))) if w not in _WEAK]
-    return all(any(_match(w, t) for t in strong) for w in names)
+    return all(any(_match(t, w) for t in strong) for w in names)
 
 
 def _pick_named(house: "House", device: str, query: list[str], pool: list["Entry"]) -> tuple[list["Entry"], list["Entry"]]:
@@ -1113,6 +1118,16 @@ def reminder_text(original: str, reason: str | None) -> str:
     while words and words[0].lower() in ("an", "ans", "daran", "zu"):
         words = words[1:]
     return " ".join(words)
+
+
+def naming(reply: str, text: str, lang: str) -> str:
+    """The confirmation with what it is about, so that a mishearing is noticed: "Ich denke daran, morgen um 8 Uhr: den Müll." """
+    if lang != "de" or not text:
+        return reply
+    what = re.sub(r"^(?:für|wegen|zum|zur|an|ans) ", "", text.strip(" .!?"), flags=re.I)
+    if re.match(r"(?:dass|damit|weil|da|dann|denn)\b", what, re.I) or re.search(r"\b(?:ich|mir|mich|mein\w*|wir|uns)\b", what, re.I):
+        what = timer_label(text, text) or ""  # "dass ich die Oma anrufe" cannot be repeated as it was said.
+    return f"{reply.rstrip(' .')}: {what}." if what and what.casefold() not in reply.casefold() else reply
 
 
 def _anrede_and_place(command: QuickCommand, room_label: str | None, lang: str) -> str:
