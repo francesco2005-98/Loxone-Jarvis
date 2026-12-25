@@ -177,6 +177,10 @@ def understand(text: str, house: "House", area: "Area", room_names: dict[str, st
         return None
     if re.search(r"\b(?:und|oder|aber|sondern|dann)\b", text):
         return None  # several orders are split by the caller; what is left is for Gemini
+    if change := re.search(r"(?<!auf )\b[1-4](?:\.5)? grad (?P<way>mehr|höher|hoch|rauf|weniger|niedriger|runter)\b", text):
+        # "Ein Grad mehr": nobody means one degree.
+        text = f"{text[:change.start('way')]}{'wärmer' if change['way'] in {'mehr', 'höher', 'hoch', 'rauf'} else 'kälter'}{text[change.end():]}"
+        words = text.split()
     groups = _types(words, house)
     if by := re.search(r"\bum (?:etwa |ca )?(?=\d)", text):
         # "um 20 Prozent heller", "um 2 Grad hoch": a change, never a target.

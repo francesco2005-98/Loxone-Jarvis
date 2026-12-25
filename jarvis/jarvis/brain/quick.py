@@ -122,7 +122,7 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("music", re.compile(rf"^(?:lautstärke|musik lautstärke) (?:auf )?{_VALUE}$")),
     ("music", re.compile(rf"^(?:spiel |spiele )?(?:bitte )?(?:den |die )?(?:favoriten|favorit) (?P<fav>[a-zäöüß0-9][a-zäöüß0-9\- ]{{1,40}}?)(?: {_PREP} {_ROOM})?$")),
     ("music", re.compile(rf"^(?:spiel|spiele) (?:bitte )?(?:mal )?(?:etwas )?(?P<query>[a-zäöüß0-9][a-zäöüß0-9\- ]{{1,40}}?)(?: {_PREP} {_ROOM})?$")),
-    ("alarm", re.compile(r"^(?:mach |schalte |stell )?(?:bitte )?(?:den |die |das )?(?:alarm|alarmanlage) (?P<state>scharf|unscharf|an|aus|ein)(?: schalten| stellen)?$")),
+    ("alarm", re.compile(r"^(?:mach |schalte? |stelle? )?(?:bitte )?(?:den |die |das )?(?:alarm|alarmanlage) (?P<state>scharf|unscharf|an|aus|ein)(?: ?schalten| ?stellen| ?machen)?$")),
     ("named", re.compile(rf"^{_VERB}{_DEVICE}(?: {_PREP} {_ROOM})?{_SPOT} (?:bitte )?{_STATE}{_END}$")),
     ("named", re.compile(rf"^{_VERB}{_PREP} {_ROOM} {_DEVICE}{_SPOT} {_STATE}{_END}$")),
     ("temp", re.compile(rf"^(?:wie ist die temperatur|wie warm|wie kalt|welche temperatur|wie viel grad|wieviel grad)(?: ist es| hat es| haben wir| herrscht)?(?: {_PREP} {_ROOM}| (?P<outside>draußen|draussen|außen|aussen|im freien))?{_END}$")),
@@ -647,7 +647,7 @@ _FOLLOW_SWITCH = re.compile(rf"^(?:(?:mach|mache|schalte|schalt) )?{_PRONOUN}{_A
 _FOLLOW_MOVE = re.compile(rf"^(?:(?:mach|mache|fahr|fahre) )?{_PRONOUN}{_AGAIN}(?P<state>hoch|rauf|auf|runter|zu|stopp|anhalten)(?:fahren|machen)?$")
 _FOLLOW_REL = re.compile(r"^(?:(?:mach|mache|dimm|dimme) )?(?:(?:es|das|sie|ihn|diese|alle|beide) )?(?:noch )?(?P<degree>deutlich |viel |etwas |ein bisschen |ein wenig |ein stück )?(?P<rel>heller|dunkler)$")
 _FOLLOW_LEVEL = re.compile(r"^(?:(?:mach|mache|stell|stelle|dimm|dimme|fahr|fahre) )?(?:(?:es|das|sie|ihn|diese|alle|beide) )?auf (?P<value>\d{1,3}|[a-zäöüß]+) ?(?:prozent|%)?$")
-_FOLLOW_TEMP = re.compile(r"^(?:(?:mach|mache|stell|stelle|dreh|drehe) )?(?:(?:es|sie|das) )?(?:noch )?(?P<amount>ein grad |zwei grad |drei grad |etwas |ein bisschen |ein wenig )?(?P<dir>wärmer|kälter|kühler)$")
+_FOLLOW_TEMP = re.compile(r"^(?:(?:mach|mache|stell|stelle|dreh|drehe) )?(?:(?:es|sie|das) )?(?:noch )?(?P<amount>ein grad |zwei grad |drei grad |etwas |ein bisschen |ein wenig )?(?P<dir>wärmer|kälter|kühler|mehr|weniger|höher|niedriger)$")
 
 
 def followup(text: str, groups: set[str]) -> QuickCommand | None:
@@ -662,7 +662,7 @@ def followup(text: str, groups: set[str]) -> QuickCommand | None:
     words = re.sub(r"^(?:und|aber|ach|okay|ok) ", "", words)
     words = re.sub(r"\s+", " ", _FOLLOW_FILL.sub(" ", words)).strip()
     match = _FOLLOW_SWITCH.match(words)
-    if match and "light" in groups and (match["pro"] or match["again"] or words == match["state"]):
+    if match and "light" in groups and (match["pro"] or match["again"] or words in {match["state"], f"{match['state']}machen", f"{match['state']}schalten"}):
         return QuickCommand("on" if match["state"] in _ON else "off", None, None, "light")
     match = _FOLLOW_MOVE.match(words)
     if match and "shading" in groups and "light" not in groups and (match["pro"] or match["again"] or words == match["state"]):
@@ -685,7 +685,7 @@ def followup(text: str, groups: set[str]) -> QuickCommand | None:
     match = _FOLLOW_TEMP.match(words)
     if match and "climate" in groups and "light" not in groups:
         amount = {"ein grad": 1.0, "zwei grad": 2.0, "drei grad": 3.0}.get((match["amount"] or "").strip(), 0.5 if match["amount"] else 1.0)
-        return QuickCommand("warmer", None, None, "climate", value=amount if match["dir"] == "wärmer" else -amount)
+        return QuickCommand("warmer", None, None, "climate", value=amount if match["dir"] in {"wärmer", "mehr", "höher"} else -amount)
     return None
 
 

@@ -196,6 +196,22 @@ def choose(text: str, entries: list["Entry"], house: "House", room_names: dict[s
 
 
 # ------------------------------------------------------------------ filling a gap
+# Words of a whole sentence, of a value or of courtesy: no name of a device.
+_NO_DEVICE = re.compile(r"\b(?:ich|wir|du|er|ihr|es|man|ist|sind|bin|war|hat|hab\w*|komm\w*|geh\w*|dank\w*|gut|okay|ok|schon|gleich|später|moment|grad|prozent|mehr|weniger|"
+                        r"wärmer|kälter|kühler|heller|dunkler|lauter|leiser)\b")
+_KINDS = (r"licht\w*|lampen?|\w*leuchten?|\w*lampe", r"heizung\w*|temperatur", r"\w*rollos?|\w*roll?[aä]den|\w*jalousien?|\w*raffstores?", r"musik|radio", r"timer|wecker")
+_STATES = {"an": "an", "ein": "an", "aus": "aus", "hoch": "auf", "rauf": "auf", "auf": "auf", "runter": "zu", "herunter": "zu", "zu": "zu"}
+
+
+def _other_order(said: str, template: str) -> bool:
+    """The answer says another state or another kind of device than the order it was asked for."""
+    asked = {_STATES[w] for w in template.split() if w in _STATES}
+    if (last := said.split()[-1:]) and last[0] in _STATES and asked and _STATES[last[0]] not in asked:
+        return True
+    kinds = [next((i for i, kind in enumerate(_KINDS) if re.search(rf"\b(?:{kind})\b", words)), None) for words in (said, template)]
+    return None not in kinds and kinds[0] != kinds[1]
+
+
 def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, here: str | None = None) -> str | None:
     """The sentence a question was asked about, completed by the answer. None when the answer does not fill the gap."""
     said = plain(text)
@@ -236,6 +252,8 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
     if wants == "device":
         if ASKS.match(rest):
             return None  # "Ist das Garagentor offen?" is a new question, not the device somebody was asked for.
+        if _NO_DEVICE.search(said) or _other_order(said, template):
+            return None  # "Rollos im Bad hoch" and "Wir sind im Bad" name a room, but do not answer "Welches Licht?".
         if len(rest.split()) > 6 or re.search(r"\b(?:mach|schalt|stell|fahr|dreh|dimm|spiel|wie|was|wann|wer|warum|erinner|timer|wecker)\w*\b", rest):
             return None
         rest = re.sub(r" (?:an|aus|ein|hoch|runter|auf|zu)$", "", rest)

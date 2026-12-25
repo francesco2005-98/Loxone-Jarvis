@@ -28,6 +28,7 @@ _PREP = r"(?:im|in der|in dem|auf der|auf dem|am|beim)"
 _WRITTEN: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(pattern, _I), said) for pattern, said in (
     (r"[’`´]", "'"),
     (r",?\s*\b(?:ä+h+m*|ä+hm|ö+hm?|hm+)\b,?", ""),
+    (r"\b(am|bis|ab|jeden|nächsten|kommenden) friday\b", r"\1 Freitag"),  # Behind these words it is the day, not the name.
     # ---- words that run together
     (r"\b(?:isses|is es|is's|ist's)\b", "ist es"),
     (r"\bis(?= (?:das|der|die|den|noch|im|in|was|alles|mir|da|heute|denn|hier|jemand|schon|irgendwo|überall)\b)", "ist"),
@@ -52,6 +53,15 @@ _WRITTEN: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(pattern, _I), s
     (r",? (?:ge|gell|gelle|gä|nä|woll)[?!.]*$", ""),
     (r"^(?:(?:jo|hey|boah|puh|oh|uff|br+|mensch|mei|menno|naja|also|hach)\b[,!. ]+)+(?=\S+ \S)", ""),
     (rf"^(?:geh|komm|los)[,! ]+(?=(?:{_VERB})e?\b)", ""),
+    (r"^(?:is|ist) mir (.+[^?])$", r"mir ist \1"),
+    (r"^(?:kannst|könntest|würdest) (?=(?:das|die|den|im|in|mal|bitte|hier)\b)", "kannst du "),
+    (r"^(?:kannst|könntest|würdest) du (?:bitte |mal )*so (?:nett|lieb|gut|freundlich) sein und ", "kannst du "),
+    (r"\bdraußen (?=(?:auf|im|am) )", ""),
+    (r"\b(?:komplett|vollständig)(?:e[nrs]?)? (?=(?:öffnen|schließen|auf|zu|hoch|runter|aus|an)\b)", ""),
+    (r"\bgedämpfter\b", "dunkler"),
+    (r"\bnicht (?:mehr )?(?:ganz )?so hell\b", "etwas dunkler"),
+    (r"\bnicht (?:mehr )?(?:ganz )?so dunkel\b", "etwas heller"),
+    (r"\b(?:die |der |eine |einer )?eieruhr\b", "den Timer"),
     # ---- "tu ... an", "tust du ... ausmachen"
     (rf"^tu(?:e|st du)?(?! mir einen)((?: (?:mal|bitte|doch|eben|mir|uns))*) ((?:.+ )?{_NOUN}(?: .+)? (?:{_SPLIT_STATE}))([.!?]*)$", r"mach\1 \2\3"),
     (r"^tust du (?!mir )(.+(?:machen|schalten|dimmen|stellen|fahren|lassen|drehen)[.!?]*)$", r"kannst du \1"),
@@ -184,6 +194,19 @@ def without_reason(text: str) -> str | None:
     return head if any(why.fullmatch(tail.strip()) for why in _WHY) else None
 
 
+# "Wir wollen essen, mach Licht im Esszimmer": what the speaker is about to do, in front of a finished order.
+_ABOUT_US = re.compile(r"(?:ich|wir) (?:will|wollen|möchten?|muss|müssen|fang\w*|gehe?n?|komme?n?|essen|kochen?|schauen?|gucken?|sehen?|esse|lese|lesen|arbeite\w*|bin|sind|dusche\w*|backe\w*)(?: [\wäöüß]+){0,6}", _I)
+
+
+def after_remark(text: str, means_more: re.Pattern) -> str | None:
+    """The order behind such a remark, None when the remark could change it ("Ich sagte, mach …", "Wir wollten nicht, …")."""
+    remark, comma, order = text.strip(" .!").partition(", ")
+    if not comma or "?" in text or "," in order or not re.match(rf"(?:{_VERB})e?\b", order, _I) or not _ABOUT_US.fullmatch(remark):
+        return None
+    said = re.sub(r"^(?:ich|wir) (?:will|wollen|möchten?|muss|müssen) ", "", remark, flags=_I)
+    return None if means_more.search(said) or re.search(rf"{_NOUN}", remark, _I) else order
+
+
 def over_there(text: str, room_names: dict[str, str], phrase) -> str | None:
     """ "Ich bin im Büro fertig, da kann das Licht aus" -> "im Büro kann das Licht aus"."""
     remark, comma, order = text.strip(" .!").partition(", ")
@@ -191,6 +214,30 @@ def over_there(text: str, room_names: dict[str, str], phrase) -> str | None:
         return None
     room = room_names.get(re.sub(r"^(?:der|die|das|den) ", "", gone["room"].lower()))
     return _THERE.sub(phrase(room), order, count=1) if room else None
+
+
+# "Am Friday", "Friday um acht": then the name of Friday may be the day.
+_DAY_BEFORE = re.compile(r"\b(?:am|bis|ab|jeden|nächste[nr]?|kommende[nr]?|diesen|heute|morgen|übermorgen|und|oder|\w+tag|mittwoch)[ ,]*$", _I)
+_DAY_AFTER = re.compile(r"[ ,]*(?:um|ab|gegen|früh|morgens?|mittags?|nachmittags?|abends?|nachts?)\b", _I)
+_HELLO = re.compile(r"\W*(?:guten (?:morgen|tag|abend)|danke|bitte)[ ,]*", _I)  # "Hallo Jarvis" is the wake word itself.
+
+
+_BEGUN = re.compile(rf"\W*(?:{_VERB})e?(?: bitte| mal| doch)*", _I)
+
+
+def without_name(text: str, name: str) -> str:
+    """ "Mach bitte, Jarvis, das Licht aus": the name set off as an address is no part of the order. name is a pattern."""
+    for match in re.finditer(rf"(?P<lead>^|,)?\s*\b(?:{name})\b\s*(?P<tail>[,.!])\s*(?=\w)", text, _I):
+        before, after = text[:match.start()], text[match.end():]
+        greeted = _HELLO.fullmatch(before) is not None
+        if not greeted and (match["lead"] != "," or _DAY_BEFORE.search(before) or _DAY_AFTER.match(after)):
+            continue
+        complete = greeted or re.search(rf"\b(?:{_SPLIT_STATE})$", before.strip(), _I)
+        return f"{before.strip(' ,')}{',' if complete else ''} {after}"
+    # The recognition does not write every comma: "Mach bitte Jarvis das Licht aus".
+    if (match := re.search(rf"\s\b(?:{name})\b,?\s+(?=\w)", text, _I)) and _BEGUN.fullmatch(text[:match.start()]) and not _DAY_AFTER.match(text[match.end():]):
+        return f"{text[:match.start()]} {text[match.end():]}"
+    return text
 
 
 def in_room(text: str, place: str) -> str | None:

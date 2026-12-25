@@ -40,7 +40,7 @@ from .sentence_output import SentenceOutput, current_output
 from .timing import VoiceTrace, mark, voice_trace, active_switch, measure_switch, output_started, turn_stats
 from .. import voicelog
 from .vad import Endpointer, VadConfig, high_pass
-from .wake import has_words, says_name, split_wake, without_name
+from .wake import FRIDAY_WORD, JARVIS_WORD, has_words, says_name, split_wake, without_name
 
 if TYPE_CHECKING:
     from ..house import House
@@ -93,6 +93,8 @@ _POLITE_IF = re.compile(r"[, ]*\b(?:wenn|falls|sobald) (?:du (?:gerade )?(?:kann
 _VERBS = r"(?=(?:bitte )?(?:mach|schalt|stell|fahr|dreh|dimm|spiel|start|öffn|schließ|lass|setz)\w*\b)"
 # "Guten Morgen, mach das Licht an" greets and orders. "Mach heute mal die Rollos runter" means now.
 _GREETED = re.compile(rf"^(?:guten (?:morgen|tag|abend)|morgen|hallo|hi)[,.!]? (?:(?:jarvis|friday)[,.!]? )?{_VERBS}|(?<=\w) heute (?:mal|einfach|ausnahmsweise)(?= )", re.I)
+# "Morgen, Licht an" may mean tomorrow, "Guten Morgen, Licht an" cannot.
+_GREETED = re.compile(rf"{_GREETED.pattern}|^(?:guten (?:morgen|tag|abend)|hallo|hi)[,.!]? (?=(?:das |die |alle )?(?:licht|lampen|rollos?|rol{{2,3}}[aä]den|jalousien?|heizung|musik)\b)", re.I)
 # "Nein, mach das Licht aus" after nothing that could be corrected is simply the order.
 _NO_LEAD = re.compile(r"^(?:(?:nein|nee|nö|falsch|quatsch|ach)[,.!]? )+", re.I)
 _UNSPECIFIED_DEVICE = re.compile(
@@ -1399,11 +1401,11 @@ class Coordinator:
         kids = [room for room in set(names.values()) if "kind" in room.casefold()]
         text = spoken.written(text, names, saying.room_phrase(area.rooms[0]) if area.rooms else "",
                               saying.room_phrase(kids[0]) if len(kids) == 1 else "")
-        return spoken.over_there(text, names, saying.room_phrase) or spoken.without_reason(text) or text
+        return spoken.over_there(text, names, saying.room_phrase) or spoken.without_reason(text) or spoken.after_remark(text, dialog.MEANS_MORE) or text
 
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
         text = _POLITE_IF.sub(" ", text).strip(" ,") or text
-        text = _GREETED.sub("", text)
+        text = _GREETED.sub("", spoken.without_name(text, JARVIS_WORD if persona.active() == persona.JARVIS else FRIDAY_WORD))
         if lang == "de":
             text = self._as_written(area, text)
             text = misheard.as_order(text)
@@ -1692,6 +1694,7 @@ class Coordinator:
         )
         if selected is None and not repeat and self.house.settings.get("brain.quick"):
             request = block_voice.resolve(self.house.catalog, area, resolved_text)
+            resolved_text = self._shared_state(area, resolved_text)
             several = " und " in resolved_text.casefold()
             if request is None and (several or re.search(r"(?<!\d),(?!\d)", resolved_text)):
                 try:
@@ -2484,6 +2487,15 @@ class Coordinator:
                 or any(e.critical for e in understood.entries)):
             return None
         return understood.command, understood.entries
+
+    def _shared_state(self, area: Area, text: str) -> str:
+        """ "Stehlampe und LED Fernseher an" -> "Stehlampe an und LED Fernseher an", when both are single devices of the house."""
+        match = re.fullmatch(r"\W*(?:(?:mach|mache|schalte?) )?(?P<a>[^,]{3,40}?) und (?P<b>[^,]{3,40}) (?P<state>an|aus|ein)(?:schalten|machen)?[.!]*", text, re.I)
+        if match is None or re.search(r"\b(?:an|aus|ein|auf|zu|hoch|runter|nicht|licht\w*|lampen)\b", f"{match['a']} {match['b']}", re.I):
+            return text
+        halves = [f"{match[side]} {match['state']}" for side in "ab"]
+        found = [self._resolve_part(area, half, self.normalized(half)) for half in halves]
+        return " und ".join(halves) if all(f is not None and len(f[1]) == 1 for f in found) else text
 
     def _other_wish(self, area: Area, text: str, pending: Pending) -> str | None:
         """The order after a "Nein". A refusal ("Nein, nicht aufmachen", "Nein, lass es") holds none."""

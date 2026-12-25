@@ -159,3 +159,61 @@ def test_clock_times_as_they_are_said():
 def test_written_keeps_what_it_does_not_know():
     for text in ("Licht im Bad an", "Mach das Licht aus", "Wie spät ist es?", "Erzähl mir etwas über Zeppeline", "Stell einen Timer auf 5 Minuten"):
         assert spoken.written(text, ROOMS, "im Wohnzimmer", "") == text
+
+
+def test_more_everyday_orders(house_talk):
+    for said, sent in (("Schalt den Alarm scharf", None), ("Schalt die Alarmanlage unscharf", None), ("Stehlampe und LED Fernseher an", {"lc-wz-2", "lc-wz-3"}),
+                       ("Ein Grad mehr im Bad", {"irc-bad"}), ("Wir wollen essen, mach mal Licht im Esszimmer", {"lc-ess"}), ("Könntest du so nett sein und im Bad das Licht anmachen", {"lc-bad"}),
+                       ("Garagentor und Stehlampe an", set()), ("Ich sagte, mach das Licht aus", set())):
+        reply, done = house_talk(said)
+        if sent is None:
+            assert not done and house_talk.session.pending.kind == "control", f"{said}: {reply}"
+        else:
+            assert {uuid for uuid, _ in done} == sent, f"{said}: {reply}"
+    assert house_talk("Ein Grad mehr im Bad")[1] == [("irc-bad", "setComfortTemperature/24.0")]
+
+
+def test_going_on_after_the_heating_and_the_alarm_clock(house_talk):
+    house_talk("Heizung im Bad auf 24 Grad")
+    assert house_talk("Ach nee, 23 reichen")[1] == [("irc-bad", "setComfortTemperature/23.0")]
+    assert house_talk("Doch ein Grad mehr")[1] == [("irc-bad", "setComfortTemperature/24.0")]
+    house_talk("Weck mich morgen um sieben")
+    assert "7 Uhr 30" in house_talk("Doch erst um halb acht")[0]
+    assert len(house_talk.house.timers.list()) == 1
+
+
+def test_the_name_as_an_address_is_no_part_of_the_order(house_talk):
+    from jarvis import persona
+
+    for key, name in ((persona.JARVIS, "Jarvis"), (persona.FRIDAY, "Friday")):
+        persona.use(key)
+        try:
+            for text, sent in ((f"Mach bitte, {name}, das Licht aus", "changeTo/778"), (f"Mach bitte {name} das Licht aus", "changeTo/778"),
+                               (f"Guten Morgen {name}, Licht an", "plus"), (f"Guten Morgen, {name}, mach das Licht an", "plus"), (f"Licht aus, {name}", "changeTo/778")):
+                reply, done = house_talk(text)
+                assert done == [("lc-wz", sent)], f"{text}: {reply}"
+            assert {u for u, _ in house_talk(f"Licht an, {name}, Rollos runter")[1]} == {"lc-wz", "jal-wzs", "jal-wzw"}
+            assert not house_talk(f"Mach bitte, {name}, das Garagentor auf")[1]
+        finally:
+            persona.use(persona.JARVIS)
+
+
+def test_friday_may_be_the_day():
+    from jarvis.voice.wake import FRIDAY_WORD
+
+    for text in ("Stell einen Wecker für morgen, Friday, um sieben", "Mach das Licht, Friday, um acht an", "Mach am Montag, Friday, das Licht an", "Mach Friday um acht das Licht an",
+                 "Mach Freitag, das Licht an", "Mach am Freitag, bitte, das Licht an"):
+        assert spoken.without_name(text, FRIDAY_WORD) == text
+    assert "am Freitag um acht" in spoken.written("Mach das Licht am Friday um acht an", ROOMS)
+
+
+@pytest.mark.parametrize("question", ["Mach den Quirl aus", "Licht am Quirl aus"])
+def test_a_question_for_a_device_is_not_answered_by_any_sentence_with_a_room(house_talk, question):
+    """ "Rollos im Bad hoch" and "Danke" used to switch the light off as the answer to "Welches Licht meinen Sie?"."""
+    for text in ("Rollos im Bad hoch", "Wir sind im Bad", "Danke", "Ist im Bad noch wer", "Musik im Bad an", "Die Heizung im Bad", "Ich komme gleich"):
+        house_talk(question)
+        assert not house_talk(text)[1], text
+    house_talk(question)
+    assert house_talk("Ein Grad mehr im Bad")[1] == [("irc-bad", "setComfortTemperature/24.0")]
+    house_talk(question)
+    assert house_talk("Die Stehlampe")[1] == [("lc-wz-2", "off")]
