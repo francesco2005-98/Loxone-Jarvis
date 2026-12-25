@@ -297,3 +297,115 @@ def test_tools_carry_no_offer_when_suggestions_are_off():
     assert "offer" not in lean["control"] and "actions" in lean["control"]
     assert "offer" in gemini._lean(DECLARATIONS, True)[0]["parameters_json_schema"]["properties"]
     assert "enum" in json.dumps(DECLARATIONS[0]["parameters_json_schema"]["properties"]["offer"]), "the original stays as it is"
+
+
+# ------------------------------------------------------------------ two answers within the same moment
+STEPS = range(9)  # How many turns of the event loop lie between the two.
+
+
+def race(brain, first, second, steps):
+    """The spare model ends with `second`; that many steps later the main one goes on as `first` says."""
+    spoken = []
+
+    async def scenario():
+        ready = asyncio.Event()
+
+        async def ask_model(name, beat, claim):
+            beat()
+            if name == "spare":
+                await asyncio.sleep(0.01)
+                ready.set()
+                if isinstance(second, Exception):
+                    raise second
+                return second
+            await ready.wait()
+            for _ in range(steps):
+                await asyncio.sleep(0)
+            if isinstance(first, Exception):
+                raise first
+            if first == "speaks":
+                for sentence in ("eins", "zwei"):
+                    claim()
+                    spoken.append(sentence)
+                    await asyncio.sleep(0.01)
+            return f"main {first}"
+
+        return await brain._first_of(ask_model, "main", "spare", 5, 0.01, time.monotonic() + 20)
+
+    return spoken, asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("steps", STEPS)
+def test_what_was_spoken_and_what_is_returned_come_from_the_same_model(house, steps):
+    spoken, (answer, who, _) = race(house.brain, "speaks", "spare whole", steps)
+    assert (spoken, answer, who) in (([], "spare whole", "spare"), (["eins", "zwei"], "main speaks", "main"))
+
+
+@pytest.mark.parametrize("steps", STEPS)
+def test_a_failure_in_the_same_moment_costs_no_answer_and_is_not_forgotten(house, steps):
+    spoken, (answer, who, failures) = race(house.brain, "speaks", ValueError("spare broke"), steps)
+    assert (spoken, answer, who, len(failures)) == (["eins", "zwei"], "main speaks", "main", 1)
+    _, (answer, who, failures) = race(house.brain, ValueError("main broke"), "spare whole", steps)
+    assert (answer, who) == ("spare whole", "spare")
+    if steps == 0:
+        assert [name for name, _ in failures] == ["main"], "a refused budget has to be noted even when the other one answers"
+
+
+@pytest.mark.parametrize("steps", STEPS)
+def test_both_failing_is_one_failure_of_both(house, steps):
+    with pytest.raises(gemini._AllFailed) as failed:
+        race(house.brain, ValueError("main broke"), ValueError("spare broke"), steps)
+    assert sorted(name for name, _ in failed.value.failures) == ["main", "spare"]
+
+
+@pytest.mark.parametrize("steps", STEPS)
+@pytest.mark.parametrize("main_talks", [False, True])
+def test_a_switch_is_carried_out_once_whoever_wins(home, monkeypatch, steps, main_talks):
+    """Both models want to dim, or one talks while the other dims: one of the two happens, whole and once."""
+    from google.genai import types
+
+    from jarvis.voice.sentence_output import SentenceOutput
+
+    house, area, sent = home
+    lamp = device(home)
+    monkeypatch.setattr(gemini, "SECOND_AFTER", 0.01)
+    heard = []
+
+    async def scenario():
+        ready = asyncio.Event()
+
+        async def request(client, name, contents, config, output, grounded, beat, guard, claim, open_talk):
+            beat()
+            if name == SPARE:
+                await asyncio.sleep(0.01)
+                ready.set()
+            else:
+                await ready.wait()
+                for _ in range(steps):
+                    await asyncio.sleep(0)
+                if main_talks:
+                    for sentence in ("Es ist schon gemütlich.", "Mehr geht nicht."):
+                        claim()
+                        output.put(sentence)
+                        await asyncio.sleep(0.01)
+                    return types.GenerateContentResponse.model_validate(words("Es ist schon gemütlich. Mehr geht nicht.", "STOP"))
+            return types.GenerateContentResponse.model_validate(
+                tool(("control", {"actions": [{"device": lamp, "action": "dim", "value": "30" if name == SPARE else "40"}]})))
+
+        async def play(sentence):
+            heard.append(sentence)
+            return True
+
+        house.brain._genai = lambda: None
+        house.brain._request = request
+        async with SentenceOutput(play, lambda: True) as output:
+            reply, _ = await house.brain.answer(Turn(area=area, lang="de", text=COSY), [])
+            if rest := output.remainder(reply):
+                output.put(rest, force=True)
+
+    asyncio.run(scenario())
+    said = " ".join(heard)
+    if "gemütlich" in said:
+        assert main_talks and said == "Es ist schon gemütlich. Mehr geht nicht." and not sent
+    else:
+        assert len(sent) == 1 and f"{sent[0][1].split('/')[-1]} Prozent" in said and "unterbrochen" not in said

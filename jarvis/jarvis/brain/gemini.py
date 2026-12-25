@@ -489,7 +489,20 @@ class Brain:
                     if other != name:
                         task.cancel()
 
-            running[asyncio.create_task(self._in_time(lambda beat: ask(name, beat, claim), wait, lambda: owner == name))] = name
+            async def whole(beat) -> Any:
+                try:
+                    answer = await ask(name, beat, claim)
+                except Exception as exc:
+                    # Noted here: in the next step the other model may speak and stop this one, and a used-up budget
+                    # would be forgotten.
+                    failures.append((name, exc))
+                    raise
+                # A complete answer counts from this very step on. Noticed a few steps later, the other model could
+                # begin to speak in between: its first sentence was heard and this answer, or its tool call, returned.
+                claim()
+                return answer
+
+            running[asyncio.create_task(self._in_time(whole, wait, lambda: owner == name))] = name
 
         begun = time.monotonic()
         try:
@@ -509,7 +522,8 @@ class Brain:
                         raise asyncio.CancelledError  # The room has moved on.
                     if (exc := task.exception()) is None:
                         return task.result(), name, failures
-                    failures.append((name, exc))
+                    if not any(known is exc for _, known in failures):
+                        failures.append((name, exc))  # Given up from outside, for lack of a word.
             raise _AllFailed(failures)
         finally:
             for task in running:
