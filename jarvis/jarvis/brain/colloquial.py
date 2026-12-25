@@ -57,8 +57,8 @@ _RULES: tuple[tuple[str, str], ...] = (
     # ---- heating
     (r"{in} (?:soll|sollte|sollen)(?: es| er| sie)? {n} grad(?: warm)?(?: haben| sein| werden)?", "{in} auf {n} grad heizen"),
     (r"(?:{ask} )?(?:die heizung |die temperatur )?{in} auf {n} grad (?:stellen|heizen|machen|drehen|setzen)", "{in} auf {n} grad heizen"),
-    (r"{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|eiskalt|arschkalt|saukalt)", "{in} ist es zu kalt"),
-    (r"{in} ist es(?: {very})* (?P<k>warm|heiß|stickig warm)", "{in} ist es zu warm"),
+    (r"{no_much}{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|eiskalt|arschkalt|saukalt)", "{in} ist es zu kalt"),
+    (r"{no_much}{in} ist es(?: {very})* (?P<k>warm|heiß|stickig warm)", "{in} ist es zu warm"),
     (r"(?:dreh|drehe|mach|mache|stell|stelle) die heizung {in}(?: (?P<a>{bit}))? (?:hoch|höher|rauf|stärker|wärmer)", "mach es {in} {a} wärmer"),
     (r"(?:dreh|drehe) die heizung {in}(?: (?P<a>{bit}))? auf", "mach es {in} {a} wärmer"),  # "Stell die Heizung im Bad auf" is half a sentence.
     (r"(?:dreh|drehe|mach|mache|stell|stelle) die heizung {in}(?: (?P<a>{bit}))? (?:runter|herunter|zurück|niedriger|tiefer|schwächer|kälter)", "mach es {in} {a} kälter"),
@@ -137,15 +137,15 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"(?:{in}|{room})(?: um)? {n} grad (?P<more>mehr|weniger|wärmer|kälter|kühler|runter|hoch|rauf|höher)", "heizung {in} um {n} grad {more}"),
     (r"(?:{in}|{room}) (?:soll|sollte|kann|bitte) auf {n} grad(?: (?:runter|hoch|rauf|gehen))?", "heizung {in} auf {n} grad"),
     (r"{n} grad (?:reichen|reicht|genügen|sind genug)(?: (?:mir|uns))?(?: {in})?|{in2} (?:reichen|genügen)(?: mir| uns)? {n2} grad", "heizung {in} auf {n} grad"),
-    (r"bei (?:mir|uns) {in} ist es(?: {very})* (?:kalt|kühl|frisch|eisig|eiskalt|saukalt)", "{in} ist es zu kalt"),
-    (r"bei (?:mir|uns) {in} ist es(?: {very})* (?:warm|heiß)", "{in} ist es zu warm"),
+    (r"{no_much}bei (?:mir|uns) {in} ist es(?: {very})* (?:kalt|kühl|frisch|eisig|eiskalt|saukalt)", "{in} ist es zu kalt"),
+    (r"{no_much}bei (?:mir|uns) {in} ist es(?: {very})* (?:warm|heiß)", "{in} ist es zu warm"),
     (r"(?:{in} ist(?: es)? (?:mir|uns)|(?:mir|uns) ist(?: es)? {in2})(?: {very})* (?:kalt|kühl|frisch)(?: (?:zum|um zu) \w+)?", "{in} ist es zu kalt"),
     (r"(?:{in} ist(?: es)? (?:mir|uns)|(?:mir|uns) ist(?: es)? {in2})(?: {very})* (?:warm|heiß)(?: (?:zum|um zu) \w+)?", "{in} ist es zu warm"),
     (r"(?:heiz|heize) (?:{in}|{room}) auf {n}(?: grad)?(?: hoch| vor| auf)?|(?:{ask} )?(?:{in2}|{room2}) auf {n2}(?: grad)? (?:hochheizen|vorheizen|aufheizen)", "{in} auf {n} grad heizen"),
     (r"(?:{room}|{in})(?: es)? (?:könnte|dürfte|sollte)(?: es)?(?: ruhig| gern| gerne| schon)*(?: (?P<a>{bit}))? (?P<s>wärmer|kälter|kühler|heller|dunkler) (?:sein|werden)", "mach es {in} {a} {s}"),
     (r"(?:{ask} |sorg |sorge )?{in} für (?:(?P<a>{bit}) )?mehr (?P<w>wärme|licht)(?: sorgen)?", "mach es {in} {a} {w}"),
     (r"(?:mach|mache|heiz|heize) (?:{in}|{room})(?: {very})* warm|(?:heiz|heize) {in2} ein", "mach es {in} wärmer"),
-    (r"{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|warm|heiß) (?:zum|um zu) \w+", "{in} ist es zu {k}"),
+    (r"{no_much}{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|warm|heiß) (?:zum|um zu) \w+", "{in} ist es zu {k}"),
     (r"(?!.*\b(?:viel|sehr|total|richtig)\b)(?:mir|uns) ist(?: es)?(?: hier)?(?: {very})* (?:kalt|kühl|frisch|eisig|eiskalt)(?: hier)?(?: drin| drinnen)?", "mir ist kalt"),
     (r"(?!.*\b(?:viel|sehr|total|richtig)\b)(?:mir|uns) ist(?: es)?(?: hier)?(?: {very})* (?:warm|heiß)(?: hier)?(?: drin| drinnen)?", "mir ist zu warm"),
     (r"(?:ist|wird) das (?:{very} )*(?:kalt|kühl|frisch|eisig|eiskalt)(?: hier)?(?: drin| drinnen)?", "!mir ist kalt"),
@@ -192,7 +192,8 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"(?:gib|gebe)(?: mir| uns)? die (?:uhrzeit|zeit)", "wie spät ist es"),
     (r"(?:wir brauchen|ich brauche|es fehlt|es fehlen|uns fehlt|uns fehlen)(?: noch| wieder| auch| neue| neuen| frische| frisches| mehr)* (?P<w>{g}(?:(?: und)? {g})*)", "setz {w} auf die einkaufsliste"),
 )
-_FILL = {"l": _LIGHT, "b": _BLIND, "very": _VERY, "bit": _A_BIT, "ask": _ASK, "need": _NEED, "n": _N, "g": _GROCERIES}
+# "Viel zu warm" is two degrees and not one, so these rules leave it to the pattern that knows.
+_FILL = {"no_much": r"(?!.*\bviel zu\b)", "l": _LIGHT, "b": _BLIND, "very": _VERY, "bit": _A_BIT, "ask": _ASK, "need": _NEED, "n": _N, "g": _GROCERIES}
 
 
 # "Erhöhe" and "senke" say with a verb what "heller" and "wärmer" say for light and heating.
@@ -221,7 +222,7 @@ def _compile() -> list[tuple[re.Pattern, str]]:
                 return _N if seen[kind] == 1 else _N.replace("<n>", f"<n{seen[kind]}>")
             return f"(?P<in{seen[kind]}>{place})" if kind == "in" else rf"(?:(?:das|die|der|den) )?(?P<room{seen[kind]}>{names})"
 
-        out.append((re.compile(re.sub(r"\{([a-z]+\d?)\}", slot, rule)), meaning))
+        out.append((re.compile(re.sub(r"\{([a-z_]+\d?)\}", slot, rule)), meaning))
     return out
 
 

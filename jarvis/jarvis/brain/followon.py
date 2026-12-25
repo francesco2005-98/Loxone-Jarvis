@@ -62,7 +62,7 @@ def complete(text: str, topic: Topic, rooms) -> str | None:
         if (match := re.fullmatch(r"\W*[Uu]nd (?:noch |auch )?(?P<x>[A-ZÄÖÜ][\wäöüß-]+(?: und [A-ZÄÖÜ][\wäöüß-]+)?)[.!]*", topic_free(text))) and not _HOUSE_WORD.search(match["x"].lower()):
             return f"setz {match['x']} auf {name}"
         if match := re.fullmatch(r"(?:streich|streiche|lösch|lösche|nimm) (?:das |den |die )?(?P<x>[\wäöüß-]+)(?: wieder)?(?: (?:runter|weg|raus))?", said):
-            if match["x"] not in {"liste", "wecker", "timer", "alles", "es", "wieder"}:
+            if not _LIST.search(match["x"]) and match["x"] not in {"liste", "wecker", "timer", "alles", "es", "wieder"}:
                 return f"streich {match['x']} von {dative}"
     if re.search(r"\b(?:grad|heizung|wärmer|kälter|kühler)\b", before) and (enough := re.fullmatch(r"(?:(?:ach|nee|nein|doch) )*(\d{2}(?:\.\d)?|[a-zäöüß]{4,})(?: grad)? (?:reichen|reicht|genügen|genügt)", said)):
         return f"nein, auf {enough[1]} grad"

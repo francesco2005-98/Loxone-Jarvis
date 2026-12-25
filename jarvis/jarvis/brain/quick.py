@@ -861,7 +861,7 @@ def _clear_match(query: list[str], entry: "Entry", rooms: set[str] = frozenset()
         return False
     if any(t in _WEAK or t in ("indirekt", "direkt") for t in query):
         return True
-    if entry.group == "light" and set(strong) <= _APPLIANCES:
+    if getattr(entry, "group", "") == "light" and set(strong) <= _APPLIANCES:
         return False  # "Mach den Fernseher an" is not the light behind it.
     if any(t not in rooms for t in strong):
         return True

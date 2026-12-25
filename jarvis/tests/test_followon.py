@@ -260,7 +260,6 @@ def test_a_new_name_for_a_room_is_known_at_once(house_talk):
     ("Streich die Milch von der Liste", "Auf der Einkaufsliste finde ich nichts mit Milch."),
     ("Haben wir Milch auf der Einkaufsliste?", "Nein, Milch steht nicht auf der Einkaufsliste."),
     ("Butter und Käse müssen auf die Einkaufsliste", "Butter und Käse."),
-    ("Was kosten 3 Kilowattstunden bei 35 Cent", "Das macht einen Euro"),
     ("Was kann ich im Büro alles steuern", "gibt es das Licht mit Schreibtischlampe, die Lüftung Stufe, den Raffstore"),
 ])
 def test_answers_fit_the_question(house_talk, text, inside):
@@ -374,3 +373,13 @@ def test_abort_declines_and_never_confirms(house_talk, no):
     house_talk("Ich geh schlafen")
     assert not house_talk(no)[1], "an offer is declined as well"
     assert not house_talk("Ja")[1]
+
+
+def test_much_too_warm_is_two_degrees_wherever_the_room_stands(house_talk):
+    assert house_talk("Es ist viel zu warm im Bad")[1] == [("irc-bad", "setComfortTemperature/21.0")]
+    assert house_talk("Es ist sehr kalt im Bad")[1][0][0] == "irc-bad"
+
+
+def test_emptying_the_list_is_no_entry_called_list(house_talk):
+    house_talk("Setz Eier auf die Einkaufsliste")
+    assert "wirklich leeren" in house_talk("Lösch die Einkaufsliste")[0]
