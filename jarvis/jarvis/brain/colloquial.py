@@ -183,7 +183,13 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"wie lang läuft(?: denn)? der timer(?: denn)?(?: noch)?", "wie lange läuft der timer noch"),
     (r"(?:ich|wir) (?:brauche?|brauchen|bräuchten?|möchten?|will|wollen) (?:noch )?(?:einen|nen) timer (?P<t>.*\b(?:minuten?|stunden?|sekunden?))", "stell einen timer {t}"),
     (r"(?:weck|wecke) mich früh um (?P<t>.+)", "weck mich morgen früh um {t}"),
-    (r"(?:pausiere|pausier|halte|halt) die musik(?: an)?", "musik pause"),
+    # The place at the end, as the zone patterns want it. _orders() tries every place the sentence can put it.
+    (r"(?:mach |dreh |stell |schalte? )?(?:(?:die )?musik|(?:das )?radio) {in} (?:{bit} )?(?P<s>an|aus|lauter|leiser|weiter)", "musik {s} {in}"),
+    (r"(?:(?:die )?musik|(?:das )?radio) {in} (?:pausieren|anhalten|stoppen|pause|stopp)", "musik pause {in}"),
+    (r"(?:pausiere?|halte?|stoppe?) (?:die musik|das radio)(?: {in})?(?: an)?", "musik pause {in}"),
+    (r"(?:mach |dreh |stell )?(?:(?:die )?musik|(?:das )?radio|(?:die )?lautstärke) {in} auf {n}(?: prozent)?", "musik auf {n} prozent {in}"),
+    (r"(?:spiele? )?(?:das |den )?(?P<x>nächste|nächster|nächstes|vorheriges|vorheriger|letztes) (?:lied|titel|song|stück) {in}", "{x} lied {in}"),
+    (r"(?:gib|gebe)(?: mir| uns)? die (?:uhrzeit|zeit)", "wie spät ist es"),
     (r"(?:wir brauchen|ich brauche|es fehlt|es fehlen|uns fehlt|uns fehlen)(?: noch| wieder| auch| neue| neuen| frische| frisches| mehr)* (?P<w>{g}(?:(?: und)? {g})*)", "setz {w} auf die einkaufsliste"),
 )
 _FILL = {"l": _LIGHT, "b": _BLIND, "very": _VERY, "bit": _A_BIT, "ask": _ASK, "need": _NEED, "n": _N, "g": _GROCERIES}

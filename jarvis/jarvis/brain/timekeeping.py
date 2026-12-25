@@ -48,6 +48,11 @@ _EXTEND = re.compile(rf"(?:verlängere?|gib) (?:den |dem )?(?P<name>[a-zäöüß
                      rf"(?:den |dem )?(?P<name2>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:um|noch) )*(?P<span2>{_SPAN}) (?:länger|verlängern|mehr)")
 _STOP_ANY = re.compile(r"(?:stopp?e?|vergiss|lösche?|beende?|streiche?|brich|cancel)(?: (?:den|meinen|die|(?P<all>alle)))* (?P<what>timer|wecker)(?: ab| aus)?|(?:mache?|schalte?|stelle?)(?: (?:den|meinen))? (?P<what3>timer|wecker) (?:aus|ab)|(?:(?:den|(?P<all2>alle)) )?(?P<what2>timer|wecker) (?:aus|stopp|stoppen|abbrechen|löschen|beenden|abstellen)")
 _EXTEND_ANY = re.compile(rf"(?:mach|stell|verlängere?)e? (?:den |meinen )?timer (?:(?:um|noch) )*(?P<span>{_SPAN})(?: (?:länger|mehr))?|gib (?:dem )?timer noch (?P<span2>{_SPAN})")
+_SHORTEN = re.compile(rf"(?:verkürze?|kürze?) (?:den |meinen )?(?:(?P<name>[a-zäöüß]{{3,20}})[- ]?)?timer(?: um (?P<span>{_SPAN}))?|"
+                      rf"(?:mach|stell)e? (?:den |meinen )?timer (?:um )?(?P<span2>{_SPAN}) (?:kürzer|weniger)")
+_ENDS = re.compile(r"wann (?:endet|klingelt|läuft|ist) (?:der |mein )?(?:(?P<name>[a-zäöüß]{3,20})[- ]?)?timer(?: (?:ab|aus|fertig|zu ende|um|durch))?")
+_PAUSE = re.compile(r"(?:pausiere?|halte?) (?:den |meinen )?timer(?: an)?|(?:den )?timer (?:pausieren|anhalten|pause)")
+_RESUME = re.compile(r"(?:den )?timer (?:fortsetzen|weiterlaufen lassen|weiter)|(?:setze?|lass) (?:den )?timer (?:fort|weiterlaufen|weiter)")
 _LEFT_ANY = re.compile(r"(?:und )?wie (?:lange|viel zeit)(?: (?:ist|bleibt|dauert es))? noch(?: übrig)?")
 _RUNNING = re.compile(r"(?:welche|was für|wie viele) (?:timer|countdowns?) (?:laufen|sind|gibt es|habe ich|haben wir)(?: \w+){0,3}|(?:läuft|laufen)(?: \w+){0,2} timer(?: noch| gerade)?|"
                       r"(?:habe? ich|haben wir|hast du|gibt es|ist|sind)(?: (?:noch|gerade|denn|da|irgendein|irgendeinen|irgendwelche|ein|einen|der|aktuell|momentan))* timer(?: (?:noch|gerade|aktuell))*(?: (?:laufen|am laufen|gestellt|aktiv|an|offen|laufend))?|was läuft (?:für ein|an) timer")
@@ -87,7 +92,7 @@ class Timekeeping:
             command = quick.parse(asked)
             if command is not None and command.kind in ("timer", "reminder"):
                 return self.house.coordinator._quick_timer(replace(turn, text=asked), command, self.house.coordinator._anrede(turn))
-        for part in (self._snooze, self._reset, self._set, self._move, self._extend, self._extend_any, self._stop, self._stop_any, self._left, self._left_any, self._timers, self._reminders, self._forget):
+        for part in (self._snooze, self._reset, self._set, self._move, self._extend, self._extend_any, self._shorten, self._ends, self._hold, self._stop, self._stop_any, self._left, self._left_any, self._timers, self._reminders, self._forget):
             if (reply := part(text, turn)) is not None:
                 return reply
         return None
@@ -223,6 +228,49 @@ class Timekeeping:
             return self._which(turn, rows, f"verlänger den {{}}-timer um {match['span'] or match['span2']}")
         self._shift(turn, rows[0], rows[0]["due_at"] + seconds)
         return f"Noch {self._remaining({**rows[0], 'due_at': rows[0]['due_at'] + seconds})}."
+
+    def _meant(self, turn: Turn, name: str | None) -> list[dict]:
+        rows = self._own(turn)
+        return self._called(rows, name) if name else rows
+
+    def _shorten(self, text: str, turn: Turn) -> str | None:
+        if (match := _SHORTEN.fullmatch(text)) is None:
+            return None
+        rows = self._meant(turn, match["name"])
+        if not rows:
+            return "Es läuft gerade kein Timer."
+        span = match["span"] or match["span2"]
+        if len(rows) > 1:
+            return self._which(turn, rows, "verkürze den {}-timer" + (f" um {span}" if span else ""))
+        seconds = when.parse_duration(span) if span else None
+        if not seconds:
+            turn.pending = Pending("gap", question := "Um wie viel soll ich den Timer kürzen?", person_id=turn.person_id, lang="de",
+                                   state={"wants": "duration", "text": f"verkürze den {match['name'] + '-' if match['name'] else ''}timer um {{}}"})
+            return question
+        if rows[0]["due_at"] - seconds <= time.time() + 1:
+            return f"So viel ist nicht mehr übrig. Der Timer läuft noch {self._remaining(rows[0])}."
+        self._shift(turn, rows[0], rows[0]["due_at"] - seconds)
+        return f"Verkürzt{self._anrede(turn)}. Jetzt sind es noch {self._remaining({**rows[0], 'due_at': rows[0]['due_at'] - seconds})}."
+
+    def _ends(self, text: str, turn: Turn) -> str | None:
+        if (match := _ENDS.fullmatch(text)) is None:
+            return None
+        rows = self._meant(turn, match["name"])
+        if not rows:
+            return "Es läuft gerade kein Timer."
+        told = [("Der Timer endet " if t["label"].casefold() == "timer" else f"{t['label']}: ") + self._text(t).removeprefix("heute ") for t in rows]
+        return f"{told[0]}, also in {self._remaining(rows[0])}.".replace("in eine ", "in einer ") if len(rows) == 1 else f"{overview.joined(told)}."
+
+    def _hold(self, text: str, turn: Turn) -> str | None:
+        """A timer cannot be paused: the time it had left would be gone after a restart. Said openly, not left to Gemini."""
+        pause = _PAUSE.fullmatch(text)
+        if pause is None and not _RESUME.fullmatch(text):
+            return None
+        rows = self._own(turn)
+        if not rows:
+            return "Es läuft gerade kein Timer."
+        left = f"Er läuft noch {self._remaining(rows[0])}." if len(rows) == 1 else f"Es laufen {len(rows)}."
+        return f"Anhalten kann ich einen Timer nicht. {left}" if pause else f"Angehalten ist keiner. {left}"
 
     def _left_any(self, text: str, turn: Turn) -> str | None:
         """A bare "Wie lange noch?" while something is running."""

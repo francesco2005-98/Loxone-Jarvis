@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from . import normalize, quick
-from .when import word_number
+from .when import parse_duration, word_number
 
 if TYPE_CHECKING:
     from ..house import House
@@ -239,6 +239,9 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
         name = re.sub(r"[- ]?timer$", "", re.sub(r"^(?:für|bei|mit) ", "", rest)).strip()
         name = re.sub(r"^(?:die|der|das|den|dem) ", "", name)
         return template.replace("{}", name) if re.fullmatch(r"[a-zäöüß]{2,20}", name) else None
+    if wants == "duration":
+        span = re.sub(r"^um ", "", rest)
+        return template.replace("{}", span) if re.search(r"(?:minuten?|stunden?|sekunden?)$", span) and len(span.split()) < 5 and parse_duration(span) else None
     if wants == "clock":
         clock = re.sub(r"^(?:um|gegen|so um) ", "", rest)
         if not re.fullmatch(r"(?:halb |viertel (?:vor|nach) |\w+ (?:vor|nach) (?:halb )?)?(?:\d{1,2}(?:[:.]\d{2})?|[a-zäöüß]+)(?: uhr(?: \w+)?)?(?: (?:früh|morgens|vormittags|mittags|nachmittags|abends|nachts))?", clock):

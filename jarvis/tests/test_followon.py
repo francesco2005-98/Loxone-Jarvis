@@ -1,6 +1,7 @@
 """Short sentences right after another one, and everyday ways to say an order: what they lean on, and when they do not."""
 
 import asyncio
+import re
 from datetime import datetime
 
 import pytest
@@ -336,3 +337,40 @@ def test_more_everyday_frames(house_talk, text, uuid):
 def test_taking_something_off_the_list_again(house_talk):
     house_talk("Setz Kaffee auf die Liste")
     assert house_talk("Nimm Kaffee wieder von der Liste")[0] == "Von der Einkaufsliste gestrichen: Kaffee."
+
+
+@pytest.mark.parametrize("text, sent", [
+    ("Musik im Wohnzimmer lauter", [("zone-wz", "volUp")]),
+    ("Musik im Wohnzimmer pausieren", [("zone-wz", "pause")]),
+    ("Nächstes Lied im Wohnzimmer", [("zone-wz", "next")]),
+    ("Musik im Bad lauter", []),
+    ("Mach die Musik im Wohnzimmer nicht lauter", []),
+    ("Weiter im Text", []),
+    ("Welche Musik läuft im Wohnzimmer", []),
+])
+def test_music_with_a_room(house_talk, text, sent):
+    assert house_talk(text)[1] == sent
+
+
+def test_a_timer_is_shortened_and_asked_for_its_end(house_talk):
+    assert "kein Timer" in house_talk("Pausiere den Timer")[0]
+    house_talk("Timer 10 Minuten")
+    assert re.search(r"Der Timer endet (morgen )?um .+, also in 10 Minuten\.", house_talk("Wann endet der Timer")[0])
+    assert "7 Minuten" in house_talk("Verkürze den Timer um 3 Minuten")[0]
+    assert house_talk("Verkürze den Timer")[0].startswith("Um wie viel")
+    assert "5 Minuten" in house_talk("2 Minuten")[0]
+    assert "nicht mehr übrig" in house_talk("Verkürze den Timer um eine Stunde")[0]
+    assert "läuft noch 5 Minuten" in house_talk("Pausiere den Timer")[0], "it says that it runs on"
+    assert "läuft noch 5 Minuten" in house_talk("Timer fortsetzen")[0]
+    assert house_talk("Wann endet die Schule")[0] == "(GEMINI)"
+
+
+@pytest.mark.parametrize("no", ["Abbruch", "Doch nicht", "Abbruch!"])
+def test_abort_declines_and_never_confirms(house_talk, no):
+    assert "nichts offen" in house_talk(no)[0]
+    house_talk("Mach das Garagentor auf")
+    assert house_talk(no) == ("Abgebrochen.", [])
+    assert not house_talk("Ja")[1]
+    house_talk("Ich geh schlafen")
+    assert not house_talk(no)[1], "an offer is declined as well"
+    assert not house_talk("Ja")[1]

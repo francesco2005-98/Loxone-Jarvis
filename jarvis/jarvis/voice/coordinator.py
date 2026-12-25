@@ -1675,6 +1675,9 @@ class Coordinator:
             if found is not None:
                 command, selected = found
                 continued = True
+        if command is None and not repeat and lang == "de" and re.fullmatch(r"(?:abbruch|abbrechen|(?:ach )?doch nicht)[.!]*", text.strip(), re.I):
+            self._routed(session, "lokal", "Abbruch ohne offene Frage")  # A switch just made was taken back above.
+            return "Gut. Es ist gerade nichts offen, das ich abbrechen könnte.", []
         norm = self.normalized(text)
         session.route["normalized"] = norm
         if command is None:
@@ -2909,6 +2912,8 @@ class Coordinator:
                         break
         if zone is None:
             # Recognised as music, but this area plays nowhere: say so instead of asking Gemini.
+            if command.room and turn.lang == "de":
+                return f"{saying.room_phrase(command.room.title())[:1].upper()}{saying.room_phrase(command.room.title())[1:]} finde ich keine Musikzone."
             return ("Diesem Bereich ist keine Audio-Zone zugeordnet. Das lässt sich auf der Mikrofonseite einstellen."
                     if turn.lang == "de" else "No audio zone is assigned to this area. You can set one on the microphone page.")
         book = house.phrases
