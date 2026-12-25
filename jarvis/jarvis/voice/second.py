@@ -14,6 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .timing import go_on
+
 log = logging.getLogger(__name__)
 
 NAME = "parakeet"
@@ -74,6 +76,7 @@ class SecondEars:
 
     def listen(self, audio: np.ndarray) -> str:
         with self._lock:
+            go_on()
             started = time.monotonic()
             stream = self._engine.create_stream()
             stream.accept_waveform(16000, audio)

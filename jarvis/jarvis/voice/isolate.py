@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from .second import free_mb
+from .timing import go_on
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +67,7 @@ class Isolator:
     def only(self, audio: np.ndarray) -> np.ndarray:
         """The same recording with nothing but the voice it starts with, lifted to a good level."""
         with self._lock:
+            go_on()
             started = time.monotonic()
             audio = audio.astype(np.float32)
             magnitude, context = self._enroll.run(None, {"enroll": own_voice(audio)[None]})

@@ -39,7 +39,7 @@ from .arbitration import ARBITRATION_WINDOW, AreaSession, Offer, Phase, rms
 from .speaker import identify, profile_from
 from .correct import correct
 from .sentence_output import SentenceOutput, current_output
-from .timing import VoiceTrace, mark, voice_trace, active_switch, measure_switch, output_started, turn_stats
+from .timing import VoiceTrace, mark, voice_trace, active_switch, measure_switch, output_started, turn_stats, until_given_up
 from .. import voicelog
 from .vad import Endpointer, VadConfig, high_pass
 from .wake import FRIDAY_WORD, JARVIS_WORD, has_words, says_name, split_wake, without_name
@@ -837,6 +837,10 @@ class Coordinator:
         return command is not None and command.kind in _EARLY_READINGS
 
     async def _transcribe(self, audio: bytes, area_id: str | None = None):
+        with until_given_up():
+            return await self._listen(audio, area_id)
+
+    async def _listen(self, audio: bytes, area_id: str | None):
         house = self.house
         mark("look")
         pcm = high_pass(audio, int(house.settings.get("mic.noise_filter")))
