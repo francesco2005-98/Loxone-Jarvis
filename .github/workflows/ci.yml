@@ -32,7 +32,7 @@ jobs:
           done
           for f in /tmp/js/*.mjs; do node --check "$f"; done
       - name: Piper server parses
-        run: python -m py_compile piper/server.py piper/fetch.py
+        run: python -m py_compile piper/server.py piper/fetch.py jarvis/fetch.py
 
   images:
     runs-on: ubuntu-latest
