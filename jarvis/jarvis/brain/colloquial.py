@@ -121,7 +121,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"(?:ich|wir) (?:möchten?|will|wollen) (?:hier )?(?P<x>lesen|essen|kochen|arbeiten|putzen|fernsehen) mach (?:mir |uns )?(?:das |ein )?(?:passende[s]?|richtige[s]?) licht(?: an)?", "stimmung {x}"),
     (r"(?:mach |stell )?(?:die )?lichtszene (?P<x>[a-zäöüß]+)(?: {in})?(?: an| ein)?", "szene {x} {in}"),
     (r"(?:{ask} |mach )?es(?: {in})?(?: {bit})? gemütlicher(?: machen)?", "mach es {in} gemütlich"),
-    (r"(?:mach|mache|schalte?)(?: hier| hier alles)? (?P<s>an|aus)", "=mach es {s}"),
+    (r"(?:mach|mache|schalte?)(?: hier)? (?P<s>an|aus)", "=mach es {s}"),
     # ---- blinds
     (r"(?:die )?(?P<b>{b})(?: {in})? (?:wieder|nochmal|alle) (?P<s>hoch|rauf|runter|herunter|auf|zu)", "{blind} {in} {s}"),
     (r"{ask} {in}(?: die| das| den)? (?P<b>{b}) (?P<s>hoch|rauf|runter|herunter|auf|zu)(?:machen|fahren|lassen|ziehen)", "{blind} {in} {s}"),

@@ -206,3 +206,14 @@ def test_the_blocks_give_up_where_a_step_has_no_form(talk):
     for text in ("Die Rollos fahren runter", "Rollos im Büro um 20 Prozent schließen", "Musik um 10 Prozent lauter", "Das letzte Lied"):
         assert blocks.plain(text, talk.house, rooms) is None, text
     assert colloquial.meant("Ist das warm", rooms) is None
+
+
+def test_everything_off_here_and_the_question_about_windows():
+    from benchmarks.routing_eval import Case, evaluate
+
+    for order in ("Mach hier alles aus", "Schalte hier alles aus", "Hier alles aus"):
+        assert evaluate([Case("x", "local", order)])[0].sent == [["lc-wz", "changeTo/778"]], order
+    vague = evaluate([Case("x", "say", "Mach hier aus")])[0]
+    assert vague.sent == [] and "Was genau" in vague.reply
+    asked = evaluate([Case("x", "say", "Haben wir noch irgendwo ein Fenster offen?")])[0]
+    assert asked.sent == [] and "Dachfenster" in asked.reply

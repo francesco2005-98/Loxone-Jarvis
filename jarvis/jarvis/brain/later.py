@@ -43,7 +43,7 @@ _MAY_I = re.compile(r"^\W*(?:(?:jarvis|friday|sag mal|du)\W+)*(?:kann|darf|könn
 
 
 # "Ist im Bad noch ein Fenster offen?" with its first word lost, or heard as "Bitte". It must not open one.
-_LOST_IS = re.compile(r"^\W*(?:bitte\W+)?(?P<rest>(?!.*\b(?:mach|schalt|öffn|fahr|stell|lass|dreh|zieh|kipp)(?:e|en|t|st)?\b)(?!(?:ist|sind|steht|war)\b)"
+_LOST_IS = re.compile(r"^\W*(?:bitte\W+)?(?P<rest>(?!.*\b(?:mach|schalt|öffn|fahr|stell|lass|dreh|zieh|kipp)(?:e|en|t|st)?\b)(?!(?:ist|sind|steht|stehen|war|hat|habe?n?|hast|gibt|wo|wie|wer|was|welche\w*|warum|wieso|ob|wenn|falls|sobald|sag\w*|ich|wir|es|da|hier)\b)"
                       r"(?:[\wäöüß-]+ ){0,4}?noch (?:ein|eine|irgendein|irgendeine|irgendwo)\b.*\b(?:offen|auf|geöffnet|gekippt))\W*$", _I)
 
 
