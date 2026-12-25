@@ -17,7 +17,7 @@ _YES = re.compile(rf"(?:{_CALL} )*(?:ja|jawohl|yes|yep|(?:ja )?(?:ich )?bestäti
 # Enough for a harmless offer: "Gerne, mach das", "Klar, bitte", "Okay". What follows the friendly word has to agree as well.
 _AGREE = r"(?:ja|jo|jep|joa|gerne?|klar|sicher|unbedingt|bitte|okay|ok|genau|natürlich|gut|sehr gerne?|aber gerne?|na klar|von mir aus|sure|please|yeah|yes)"
 _AGREED = re.compile(rf"{_AGREE}(?: (?:{_AGREE}|{_CALL}|doch|danke|mal))*(?: {_DO}| do it)?(?: (?:{_CALL}|danke))*|{_DO}(?: (?:{_CALL}|gerne?|ruhig))*|do it(?: please)?|ja mache?")
-_NO_WORDS = {"nein", "no", "nicht", "abbrechen", "stopp", "stop", "cancel", "lieber", "warte", "wait", "don't", "dont"}
+_NO_WORDS = {"nein", "nee", "nö", "no", "nicht", "abbrechen", "stopp", "stop", "cancel", "lieber", "warte", "wait", "don't", "dont"}
 
 
 class Answer(str, Enum):

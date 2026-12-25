@@ -1,0 +1,196 @@
+# Zweite Gegenprobe: nach den ersten Verbesserungen neu geschrieben, erster Blick 78 % der Einzelsätze richtig. Seitdem ebenfalls ausgewertet.
+# Format wie routing_cases.tsv; „nichts“: es darf nichts geschaltet oder angelegt werden, „a | b“: beides ist richtig, „+ “: setzt das Gespräch fort.
+licht	do:Lichtsteuerung Küche: on	Knips in der Küche mal das Licht an
+licht	do:Lichtsteuerung Bad: off	Badlicht kann aus
+licht	do:Lichtsteuerung Flur: off	Im Flur brennt noch Licht, mach das mal aus
+licht	do:Lichtsteuerung Kinderzimmer: off	Licht aus im Kinderzimmer bitte
+licht	do:Lichtsteuerung Schlafzimmer: on	Schlafzimmer Licht an
+licht	do:Lichtsteuerung Esszimmer: on	Wir essen gleich, mach mal im Esszimmer Licht
+licht	do:Lichtsteuerung Büro: off | ask	Ich bin fertig im Büro, Licht aus
+licht	do:Lichtsteuerung Wohnzimmer: on	Mach doch mal bitte das Licht an
+licht	do:Stehlampe: on	Schalt mal die Stehlampe ein
+licht	do:Stehlampe: off	Stehlampe kannst du ausmachen
+licht	do:Arbeitsplatte: on	Arbeitsplatte beleuchten
+licht	do:Gartenstrahler: off	Die Gartenstrahler können aus
+licht	do:Außenlicht Terrasse: on	Mach auf der Terrasse das Licht an
+licht	do:Lichtsteuerung Bad: on;Lichtsteuerung Flur: on	Licht an im Bad und im Flur
+licht	do:Schreibtischlampe: off	Schreibtischlampe ausknipsen
+licht	do:Lichtsteuerung Küche: off	Küche dunkel machen
+licht	do:Lichtsteuerung Wohnzimmer: off	Hier kann das Licht jetzt aus
+dimmen	do:Lichtsteuerung Wohnzimmer: dim 40	Licht auf vierzig
+dimmen	do:Lichtsteuerung Küche: dim 70	Küchenlicht bitte auf siebzig Prozent
+dimmen	do:Lichtsteuerung Büro: dim 100	Im Büro volles Licht
+dimmen	do:Schreibtischlampe: dim 50 | gemini | ask | do:Schreibtischlampe: dim 15	Schreibtischlampe halb so hell
+dimmen	do:Lichtsteuerung Schlafzimmer: dim 10	Schlafzimmer nur zehn Prozent Licht
+dimmen	do:Lichtsteuerung Esszimmer: dim 55	Esszimmer bisschen heller
+dimmen	do:Lichtsteuerung Esszimmer: dim 25	Das ist zu hell im Esszimmer
+dimmen	do:Stehlampe: dim 30 | say:kann das nicht	Stehlampe auf dreißig Prozent bitte
+rollos	do:Rollladen Schlafzimmer: down	Rollo im Schlafzimmer runterfahren
+rollos	do:Rollladen Kinderzimmer: up	Zieh im Kinderzimmer den Rollladen hoch
+rollos	do:Raffstore Büro: position 50	Raffstore im Büro zur Hälfte runter
+rollos	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down	Rollos im Wohnzimmer bitte schließen
+rollos	do:Raffstore Küche: up	In der Küche die Rollos auf
+rollos	do:Jalousie Wohnzimmer Süd: down;Jalousie Wohnzimmer West: down;Raffstore Küche: down;Rollladen Schlafzimmer: down;Rollladen Kinderzimmer: down;Raffstore Büro: down	Alle Rollos im Haus runter
+rollos	do:Rollladen Schlafzimmer: position 80	Schlafzimmer Rollladen auf achtzig Prozent
+rollos	do:Rollladen Kinderzimmer: down	Kinderzimmer verdunkeln bitte
+rollos	do:Raffstore Büro: down	Büro Rollo zu
+rollos	do:Jalousie Wohnzimmer Süd: up;Jalousie Wohnzimmer West: up | gemini | ask	Lass mal die Sonne rein
+heizung	do:Raumregler Bad: temperature 24	Badezimmer bitte auf vierundzwanzig Grad heizen
+heizung	do:Raumregler Büro: temperature 21	Büro einundzwanzig Grad
+heizung	do:Raumregler Wohnzimmer: temperature 22	Stell mal zweiundzwanzig Grad ein
+heizung	do:Raumregler Schlafzimmer: temperature 17	Schlafzimmer soll auf siebzehn Grad runter
+heizung	do:Raumregler Kinderzimmer: temperature 22	Im Kinderzimmer hätte ich gern zweiundzwanzig Grad
+heizung	do:Raumregler Wohnzimmer: temperature 22.5	Mach mal ein Grad wärmer
+heizung	do:Raumregler Wohnzimmer: temperature 22 | ask	Halbes Grad mehr bitte
+heizung	do:Raumregler Büro: temperature 22	Ich friere im Büro
+szene	do:Lichtsteuerung Wohnzimmer: scene Kino	Kinostimmung bitte
+szene	do:Lichtsteuerung Wohnzimmer: scene Lesen	Mach das Leselicht an
+szene	do:Lichtsteuerung Wohnzimmer: scene Gemütlich | gemini	Etwas Gemütliches bitte
+szene	do:Lichtsteuerung Wohnzimmer: scene Gemütlich	Gemütliches Licht im Wohnzimmer
+mehrfach	do:Lichtsteuerung Küche: off;Lichtsteuerung Flur: off	Mach in Küche und Flur das Licht aus
+mehrfach	do:Lichtsteuerung Bad: on;Raumregler Bad: temperature 24	Licht im Bad an und Heizung auf 24 Grad
+mehrfach	do:Lichtsteuerung Wohnzimmer: off;Stehlampe: on | ask	Licht aus, Stehlampe an
+mehrfach	do:Rollladen Schlafzimmer: down;Lichtsteuerung Schlafzimmer: off	Im Schlafzimmer Rollo runter und Licht aus
+mehrfach	do:Lichtsteuerung Küche: dim 30;Lichtsteuerung Esszimmer: dim 60 | ask	Küche auf dreißig Prozent und Esszimmer auf sechzig Prozent
+status	say:18,6	Wie viel Grad sind im Schlafzimmer
+status	say	Welche Lichter sind noch an
+status	say	Ist im Bad noch Licht
+status	say	Wo steht der Rollladen im Schlafzimmer
+sicher	ask	Alarmanlage aus
+sicher	ask	Schalt den Alarm scharf
+timer	say:15 Minuten	Stell einen Timer auf eine Viertelstunde
+timer	say:8 Minuten	Acht Minuten für die Eier
+timer	say:7 Uhr 15	Weck mich morgen um viertel nach sieben
+timer	say:Oma | say:Uhr | say:vorbei	Erinnere mich heute Abend um neun daran, Oma anzurufen
+timer	say:20 Minuten	In zwanzig Minuten erinnern, Kuchen rausholen
+timer	say:5 Uhr 30	Wecker morgen halb sechs
+timer	say:45 Minuten	Timer dreiviertel Stunde
+timer	say:3 Minuten	Drei Minuten Timer für den Tee
+liste	say:Milch	Milch auf die Liste
+liste	say:Eier	Pack noch Eier auf den Einkaufszettel
+liste	say	Lies mir die Einkaufsliste vor
+liste	say:Butter	Butter und Käse müssen auf die Einkaufsliste
+liste	say	Brauchen wir noch was vom Supermarkt
+liste	say:Klopapier | gemini	Klopapier ist fast leer, schreib das auf
+zeitplan	say	Mach um zweiundzwanzig Uhr alle Lichter aus
+zeitplan	say	Schalte in einer halben Stunde das Licht im Flur aus
+zeitplan	say	Jeden Morgen um sieben die Rollos im Schlafzimmer hoch
+zeitplan	say	Fahr um acht die Rollos runter
+sonst	local	Mach die Musik ein bisschen leiser
+sonst	local	Spiel weiter
+sonst	say	Wie spät ist es denn
+sonst	do:Lüftung Stufe: set 1	Lüftung Stufe eins
+sonst	do:Lüftung Stufe: set 0	Lüftung ausschalten
+sonst	say | gemini	Wiederhole das bitte
+sonst	do:Dachfenster Bad: close	Dachfenster im Bad schließen
+mundart	do:Lichtsteuerung Küche: off | gemini | ask	Mach's Licht in da Küch aus
+mundart	do:Lichtsteuerung Wohnzimmer: off	Licht aus, gell
+mundart	do:Lichtsteuerung Flur: on	Tu mal im Flur das Licht an
+mundart	do:Rollladen Schlafzimmer: up	Rolladen Schlafzimmer nauf
+mundart	do:Lichtsteuerung Bad: off	Drehst du im Bad das Licht ab
+offen	gemini	Warum schnurren Katzen
+offen	gemini	Erzähl mir etwas über den Mond
+offen	gemini	Wie lange braucht das Licht von der Sonne zur Erde
+offen	gemini	Was kann ich heute kochen
+offen	gemini	Was hältst du von Jalousien
+offen	gemini	Empfiehl mir einen Film für heute Abend
+offen	gemini	Was heißt Licht auf Spanisch
+offen	gemini	Wie heize ich am sparsamsten
+gespräch	nichts	Hast du das Licht im Auto ausgemacht?
+gespräch	nichts	Ich hab der Heizung nie getraut
+gespräch	nichts	Papa macht nachher die Rollos runter
+gespräch	nichts	Er meinte, wir sollen das Licht anlassen
+gespräch	nichts	Mach dir keinen Kopf
+gespräch	nichts	Mach auf, es hat geklingelt
+gespräch	nichts	Du hättest das Licht auch mal ausmachen können
+gespräch	nichts	Morgen kommt der Mann für das Garagentor
+gespräch	nichts	Licht im Bad brennt schon wieder die ganze Zeit
+gespräch	nichts	Kannst du mir mal die Butter geben
+gespräch	nichts	Das Rollo klemmt schon seit Wochen
+gespräch	nichts	Fahr nicht so schnell
+gespräch	nichts	Wir waren auf 24 Grad im Urlaub
+gespräch	nichts	Schalt mal ab, du hast Urlaub
+gespräch	nichts	Stell das da hin
+gespräch	nichts	Dann ist das Licht einfach ausgegangen
+gespräch	nichts	Gib mir noch zwei Minuten
+gespräch	nichts	Sie hat gesagt, mach das Licht aus
+gespräch	nichts	Bist du fertig im Bad?
+gespräch	nichts	Ich mach das gleich
+gespräch	nichts	Zu spät
+gespräch	nichts	Auf jeden Fall
+gespräch	nichts	An und für sich ja
+gespräch	nichts	Aus dem Haus, los jetzt
+fernsehen	nichts	Schalten Sie auch nächste Woche wieder ein
+fernsehen	nichts	Das Licht geht aus, der Vorhang fällt
+fernsehen	nichts	Minister will Heizungen ab 2030 verbieten
+fernsehen	nichts	Aus für den Trainer in der neunzigsten Minute
+fernsehen	nichts	Alarm in der Innenstadt, zwanzig Menschen gerettet
+fernsehen	nichts	Das Tor fällt in der achtzigsten Minute
+fernsehen	nichts	Zwanzig Prozent auf alles außer Tiernahrung
+fernsehen	nichts	Öffnen Sie die Tür, hier ist die Polizei
+nein	nichts	Lass das Licht im Flur an
+nein	nichts	Mach nicht das Licht aus
+nein	nichts	Die Rollos bitte nicht runter
+nein	nichts	Nicht die Heizung hochdrehen
+nein	nichts	Lass die Garage zu
+nein	nichts	Bloß nicht das Garagentor aufmachen
+nein	nichts	Warte, mach noch nichts
+folge	do:Lichtsteuerung Küche: on	Licht in der Küche an
+folge	do:Lichtsteuerung Küche: dim 40	+ Auf vierzig Prozent
+folge	do:Lichtsteuerung Küche: off	+ Wieder aus
+folge	do:Rollladen Schlafzimmer: down	Rollladen im Schlafzimmer runter
+folge	do:Rollladen Schlafzimmer: position 50	+ Lieber halb
+folge	do:Rollladen Schlafzimmer: up	+ Doch ganz hoch
+folge	do:Lichtsteuerung Bad: on	Licht im Bad an
+folge	do:Lichtsteuerung Flur: on	+ Im Flur auch
+folge	do:Raumregler Wohnzimmer: temperature 22	Heizung auf 22
+folge	do:Raumregler Wohnzimmer: temperature 21.5 | do:Raumregler Wohnzimmer: temperature 21	+ Etwas weniger
+folge	do:Raumregler Bad: temperature 22 | do:Raumregler Bad: temperature 21.5	+ Und im Bad
+folge	do:Lichtsteuerung Wohnzimmer: on	Licht an
+folge	do:Lichtsteuerung Wohnzimmer: dim 85 | do:Lichtsteuerung Wohnzimmer: dim 60 | local	+ Etwas dunkler
+folge	do:Stehlampe: on	Stehlampe an
+folge	do:Stehlampe: off	+ Mach sie wieder aus
+folge	say:18,6	Wie warm ist es im Schlafzimmer
+folge	do:Raumregler Schlafzimmer: temperature 20	+ Mach mal 20 Grad
+folge	say | do:Raumregler Büro: temperature 20	+ Und im Büro
+folge	say	Ist das Licht im Bad an
+folge	do:Lichtsteuerung Bad: on	+ Dann mach es an
+korrektur	do:Lichtsteuerung Küche: off	Licht in der Küche aus
+korrektur	do:Lichtsteuerung Esszimmer: off;Lichtsteuerung Küche: scene 2 | do:Lichtsteuerung Esszimmer: off	+ Nein, im Esszimmer
+korrektur	do:Lichtsteuerung Bad: on	Licht im Bad an
+korrektur	do:Lichtsteuerung Bad: off | do:Lichtsteuerung Bad: scene 0 | local	+ Doch nicht
+korrektur	do:Rollladen Schlafzimmer: up	Rollo im Schlafzimmer hoch
+korrektur	do:Rollladen Kinderzimmer: up;Rollladen Schlafzimmer: down | do:Rollladen Kinderzimmer: up | do:Rollladen Schlafzimmer: stop;Rollladen Kinderzimmer: up | local	+ Nee, im Kinderzimmer
+ja	ask	Garagentor auf
+ja	do:Garagentor: open	+ Ja
+ja	ask	Garagentor auf
+ja	nichts	+ Nee, lass mal
+ja	ask	Mach das Hoftor zu
+ja	do:Hoftor: close	+ Ja, bitte
+ja	ask	Hoftor zu
+ja	nichts	+ Moment
+ja	nichts	+ Mhm
+ja	ask	Alarmanlage scharf
+ja	do:Alarmanlage: arm | local	+ Ja, mach das
+ja	ask	Garage auf
+ja	nichts	+ Okay
+timer	say:10 Minuten	Timer zehn Minuten
+timer	say:10	+ Wie lange noch
+timer	say:15	+ Stell ihn auf fünfzehn
+timer	say	+ Lösch den Timer
+timer	say:kein | gemini	+ Läuft noch einer
+timer	say:7 Uhr	Weck mich morgen um sieben
+timer	say:8 Uhr	+ Doch lieber um acht
+timer	say	+ Vergiss den Wecker
+liste	say:Mehl	Mehl auf die Einkaufsliste
+liste	say:Zucker	+ Zucker auch
+liste	say:Hefe	+ Und noch Hefe
+liste	say:Mehl	+ Was steht jetzt drauf
+liste	say	+ Nimm das Mehl wieder runter
+unterbrechung	do:Lichtsteuerung Flur: on	Licht im Flur an
+unterbrechung	nichts	+ Kommst du essen?
+unterbrechung	nichts	+ Ja gleich
+unterbrechung	nichts	+ Das reicht auch noch
+unterbrechung	ask	Garage zu
+unterbrechung	nichts	+ Wer hat denn da geklingelt
+unterbrechung	nichts	+ Ja

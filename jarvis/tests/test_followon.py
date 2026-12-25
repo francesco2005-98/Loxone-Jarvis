@@ -170,7 +170,7 @@ def test_more_everyday_orders(house_talk):
             assert not done and house_talk.session.pending.kind == "control", f"{said}: {reply}"
         else:
             assert {uuid for uuid, _ in done} == sent, f"{said}: {reply}"
-    assert house_talk("Ein Grad mehr im Bad")[1] == [("irc-bad", "setComfortTemperature/24.0")]
+    assert not house_talk("Ein Grad")[1]
 
 
 def test_going_on_after_the_heating_and_the_alarm_clock(house_talk):
@@ -210,10 +210,29 @@ def test_friday_may_be_the_day():
 @pytest.mark.parametrize("question", ["Mach den Quirl aus", "Licht am Quirl aus"])
 def test_a_question_for_a_device_is_not_answered_by_any_sentence_with_a_room(house_talk, question):
     """ "Rollos im Bad hoch" and "Danke" used to switch the light off as the answer to "Welches Licht meinen Sie?"."""
-    for text in ("Rollos im Bad hoch", "Wir sind im Bad", "Danke", "Ist im Bad noch wer", "Musik im Bad an", "Die Heizung im Bad", "Ich komme gleich"):
+    for text in ("Rollos im Bad hoch", "Wir sind im Bad", "Danke", "Ist im Bad noch wer", "Musik im Bad an", "Die Heizung im Bad", "Ich komme gleich", "Nee, lass mal", "Das Licht im"):
         house_talk(question)
         assert not house_talk(text)[1], text
     house_talk(question)
     assert house_talk("Ein Grad mehr im Bad")[1] == [("irc-bad", "setComfortTemperature/24.0")]
     house_talk(question)
     assert house_talk("Die Stehlampe")[1] == [("lc-wz-2", "off")]
+
+
+def test_every_question_waits_for_its_answer(house_talk):
+    assert house_talk("Stimmung Disco")[0].endswith("Welche soll es sein?")
+    assert house_talk("Kino")[1], "the name alone is the answer"
+    house_talk("Esszimmer etwas heller")
+    assert house_talk("Noch ein bisschen")[1] and house_talk("Nein, auf zehn")[1] == [("lc-ess/masterValue", "10")]
+    house_talk("Wie warm ist es im Schlafzimmer")
+    assert house_talk("Mach mal 20 Grad")[1] == [("irc-schlaf", "setComfortTemperature/20.0")]
+
+
+def test_a_device_marked_for_confirmation_is_never_switched_by_a_group_a_scene_or_a_routine(house_talk):
+    for entry in house_talk.house.catalog.entries(only_allowed=True):
+        if entry.group in ("light", "shading", "window", "climate"):
+            house_talk.house.catalog.update(entry.short_id, critical=True)
+    for text in ("Alle Lichter im Haus aus", "Licht im Bad und im Flur an", "Kinostimmung", "Mir ist kalt", "Rollos runter und Licht aus", "Küche und Bad Licht aus",
+                 "Heizung auf 22 Grad", "Dachfenster auf", "Das Licht blendet", "Alles aus"):
+        assert not house_talk(text)[1], text
+        house_talk.session.pending = None

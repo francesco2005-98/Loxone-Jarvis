@@ -640,7 +640,7 @@ def _parse_sentence(sentence: str) -> QuickCommand | None:
     return None
 
 
-_FOLLOW_FILL = re.compile(r"\b(?:bitte|mal|doch|jetzt|dann|gleich|lieber|auch|nur)\b|(?<=\bsie )alle\b|(?<=\bdie )alle\b|(?<=\balle )beide\b")
+_FOLLOW_FILL = re.compile(r"\b(?:bitte|mal|doch|jetzt|dann|gleich|lieber|auch|nur|ganz)\b|(?<=\bsie )alle\b|(?<=\bdie )alle\b|(?<=\balle )beide\b")
 _PRONOUN = r"(?:(?P<pro>es|das|sie|ihn|die|den|diese|alle|beide|alles davon) )?"
 _AGAIN = r"(?:(?P<again>wieder|nochmal|noch mal) )?"
 _FOLLOW_SWITCH = re.compile(rf"^(?:(?:mach|mache|schalte|schalt) )?{_PRONOUN}{_AGAIN}(?P<state>an|aus|ein)(?:schalten|machen)?$")

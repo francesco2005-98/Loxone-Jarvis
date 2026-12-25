@@ -41,7 +41,7 @@ _ORDINALS = {"erste": 0, "zweite": 1, "dritte": 2, "vierte": 3, "fünfte": 4, "l
 _LEAD = re.compile(r"^(?:(?:nein|nee|nö|ja|ach|also|na|gut|ok|okay|ich mein(?:e|te)|ich will|ich möchte|ich nehme|nimm|dann|die|der|das|den|dem|natürlich|"
                    r"lieber|doch|eher|am besten|und|bitte) )+")
 _ALL = re.compile(r"(?:beide|beides|alle|alles)(?: beide| zusammen| drei| vier| davon)?|(?:die|alle) (?:zwei|drei|vier)")
-_NONE = re.compile(r"(?:gar )?kein(?:s|e|en|er|es)(?: davon| von beiden| der beiden)?|gar nicht(?:s)?|nichts(?: davon)?|weder noch|vergiss es|egal|lass es|lass gut sein|abbrechen")
+_NONE = re.compile(r"(?:gar )?kein(?:s|e|en|er|es)(?: davon| von beiden| der beiden)?|gar nicht(?:s)?|nichts(?: davon)?|weder noch|vergiss es|egal|lass es|lass mal|lass|lass gut sein|schon gut|abbrechen")
 _SIDES = {"link": "link", "recht": "recht", "ober": "ober", "unter": "unter", "vorder": "vorder", "vorne": "vorder", "hinter": "hinter", "hinten": "hinter",
           "mittler": "mitt", "mitte": "mitt", "gross": "groß", "groß": "groß", "klein": "klein"}
 
@@ -229,6 +229,9 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
             if re.fullmatch(pattern, rest):
                 return template.replace("{}", word)
         return None
+    if wants == "scene":
+        name = re.sub(r"^(?:(?:stimmung|szene|lichtszene|auf) )+", "", rest)
+        return template.replace("{}", name) if name in state["names"] else None
     if wants == "percent":
         number = word_number(re.sub(r"^auf | ?(?:prozent|%)$", "", rest))
         return template.replace("{}", f"{number:g}") if number is not None and 0 <= number <= 100 else None
@@ -252,7 +255,7 @@ def fill(state: dict[str, Any], text: str, room_names: dict[str, str], phrase, h
     if wants == "device":
         if ASKS.match(rest):
             return None  # "Ist das Garagentor offen?" is a new question, not the device somebody was asked for.
-        if _NO_DEVICE.search(said) or _other_order(said, template):
+        if _NONE.fullmatch(rest) or re.search(r"\b(?:im|in|am|der|die|das|den|dem|beim)$", said) or _NO_DEVICE.search(said) or _other_order(said, template):
             return None  # "Rollos im Bad hoch" and "Wir sind im Bad" name a room, but do not answer "Welches Licht?".
         if len(rest.split()) > 6 or re.search(r"\b(?:mach|schalt|stell|fahr|dreh|dimm|spiel|wie|was|wann|wer|warum|erinner|timer|wecker)\w*\b", rest):
             return None

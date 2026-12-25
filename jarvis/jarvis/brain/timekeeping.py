@@ -46,7 +46,7 @@ _STOP = re.compile(rf"(?:stopp?e?|lösche?|beende?|streiche?|brich|vergiss|abbre
                    r"(?:den )?(?P<name3>[a-zäöüß]{3,20})[- ]?timer (?:aus|stoppen|stopp|abbrechen|löschen|beenden)")
 _EXTEND = re.compile(rf"(?:verlängere?|gib) (?:den |dem )?(?P<name>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:um|noch) )*(?P<span>{_SPAN})(?: mehr)?|"
                      rf"(?:den |dem )?(?P<name2>[a-zäöüß]{{3,20}})[- ]?timer (?:(?:um|noch) )*(?P<span2>{_SPAN}) (?:länger|verlängern|mehr)")
-_STOP_ANY = re.compile(r"(?:stopp?e?|lösche?|beende?|streiche?|brich|cancel)(?: (?:den|meinen|die|(?P<all>alle)))* (?P<what>timer|wecker)(?: ab| aus)?|(?:mache?|schalte?|stelle?)(?: (?:den|meinen))? (?P<what3>timer|wecker) (?:aus|ab)|(?:(?:den|(?P<all2>alle)) )?(?P<what2>timer|wecker) (?:aus|stopp|stoppen|abbrechen|löschen|beenden|abstellen)")
+_STOP_ANY = re.compile(r"(?:stopp?e?|vergiss|lösche?|beende?|streiche?|brich|cancel)(?: (?:den|meinen|die|(?P<all>alle)))* (?P<what>timer|wecker)(?: ab| aus)?|(?:mache?|schalte?|stelle?)(?: (?:den|meinen))? (?P<what3>timer|wecker) (?:aus|ab)|(?:(?:den|(?P<all2>alle)) )?(?P<what2>timer|wecker) (?:aus|stopp|stoppen|abbrechen|löschen|beenden|abstellen)")
 _EXTEND_ANY = re.compile(rf"(?:mach|stell|verlängere?)e? (?:den |meinen )?timer (?:(?:um|noch) )*(?P<span>{_SPAN})(?: (?:länger|mehr))?|gib (?:dem )?timer noch (?P<span2>{_SPAN})")
 _LEFT_ANY = re.compile(r"(?:und )?wie (?:lange|viel zeit)(?: (?:ist|bleibt|dauert es))? noch(?: übrig)?")
 _RUNNING = re.compile(r"(?:welche|was für|wie viele) (?:timer|countdowns?) (?:laufen|sind|gibt es|habe ich|haben wir)(?: \w+){0,3}|(?:läuft|laufen)(?: \w+){0,2} timer(?: noch| gerade)?|"

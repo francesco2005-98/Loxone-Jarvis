@@ -1415,6 +1415,8 @@ class Coordinator:
                 text = whole
                 topic.at = time.monotonic()
                 session.topic = topic  # Still the same subject: "Wie lange noch", "Und jetzt?"
+            elif topic is not None and len(text.split()) < 4 and session.pending is None and not re.search(r"\b(?:heller|dunkler|wärmer|kälter|kühler|leiser|lauter)\b", text, re.I):
+                session.topic = topic  # "Wie lange noch" and "Danke" name no subject of their own. The two minutes run on.
             if session.pending is None and session.affair is None and self.house.settings.get("brain.quick"):
                 if (meant := colloquial.meant(text, self.room_names(), self._own_words())) and not self._taught(area, text):
                     text = meant

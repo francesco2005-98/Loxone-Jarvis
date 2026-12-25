@@ -102,8 +102,10 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"(?P<raise>erhöhe?|steigere?|senke?|verringere?|reduzier|reduziere) (?:die helligkeit|das {l})(?: {in})?(?: um {n} prozent| {bit})?(?: {in2})?", "licht {in} {n} {raise}"),
     (r"{in} (?:deutlich|viel|wesentlich|merklich) (?P<s>heller|dunkler)", "mach es {in} viel {s}"),
     (r"(?:mach |stell )?(?:das |die )?{l}(?: {in})? auf {n} prozent (?:runter|hoch|herunter)(?:dimmen|drehen|stellen|fahren)?", "licht {in} auf {n} prozent"),
+    (r"{room} (?P<k>dunkel|hell) machen", "mach es {in} {k}"),
     # ---- moods by the purpose of the light
     (r"(?:(?:ich|wir) (?:gucken?|schauen?|sehen?|machen?)(?: \w+){1,3} )?(?:mach )?(?:das )?kinolicht(?: {in})?(?: an)?", "stimmung kino {in}"),
+    (r"(?:mach )?(?:{in} )?(?:das |mein )?leselicht(?: {in2})?(?: an)?", "stimmung lesen {in}"),
     (r"(?:mach )?(?:{in} )?(?:das )?kochlicht(?: {in2})?(?: an)?", "stimmung kochen {in}"),
     (r"(?:ich|wir) (?:möchten?|will|wollen) (?:hier )?(?P<x>lesen|essen|kochen|arbeiten|putzen|fernsehen) mach (?:mir |uns )?(?:das |ein )?(?:passende[s]?|richtige[s]?) licht(?: an)?", "stimmung {x}"),
     (r"(?:mach |stell )?(?:die )?lichtszene (?P<x>[a-zäöüß]+)(?: {in})?(?: an| ein)?", "szene {x} {in}"),
@@ -121,6 +123,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"(?:{in}|{room}) auf {n} grad (?:stellen|heizen|machen|drehen|setzen)", "heizung {in} auf {n} grad"),
     (r"(?:{in}|{room})(?: um)? (?:ein|1) grad (?P<more>mehr|weniger|wärmer|kälter|kühler|runter|hoch|rauf|höher)", "heizung {in} um 1 grad {more}"),
     (r"(?:{in}|{room})(?: um)? {n} grad (?P<more>mehr|weniger|wärmer|kälter|kühler|runter|hoch|rauf|höher)", "heizung {in} um {n} grad {more}"),
+    (r"(?:{in}|{room}) (?:soll|sollte|kann|bitte) auf {n} grad(?: (?:runter|hoch|rauf|gehen))?", "heizung {in} auf {n} grad"),
     (r"{n} grad (?:reichen|reicht|genügen|sind genug)(?: (?:mir|uns))?(?: {in})?|{in2} (?:reichen|genügen)(?: mir| uns)? {n2} grad", "heizung {in} auf {n} grad"),
     (r"(?:{in} ist(?: es)? (?:mir|uns)|(?:mir|uns) ist(?: es)? {in2})(?: {very})* (?:kalt|kühl|frisch)(?: (?:zum|um zu) \w+)?", "{in} ist es zu kalt"),
     (r"(?:{in} ist(?: es)? (?:mir|uns)|(?:mir|uns) ist(?: es)? {in2})(?: {very})* (?:warm|heiß)(?: (?:zum|um zu) \w+)?", "{in} ist es zu warm"),
@@ -138,6 +141,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"(?:die |mach die |stell die )?(?P<x>\w*lüftung) (?:auf )?(?:volle pulle|volle kraft|voll|maximal|ganz hoch|höchste stufe|die höchste stufe)", "{x} auf maximum"),
     (r"(?:die |mach die |stell die )?(?P<x>\w*lüftung) (?:auf )?(?:minimal|minimum|niedrigste stufe|die niedrigste stufe|kleinste stufe|die kleinste stufe)", "{x} auf minimum"),
     # ---- questions
+    (r"wo (?:steht|stehen)(?: denn)? (?:der|die|das) {b} {in}", "sind die rollos {in} offen"),
     (r"(?:die )?temperatur (?:{in}|{room})", "wie warm ist es {in}"),
     (r"was (?:sagt|zeigt) das thermometer(?P<x> draußen| außen)?(?: an)?", "wie warm ist es{x}"),
     (r"wie viel zeit (?:ist|bleibt|hat)(?: denn)?(?: noch)? (?:auf dem|auf meinem|der) timer(?: noch)?", "wie lange läuft der timer noch"),

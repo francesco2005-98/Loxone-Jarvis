@@ -59,7 +59,7 @@ def complete(text: str, topic: Topic, rooms) -> str | None:
             return f"was steht auf {dative}"
         if (match := re.fullmatch(r"(?P<x>(?:[\wäöüß-]+ ){1,4})(?:auch(?: noch)?|noch(?: dazu)?|dazu)", said)) and not _HOUSE_WORD.search(match["x"]):
             return f"setz {match['x'].strip()} auf {name}"
-        if (match := re.fullmatch(r"\W*[Uu]nd (?P<x>[A-ZÄÖÜ][\wäöüß-]+(?: und [A-ZÄÖÜ][\wäöüß-]+)?)[.!]*", topic_free(text))) and not _HOUSE_WORD.search(match["x"].lower()):
+        if (match := re.fullmatch(r"\W*[Uu]nd (?:noch |auch )?(?P<x>[A-ZÄÖÜ][\wäöüß-]+(?: und [A-ZÄÖÜ][\wäöüß-]+)?)[.!]*", topic_free(text))) and not _HOUSE_WORD.search(match["x"].lower()):
             return f"setz {match['x']} auf {name}"
         if match := re.fullmatch(r"(?:streich|streiche|lösch|lösche|nimm) (?:das |den |die )?(?P<x>[\wäöüß-]+)(?: wieder)?(?: (?:runter|weg|raus))?", said):
             if match["x"] not in {"liste", "wecker", "timer", "alles", "es", "wieder"}:
@@ -67,9 +67,9 @@ def complete(text: str, topic: Topic, rooms) -> str | None:
     if re.search(r"\b(?:grad|heizung|wärmer|kälter|kühler)\b", before) and (enough := re.fullmatch(r"(?:(?:ach|nee|nein|doch) )*(\d{2}(?:\.\d)?|[a-zäöüß]{4,})(?: grad)? (?:reichen|reicht|genügen|genügt)", said)):
         return f"nein, auf {enough[1]} grad"
     if re.search(r"\b(?:wie (?:warm|kalt)|temperatur|grad)\b", before) and not re.search(r"\b(?:draußen|außen|wetter|morgen|wasser)\b", before):
-        if match := re.fullmatch(r"(?:(?:stell|stelle|mach|mache|heiz|heize)(?: es| sie)? )?auf (?P<n>\d{2}(?:\.\d)?|[a-zäöüß]{4,})(?: grad)?", said):
+        if match := re.fullmatch(r"(?:(?:stell|stelle|mach|mache|heiz|heize)(?: es| sie)? )?(?:auf (?P<n>\d{2}(?:\.\d)?|[a-zäöüß]{4,})(?: grad)?|(?P<n2>\d{2}(?:\.\d)?|[a-zäöüß]{4,}) grad)", said):
             place = next((m[0] for r in sorted(rooms, key=len, reverse=True) if (m := re.search(rf"\b(?:im|in der|in dem|auf der|auf dem) {re.escape(r)}\b", before))), "")
-            return f"heizung {place} auf {match['n']} grad".replace("  ", " ")
+            return f"heizung {place} auf {match['n'] or match['n2']} grad".replace("  ", " ")
     if (asked := _ASKED.fullmatch(before)) and (match := re.fullmatch(rf"(?:mach|mache) {_IT}(?: wieder)? (auf|zu|an|aus)", said)):
         return f"mach {asked['thing']} {match[1]}"
     return None

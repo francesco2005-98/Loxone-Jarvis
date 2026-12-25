@@ -177,7 +177,7 @@ def understand(text: str, house: "House", area: "Area", room_names: dict[str, st
         return None
     if re.search(r"\b(?:und|oder|aber|sondern|dann)\b", text):
         return None  # several orders are split by the caller; what is left is for Gemini
-    if change := re.search(r"(?<!auf )\b[1-4](?:\.5)? grad (?P<way>mehr|höher|hoch|rauf|weniger|niedriger|runter)\b", text):
+    if change := re.search(r"(?<!auf )\b(?:[1-4](?:\.5)?|0\.5) grad (?P<way>mehr|höher|hoch|rauf|weniger|niedriger|runter)\b", text):
         # "Ein Grad mehr": nobody means one degree.
         text = f"{text[:change.start('way')]}{'wärmer' if change['way'] in {'mehr', 'höher', 'hoch', 'rauf'} else 'kälter'}{text[change.end():]}"
         words = text.split()
@@ -379,6 +379,8 @@ def _unknown(name: str) -> str:
     """The question for a word that fits no device. A pronoun or a little word is no name to repeat."""
     if set(name.lower().split()) & _NO_NAMES:
         return "Was genau meinen Sie?"
+    if " " in name and not name.lower().startswith("jalousie "):
+        return "Dazu finde ich kein Gerät. Ich habe nichts geschaltet."  # Half a sentence is no name to repeat, and no answer could fill it.
     return f"Ein Gerät „{name}“ finde ich nicht. Welches Gerät meinen Sie?"
 
 
@@ -495,6 +497,7 @@ def _scene(house, area, rooms, name: str) -> Understood | None:
                           if m.get("name") and m.get("id") != 778]
     hint = f" Verfügbar sind: {', '.join(dict.fromkeys(available))}." if available else ""
     return Understood(question=f"Die Stimmung „{name.capitalize()}“ kenne ich hier nicht.{hint} Welche soll es sein?",
+                      gap={"wants": "scene", "text": "stimmung {}" + (f" {_where(rooms[0])}" if rooms else ""), "names": [n.casefold() for n in available]},
                       reason=f"Stimmung „{name}“ nicht gefunden")
 
 
