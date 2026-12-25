@@ -33,6 +33,10 @@ _ADDRESS = {
 }
 
 
+# Called twice: "Jarvis! Jarvis, Licht an", with the hesitation in between.
+_AGAIN = re.compile(rf"^(?:[\W_]*(?:ä+h*m?|hey|hallo)?[\W_]*{WAKE_WORD}\b)+", re.IGNORECASE)
+
+
 def says_name(text: str) -> bool:
     """The name of whoever is at work occurs in the text: boards that hear it would wake."""
     return _WAKE[persona.active()].search(text or "") is not None
@@ -52,7 +56,7 @@ def split_wake(text: str, either: bool = False) -> tuple[bool, str]:
         match = next(filter(None, (address.match(text or "") for address in _ADDRESS.values())), None)
     if match is None:
         return False, ""
-    rest = text[match.end() :].strip(" \t,.;:!?-–—\"'„“")
+    rest = _AGAIN.sub("", text[match.end() :]).strip(" \t,.;:!?-–—\"'„“")
     return True, rest
 
 
