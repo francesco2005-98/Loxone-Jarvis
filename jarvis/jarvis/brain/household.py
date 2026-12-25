@@ -41,7 +41,7 @@ _LIST_SHOW = re.compile(
 _SHOPPING_SHOW = re.compile(r"^was (?:müssen|sollen|muss|soll|brauchen|brauche) (?:wir|ich)(?: noch| alles| denn| heute)*(?: (?:einkaufen|kaufen|besorgen|vom (?:einkaufen|supermarkt|laden)))$|^was fehlt(?: uns| noch| alles)* (?:vom einkauf|zum einkaufen|beim einkauf)$")
 _LIST_HAS = re.compile(rf"^(?:steht|stehen|ist|sind|haben wir|brauchen wir)(?: noch| schon)* (?P<items>.+?)(?: noch| schon)* auf (?:{_ARTICLE} )?{_LIST}$")
 _LIST_REMOVE = re.compile(
-    rf"^(?:streiche?|nimm|lösche?|entferne?|hake?)(?: mal)? (?P<items>.+?) (?:von|aus|auf(?= (?:der|dem|meiner|unserer) )) (?:{_ARTICLE} )?{_LIST}(?: (?:runter|herunter|raus|weg|ab))?$")
+    rf"^(?:streiche?|nimm|lösche?|entferne?|hake?)(?: mal)? (?P<items>.+?)(?: (?:wieder|bitte|doch))* (?:von|aus|auf(?= (?:der|dem|meiner|unserer) )) (?:{_ARTICLE} )?{_LIST}(?: (?:runter|herunter|raus|weg|ab))?$")
 _LIST_CLEAR = re.compile(rf"^(?:lösche?|leere?|streiche?)(?: bitte| mal)? (?:{_ARTICLE} |die ganze |die komplette )?{_LIST}(?: (?:leeren|komplett|ganz))?$|^(?:{_ARTICLE} )?(?P<list2>\w*liste) (?:leeren|löschen)$")
 
 REPEAT = re.compile(

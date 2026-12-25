@@ -72,6 +72,8 @@ _WRITTEN: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(pattern, _I), s
     (r"^tust du (?!mir )(.+(?:machen|schalten|dimmen|stellen|fahren|lassen|drehen)[.!?]*)$", r"kannst du \1"),
     # ---- an order wrapped in a subordinate clause
     (r"^(?:es )?wäre (?:schön|nett|gut|super|toll),? wenn du (.+?) (an|aus|ein|auf|zu|hoch|runter)(?:machst|schaltest|knipst|fährst|lässt|stellst)([.!?]*)$", r"mach \1 \2\3"),
+    (r"^(?:mir wäre (?:es )?lieber|(?:es )?wäre (?:mir )?(?:schön|nett|gut|lieb|lieber)|ich (?:fände|hätte) es (?:schön|gut|besser|lieber|gern|gerne)),? wenn (?=[^,]+ (?:an|aus|hoch|runter|oben|unten|auf|zu|offen|geschlossen) wären?[.!]*$)(.+?) (an|aus|hoch|runter|oben|unten|auf|zu) wären?[.!]*$", r"mach \1 \2"),
+    (r"^(?:bitte )?sorge?(?: bitte)?(?: mal)? (?:bitte )?dafür,? dass (.+?) (an|aus|hoch|runter|auf|zu)(?:geht|gehen|fährt|fahren| ist| sind)[.!]*$", r"mach \1 \2"),
     (r"^ich (?:will|möchte|hätte gerne?),? dass (.+?) (an|aus|hoch|runter|auf|zu)(?:geht|gehen|fährt|fahren)([.!?]*)$", r"mach \1 \2\3"),
     (r"^(?:(?:wärst|wärest) du so (?:gut|nett|lieb)(?: und)?|(?:bitte )?vergiss (?:bitte )?nicht),? (.+?) (an|aus|ein|auf|zu|hoch|runter|ab)zu(machen|schalten|stellen|fahren|lassen|knipsen|drehen)([.!?]*)$", r"kannst du \1 \2\3\4"),
     (r"^sei so (?:gut|lieb|nett),? und (?=\w)", ""),
@@ -189,7 +191,7 @@ def written(text: str, room_names: dict[str, str], here: str = "", children: str
 _WHY = tuple(re.compile(p, _I) for p in (
     r"(?:da|dort|hier|es|drin) (?:ist|sind) (?:ja |eh |jetzt |gerade |doch )*(?:keiner|niemand|kein mensch)(?: mehr)?(?: drin| da)?",
     r"(?:das|es|hier|die|der) (?:\w+ )?(?:ist|sind) (?:mir |uns |hier |einfach |so |echt |viel |etwas |ein bisschen |ganz schön )*(?:zu )?(?:grell|hell|dunkel|warm|kalt|laut|stickig|heiß|finster)(?: hier)?",
-    r"(?:ich|wir) (?:komm|komme|kommen|geh|gehe|gehen|muss|müssen) (?:gleich |jetzt |kurz |mal |da |eben )*(?:runter|hoch|rauf|raus|rein|heim|los|ins? \w+|in (?:die|den|das) \w+)",
+    r"(?:ich|wir) (?:komm|komme|kommen|geh|gehe|gehen|fahr|fahre|fahren|muss|müssen) (?:gleich |jetzt |kurz |mal |da |eben |dann )*(?:runter|hoch|rauf|raus|rein|heim|los|ins? \w+|in (?:die|den|das) \w+)",
     r"(?:ich|wir) (?:bin|sind) (?:da |hier |jetzt |dort |dann |schon |gleich )*(?:fertig|weg|durch|da)",
     r"(?:ich|wir) (?:seh|sehe|sehen) (?:hier |ja |da |so |fast )*(?:nichts|nix|kaum (?:was|etwas))(?: mehr)?",
     r"(?:die|der|das|unsere?|mein|meine) [a-zäöüß]+ (?:schläft|schlafen|gucken|schauen|beschweren sich|beschwert sich|blendet|warten|wartet|stört|kommt|kommen)(?: (?:schon|so|gleich|gerade|immer|wieder|rein|herein|uns|mich|mir|hier))*",
@@ -207,7 +209,7 @@ def without_reason(text: str) -> str | None:
 
 
 # "Wir wollen essen, mach Licht im Esszimmer": what the speaker is about to do, in front of a finished order.
-_ABOUT_US = re.compile(r"(?:ich|wir) (?:will|wollen|möchten?|muss|müssen|fang\w*|gehe?n?|komme?n?|essen|kochen?|schauen?|gucken?|sehen?|esse|lese|lesen|arbeite\w*|bin|sind|dusche\w*|backe\w*)(?: [\wäöüß]+){0,6}", _I)
+_ABOUT_US = re.compile(r"es (?:zieht|regnet|gewittert|stürmt|schneit|tropft|donnert)(?: [\wäöüß]+){0,3}|(?:ich|wir) (?:will|wollen|möchten?|muss|müssen|fang\w*|gehe?n?|komme?n?|essen|kochen?|schauen?|gucken?|sehen?|esse|lese|lesen|arbeite\w*|bin|sind|dusche\w*|backe\w*)(?: [\wäöüß]+){0,6}", _I)
 
 
 def after_remark(text: str, means_more: re.Pattern) -> str | None:

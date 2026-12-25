@@ -1736,6 +1736,8 @@ class Coordinator:
         source = "Folgebefehl zum letzten Gerät" if continued else "lokales Muster"
         if instant is None and selected is None and not repeat and request is None and self.house.settings.get("brain.quick"):
             understood = slots.understand(norm, self.house, area, self.room_names())
+            if understood is not None and understood.question and slots.no_name(understood, text) and self.house.secrets.has("gemini.api_key"):
+                turn.miss, understood = understood.reason, None
             if understood is not None and understood.question:
                 if understood.choices and understood.command is not None:
                     session.pending = Pending("choose", understood.question, person_id=person_id, lang=lang,

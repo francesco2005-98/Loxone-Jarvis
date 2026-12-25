@@ -375,6 +375,23 @@ _NO_NAMES = frozenset(
     "wieder immer nie mehr dann jetzt gleich".split())
 
 
+def no_name(understood: Understood, said: str) -> bool:
+    """ "Kein", "Zieht", "Brauche": a word the recognition wrote small is no device to ask for. That sentence is for Gemini.
+
+    said is the sentence as it was heard. One without any capital inside tells nothing.
+    """
+    if not (asked := re.match(r"kein Gerät für „(.+)“", understood.reason or "")) or understood.choices:
+        return False
+    first, *others = re.findall(r"[A-Za-zÄÖÜäöüß-]+", said)
+    if not any(w[0].isupper() for w in others):
+        return False
+    capitals = {w.lower() for w in others if w[0].isupper()} | ({first.lower()} - _SMALL_FIRST)
+    return not any(word in capital for word in asked[1].split() for capital in capitals)
+
+
+_SMALL_FIRST = frozenset("kein keine keinen keiner es ich wir du er sie man das die der den mach schalt stell fahr dreh lass bitte im in auf hier da jetzt".split())
+
+
 def _unknown(name: str) -> str:
     """The question for a word that fits no device. A pronoun or a little word is no name to repeat."""
     if set(name.lower().split()) & _NO_NAMES:

@@ -292,3 +292,47 @@ def test_a_reminder_for_a_time_gone_by_says_tomorrow(house_talk):
 
 def test_heating_turned_up_a_little(house_talk):
     assert house_talk("Dreh bitte die Heizung im Bad etwas auf")[1] == [("irc-bad", "setComfortTemperature/23.5")]
+
+
+@pytest.mark.parametrize("text, uuid", [
+    ("Es ist dunkel im Flur", "lc-flur"),
+    ("Kein Licht mehr in der Küche bitte", "lc-kue"),
+    ("Mir wäre es lieber, wenn das Licht im Esszimmer aus wäre", "lc-ess"),
+    ("Sorg bitte dafür, dass im Bad das Licht ausgeht", "lc-bad"),
+    ("Es zieht, mach das Dachfenster zu", "win-dach"),
+    ("Kannst du im Wohnzimmer für etwas mehr Wärme sorgen", "irc-wz"),
+    ("Dreh das Licht im Esszimmer mal ein Stück runter", "lc-ess/masterValue"),
+    ("Lass etwas Sonne ins Büro", "jal-buero"),
+])
+def test_the_place_may_stand_anywhere(house_talk, text, uuid):
+    assert [u for u, _ in house_talk(text)[1]] == [uuid]
+
+
+@pytest.mark.parametrize("text", [
+    "Lass das Licht im Flur an", "Ist es im Büro kalt", "Es ist nicht dunkel im Flur", "Es war dunkel im Flur", "Im Flur ist kein Licht",
+    "Das Licht im Esszimmer blendet nicht", "Sorg dafür, dass das Licht im Bad nicht ausgeht", "Mir wäre lieber, wenn das Licht nicht aus wäre",
+    "Sorg dafür, dass das Hoftor aufgeht", "Ich hätte es lieber, wenn das Garagentor auf wäre", "Mach mal die Garage auf, ich fahr los",
+])
+def test_the_place_may_not_change_the_meaning(house_talk, text):
+    assert not house_talk(text)[1]
+
+
+def test_a_little_word_is_no_device_to_ask_for(house_talk):
+    assert "Gerät" not in house_talk("Im Bad wäre mehr Licht schön gewesen")[0]
+    assert "Spülmaschine" in house_talk("Schalt die Spülmaschine ein")[0]
+
+
+@pytest.mark.parametrize("text, uuid", [
+    ("Mach alles dunkel im Schlafzimmer", "lc-schlaf"),
+    ("Bei mir im Büro ist es eiskalt", "irc-buero"),
+    ("Dreh mal die Musik ein bisschen runter", "zone-wz"),
+    ("Dimme die Küche runter auf dreißig", "lc-kue/masterValue"),
+    ("Nur noch halb so viel Licht im Esszimmer", "lc-ess/masterValue"),
+])
+def test_more_everyday_frames(house_talk, text, uuid):
+    assert [u for u, _ in house_talk(text)[1]] == [uuid]
+
+
+def test_taking_something_off_the_list_again(house_talk):
+    house_talk("Setz Kaffee auf die Liste")
+    assert house_talk("Nimm Kaffee wieder von der Liste")[0] == "Von der Einkaufsliste gestrichen: Kaffee."
