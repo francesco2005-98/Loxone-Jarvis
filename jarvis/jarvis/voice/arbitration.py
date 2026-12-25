@@ -172,6 +172,7 @@ class AreaSession:
     undo: object | None = None
     # The last order with its parts, for "nein, in der Küche" and "und im Flur auch" (see brain/dialog.py). Expires by itself.
     last_order: object | None = None
+    in_plain_words: bool = False  # a sentence put another way is on its way through (brain/blocks.py)
     # How the last sentence was routed (local or Gemini, why, which intent): for the Logs page.
     route: dict = field(default_factory=dict)
 

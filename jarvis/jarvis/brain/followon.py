@@ -44,6 +44,10 @@ def complete(text: str, topic: Topic, rooms) -> str | None:
     if re.search(r"timer\b|^(?:noch|plus) .+ (?:minuten?|stunden?)(?: dazu| mehr| länger)?$", before):
         if re.fullmatch(r"wie (?:lange|lang|viel) (?:läuft|geht|dauert|hat) (?:der|er|es|das)(?: denn)?(?: noch)?", said):
             return "wie lange läuft der timer noch"
+        if said == "wie lange":
+            return "wie lange läuft der timer noch"
+        if match := re.fullmatch(r"(?:(?:mach|mache|bitte|um) )*(?P<x>[\wäöüß]+ (?:minuten?|stunden?|sekunden?)) (?P<way>mehr|länger|weniger|kürzer)", said):
+            return f"{'verkürze' if match['way'] in {'weniger', 'kürzer'} else 'verlängere'} den timer um {match['x']}"
         if match := re.fullmatch(rf"(?:(?:mach|mache) (?P<n>[\wäöüß]+)(?P<unit> minuten?| stunden?)? (?:draus|daraus)|(?:stell|mach) {_IT} auf (?P<n2>[\wäöüß]+)(?P<unit2> minuten?| stunden?)?)", said):
             return f"timer neu auf {match['n'] or match['n2']}{match['unit'] or match['unit2'] or ' minuten'}"
         if match := re.fullmatch(r"(?:noch )?einen(?: weiteren)? (?P<x>(?:für|auf) .+)", said):

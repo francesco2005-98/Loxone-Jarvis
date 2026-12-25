@@ -19,7 +19,7 @@ from ..brain import confirm, fallback, quick, when
 from .. import persona, undo
 from ..brain.household import REPEAT
 from ..brain.orders import words_of
-from ..brain import affair, block_voice, colloquial, dialog, emergency, followon, later, misheard, normalize, saying, slots, spoken
+from ..brain import affair, block_voice, blocks, colloquial, dialog, emergency, followon, later, misheard, normalize, saying, slots, spoken
 from ..brain.gemini import BrainUnavailable, wants_detail
 from ..brain.comfort import FADE, Comfort
 from ..brain.scenes import SceneNames
@@ -1397,11 +1397,29 @@ class Coordinator:
 
     def _as_written(self, area: Area, text: str) -> str:
         """Colloquial spelling, slips of the tongue and reasons out of the way, see brain/spoken.py."""
-        names = self.room_names()
+        names, text = self.room_names(), blocks.titled(blocks.exception(text))
         kids = [room for room in set(names.values()) if "kind" in room.casefold()]
         text = spoken.written(text, names, saying.room_phrase(area.rooms[0]) if area.rooms else "",
                               saying.room_phrase(kids[0]) if len(kids) == 1 else "")
         return spoken.over_there(text, names, saying.room_phrase) or spoken.without_reason(text) or spoken.after_remark(text, dialog.MEANS_MORE) or text
+
+    async def _in_plain_words(self, session, area, text, lang, person_id, origin, followup, hold):
+        """The sentence taken apart into its blocks and put the usual way, None when that leads nowhere either."""
+        if session.in_plain_words or session.pending is not None or session.affair is not None:
+            return None
+        plain = blocks.plain(text, self.house, self.room_names())
+        if plain is None or plain == normalize.basic(text):
+            return None
+        session.in_plain_words, last = True, session.last_order
+        try:
+            result = await self._route_text(session, area, plain, lang, person_id, origin, followup, hold)
+        finally:
+            session.in_plain_words = False
+        if result is None:
+            session.last_order = last
+        else:
+            session.route["plain"] = plain
+        return result
 
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
         text = _POLITE_IF.sub(" ", text).strip(" ,") or text
@@ -1492,7 +1510,8 @@ class Coordinator:
             if lang == "de" and not taught and (bare := misheard.without_lead(text, self.house, area)):
                 self._routed(session, "lokal", "erstes Wort verhört, der Rest ist ein vollständiger Auftrag")
                 text = bare
-            elif lang == "de" and not taught and (order := self._main_clause(area, text)):
+            elif (lang == "de" and not taught and (order := self._main_clause(area, text))
+                  and blocks.plain(text, self.house, self.room_names()) is None):  # "Licht im Bad 50, Flur 20": no remark, an order
                 self._routed(session, "lokal", "Nebenbemerkung überhört, der Auftrag ist vollständig")
                 text = order
             if lang == "de" and not taught and misheard.reports(text) and self._resolve_part(area, None, self.normalized(text)) is not None:
@@ -1701,7 +1720,7 @@ class Coordinator:
             request = block_voice.resolve(self.house.catalog, area, resolved_text)
             resolved_text = self._shared_state(area, resolved_text)
             several = " und " in resolved_text.casefold()
-            if request is None and (several or re.search(r"(?<!\d),(?!\d)", resolved_text)):
+            if request is None and (several or re.search(r"(?<!\d),|,(?!\d)", resolved_text)):
                 try:
                     request = self._combined_lights(area, resolved_text) if several else None
                 except ActionError as exc:
@@ -1741,6 +1760,13 @@ class Coordinator:
             understood = slots.understand(norm, self.house, area, self.room_names())
             if understood is not None and understood.question and slots.no_name(understood, text) and self.house.secrets.has("gemini.api_key"):
                 turn.miss, understood = understood.reason, None
+            two = re.search(r"\d,\s+\D[^,]*\d", text) is not None  # "Licht im Bad 50, Flur 20": never only one half of it
+            if (understood is None or two or understood.question and (not understood.choices or blocks.PLURAL.search(text))) and lang == "de":
+                plain = await self._in_plain_words(session, area, text, lang, person_id, origin, followup, hold)
+                if plain is not None:
+                    return plain
+                if two:
+                    understood = None
             if understood is not None and understood.question:
                 if understood.choices and understood.command is not None:
                     session.pending = Pending("choose", understood.question, person_id=person_id, lang=lang,
@@ -1770,6 +1796,8 @@ class Coordinator:
             if turn.done and self._may_suggest(area):
                 session.suggestion = asyncio.ensure_future(self.house.brain.suggest(turn))
             return instant, turn.done
+        if session.in_plain_words:
+            return None  # Gemini gets the sentence the way it was said, not the way it was put.
         self._routed(session, "gemini", turn.miss or ("kein lokales Muster passt" if command is None
                                                       else "lokal erkannt, aber nicht ausführbar"), command)
         turn.later = turn.later or self.house.orders.not_now(turn)

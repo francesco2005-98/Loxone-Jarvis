@@ -200,6 +200,8 @@ def understand(text: str, house: "House", area: "Area", room_names: dict[str, st
         return _status(text, words, house, area, rooms, groups, content)
     if _HOW.match(text) or re.match(r"(?:welche\w*|was|wer|wen|wem|wo|wohin|woher)\b", text):
         return None
+    if re.search(r"\b(?:ist|sind|steht|stehen|liegt|war|waren)\b", text) and re.search(r"\d", text) and "zu" not in words:
+        return None  # "Im Büro sind es 20 Grad" tells how it is.
     return _order(text, words, house, area, rooms, unknown_places, groups, content)
 
 

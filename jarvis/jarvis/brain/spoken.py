@@ -111,7 +111,7 @@ _WRITTEN: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(pattern, _I), s
     (r"\b(nörd|süd|öst|west)liche[nr]? (jalousie|rollladen|rollo|raffstore)\b", lambda m: f"{m[2].capitalize()} {m[1].capitalize().replace('Ö', 'O').replace('Nörd', 'Nord')}"),
     # ---- fractions and halves
     (r"\bauf (?:drei viertel|dreiviertel)(?=[.!?]*$| (?:runter|hoch|zu|auf|stellen|dimmen|fahren)\b)", "auf 75 Prozent"),
-    (r"\bauf (?:ein(?:en?)? )(viertel|drittel)(?= |[.!?]*$)", lambda m: f"auf {'25' if m[1].lower() == 'viertel' else '33'} Prozent"),
+    (r"\bauf (?:ein(?:en?)? )(viertel|drittel)(?! stunde)(?= |[.!?]*$)", lambda m: f"auf {'25' if m[1].lower() == 'viertel' else '33'} Prozent"),
     (r"\bauf die hälfte\b(?! der)", "auf 50 Prozent"),
 ))
 # "Wenn ich Schmökerzeit sage, aktiviere Szene Lesen" teaches a word. It is no condition and never an order for now.

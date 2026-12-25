@@ -37,7 +37,7 @@ _NAMED = re.compile(rf"{_SET_VERB}{_ART}(?!(?:einen|den|ein|nen|noch) ?)(?P<name
                     rf"{_SET_VERB}{_ART}timer (?P<name3>[a-zäöüß]{{3,20}}) (?:auf )?(?P<span3>{_SPAN})")
 _ANOTHER = re.compile(rf"{_SET_VERB}(?:noch einen|(?:einen |den )?(?:neuen|weiteren|zweiten|kurzen)) timer (?:auf|für|über|von) (?P<span>{_SPAN})(?: (?:stellen|starten))?")
 _NO_NAME = {"neuen", "neuer", "weiteren", "weiterer", "zweiten", "zweiter", "kurzen", "kurzzeit", "count", "einen", "den", "ein", "auf", "für", "über", "von", "mit",
-            "der", "die", "das", "stelle", "stell", "halbe", "eine"}
+            "der", "die", "das", "stelle", "stell", "halbe", "eine", "unseren", "unserer", "unser", "mein", "meiner", "dieser", "diesen", "sämtliche", "alle"}
 _SEVERAL = {"nudel": "Nudeln", "kartoffel": "Kartoffeln", "ei": "Eier"}
 _NAME = r"(?:(?:die|den|das|der|dem) )?(?P<name>[a-zäöüß]{3,20}?)"
 _LEFT = re.compile(rf"wie (?:lange|lang|viel zeit) (?:(?:noch|ist|sind|hat|haben|dauert|dauern|brauchen|braucht|müssen|muss|läuft|geht|es|das|denn|wir) )*(?:bei |für |beim |bis (?:zu )?)?{_NAME}"
