@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .. import persona
-from .arbitration import SAME_CALL_S, Earshot
+from .arbitration import SAME_CALL_S, Earshot, Phase
 
 if TYPE_CHECKING:
     from ..house import House
@@ -47,6 +47,8 @@ SILENT_S = 2.2
 COMPARE_MS = 180
 # So long after its last sound a stream still counts for the comparison: the louder board may have been faster.
 RECENT_S = 3.0
+# How long a question can be answered (handle_text of the coordinator drops it after that).
+QUESTION_S = 30.0
 TORN = "Verzeihung, die Verbindung zum Mikrofon ist abgerissen. Bitte sagen Sie es noch einmal."
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{1,62}$")
 
@@ -447,12 +449,38 @@ class MicManager:
         coordinator = self.house.coordinator
         if coordinator.runs.get(mic.id) is not run or run.state != "listening":
             return
-        addressed = run.kind == "command" or run.named or coordinator.session(run.area_id).expects_reply()
-        await coordinator.on_stop(mic, True)
+        session = coordinator.session(run.area_id)
+        asked = session.expects_reply()
+        addressed = run.kind == "command" or run.named or asked
+        if asked:
+            coordinator._replace_run(mic.id)
+            session.release()  # The question stays open for the answer said again.
+            coordinator._phase(run.area_id)
+        else:
+            await coordinator.on_stop(mic, True)
         self.send(mic, "RUN_END")
         coordinator._nothing(mic, "Ton vom Mikrofon mitten im Satz verloren", "Das WLAN am Mikrofon hatte eine Lücke.")
-        if addressed:
+        if asked:
+            await self._ask_again(run, session)
+        elif addressed:
             coordinator._tell(run.area_id, TORN)
+
+    async def _ask_again(self, run: Any, session: Any) -> None:
+        coordinator, area = self.house.coordinator, self.house.areas.get(run.area_id)
+        if area is None:
+            return
+        line, gen = persona.voiced(TORN), coordinator._generation(area.id)
+        coordinator._note_said(area.id, line)
+        await self.house.speech.say(line, "de", [area])
+        if not coordinator._fresh(area.id, gen) or session.phase != Phase.IDLE:
+            return  # Somebody said "Jarvis" meanwhile.
+        seconds = float(self.house.settings.get("voice.followup_s")) or 8
+        if session.pending is not None:
+            seconds = min(seconds, session.pending.created + QUESTION_S - time.monotonic())
+        if seconds < 1:
+            session.reset()
+            return
+        await coordinator._await_reply(area, run, seconds)
 
     async def yield_to(self, mic: Mic, run: Any, area_id: str) -> None:
         coordinator = self.house.coordinator
