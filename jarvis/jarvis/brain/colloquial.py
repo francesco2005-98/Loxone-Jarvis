@@ -32,7 +32,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"(?:mach|mache)(?: es)? {in}(?: es)?(?: wieder)? (?:dunkel|finster)", "licht {in} aus"),
     (r"(?:ich|wir) (?:möchten?|will|wollen|brauch(?:e|en)?|hätten? gern|hätten? gerne) {in} (?:das )?licht(?: haben| an)?", "licht {in} an"),
     (r"(?:es ist )?{in}(?: ist es)?(?: {very})* zu (?:dunkel|finster|düster)", "{in} ist es zu dunkel"),
-    (r"(?:es ist )?{in}(?: ist es)?(?: {very})* (?:dunkel|finster|düster|zappenduster|stockdunkel)", "licht {in} an"),
+    (r"(?:es ist )?{in}(?: ist es)?(?: {very})* (?:dunkel|finster|düster|zappenduster|stockdunkel)", "~licht {in} an"),
     (r"ich seh(?:e)? {in}(?: ja| gar| fast| überhaupt)* (?:nichts|nix|kaum was|kaum etwas)(?: mehr)?", "licht {in} an"),
     (r"{in} (?:sieht man|sehe ich|seh ich|sehen wir)(?: ja| gar| fast| überhaupt)* (?:nichts|nix|kaum was|kaum etwas)(?: mehr)?", "licht {in} an"),
     (r"(?:lass|lasse) {in} das licht (?:an|angehen)", "licht {in} an"),
@@ -57,8 +57,8 @@ _RULES: tuple[tuple[str, str], ...] = (
     # ---- heating
     (r"{in} (?:soll|sollte|sollen)(?: es| er| sie)? {n} grad(?: warm)?(?: haben| sein| werden)?", "{in} auf {n} grad heizen"),
     (r"(?:{ask} )?(?:die heizung |die temperatur )?{in} auf {n} grad (?:stellen|heizen|machen|drehen|setzen)", "{in} auf {n} grad heizen"),
-    (r"{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|eiskalt|arschkalt|saukalt)", "{in} ist es zu kalt"),
-    (r"{in} ist es(?: {very})* (?P<k>warm|heiß|stickig warm)", "{in} ist es zu warm"),
+    (r"{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|eiskalt|arschkalt|saukalt)", "~{in} ist es zu kalt"),
+    (r"{in} ist es(?: {very})* (?P<k>warm|heiß|stickig warm)", "~{in} ist es zu warm"),
     (r"(?:dreh|drehe|mach|mache|stell|stelle) die heizung {in}(?: (?P<a>{bit}))? (?:hoch|höher|rauf|stärker|wärmer)", "mach es {in} {a} wärmer"),
     (r"(?:dreh|drehe) die heizung {in}(?: (?P<a>{bit}))? auf", "mach es {in} {a} wärmer"),  # "Stell die Heizung im Bad auf" is half a sentence.
     (r"(?:dreh|drehe|mach|mache|stell|stelle) die heizung {in}(?: (?P<a>{bit}))? (?:runter|herunter|zurück|niedriger|tiefer|schwächer|kälter)", "mach es {in} {a} kälter"),
@@ -137,15 +137,15 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"(?:{in}|{room})(?: um)? {n} grad (?P<more>mehr|weniger|wärmer|kälter|kühler|runter|hoch|rauf|höher)", "heizung {in} um {n} grad {more}"),
     (r"(?:{in}|{room}) (?:soll|sollte|kann|bitte) auf {n} grad(?: (?:runter|hoch|rauf|gehen))?", "heizung {in} auf {n} grad"),
     (r"{n} grad (?:reichen|reicht|genügen|sind genug)(?: (?:mir|uns))?(?: {in})?|{in2} (?:reichen|genügen)(?: mir| uns)? {n2} grad", "heizung {in} auf {n} grad"),
-    (r"bei (?:mir|uns) {in} ist es(?: {very})* (?:kalt|kühl|frisch|eisig|eiskalt|saukalt)", "{in} ist es zu kalt"),
-    (r"bei (?:mir|uns) {in} ist es(?: {very})* (?:warm|heiß)", "{in} ist es zu warm"),
+    (r"bei (?:mir|uns) {in} ist es(?: {very})* (?:kalt|kühl|frisch|eisig|eiskalt|saukalt)", "~{in} ist es zu kalt"),
+    (r"bei (?:mir|uns) {in} ist es(?: {very})* (?:warm|heiß)", "~{in} ist es zu warm"),
     (r"(?:{in} ist(?: es)? (?:mir|uns)|(?:mir|uns) ist(?: es)? {in2})(?: {very})* (?:kalt|kühl|frisch)(?: (?:zum|um zu) \w+)?", "{in} ist es zu kalt"),
     (r"(?:{in} ist(?: es)? (?:mir|uns)|(?:mir|uns) ist(?: es)? {in2})(?: {very})* (?:warm|heiß)(?: (?:zum|um zu) \w+)?", "{in} ist es zu warm"),
     (r"(?:heiz|heize) (?:{in}|{room}) auf {n}(?: grad)?(?: hoch| vor| auf)?|(?:{ask} )?(?:{in2}|{room2}) auf {n2}(?: grad)? (?:hochheizen|vorheizen|aufheizen)", "{in} auf {n} grad heizen"),
     (r"(?:{room}|{in})(?: es)? (?:könnte|dürfte|sollte)(?: es)?(?: ruhig| gern| gerne| schon)*(?: (?P<a>{bit}))? (?P<s>wärmer|kälter|kühler|heller|dunkler) (?:sein|werden)", "mach es {in} {a} {s}"),
     (r"(?:{ask} |sorg |sorge )?{in} für (?:(?P<a>{bit}) )?mehr (?P<w>wärme|licht)(?: sorgen)?", "mach es {in} {a} {w}"),
     (r"(?:mach|mache|heiz|heize) (?:{in}|{room})(?: {very})* warm|(?:heiz|heize) {in2} ein", "mach es {in} wärmer"),
-    (r"{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|warm|heiß) (?:zum|um zu) \w+", "{in} ist es zu {k}"),
+    (r"{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|warm|heiß) (?:zum|um zu) \w+", "~{in} ist es zu {k}"),
     (r"(?!.*\b(?:viel|sehr|total|richtig)\b)(?:mir|uns) ist(?: es)?(?: hier)?(?: {very})* (?:kalt|kühl|frisch|eisig|eiskalt)(?: hier)?(?: drin| drinnen)?", "mir ist kalt"),
     (r"(?!.*\b(?:viel|sehr|total|richtig)\b)(?:mir|uns) ist(?: es)?(?: hier)?(?: {very})* (?:warm|heiß)(?: hier)?(?: drin| drinnen)?", "mir ist zu warm"),
     (r"(?:ist|wird) das (?:{very} )*(?:kalt|kühl|frisch|eisig|eiskalt)(?: hier)?(?: drin| drinnen)?", "!mir ist kalt"),
@@ -228,6 +228,18 @@ def _compile() -> list[tuple[re.Pattern, str]]:
 _PATTERNS = _compile()
 
 
+def _complains(text: str) -> bool:
+    """ "Im Bad ist es viel zu warm" wants something, "Im Bad ist es schön warm" and "ist es warm" only tell. Dark and cold are complaints by themselves."""
+    text = re.sub(r"\bbei (?:mir|uns)\b", "", text)
+    if re.search(r"(?<!ganz )\bschön\b|\bangenehm", text):
+        return False
+    return bool(re.search(r"\b(?:zu|viel|sehr|mir|uns|so|ganz schön|heiß|stickig|finster|düster|dunkel|kalt|kühl|frisch|\w{3,}(?:kalt|dunkel|duster)|eisig)\b", text))
+
+
+# "Ist das warm" may be a question. With a sigh, an exclamation mark or "so" it is none.
+_MOANS = re.compile(r"^[^?]*!|^(?:p+u+h+|b+o+a+h*|b+r+|o+h+|a+h+|u+h+|h+u+|uff|mann|mensch|ey|man|junge|alter|gott|meine güte)\b[^?]*$|^[^?]*\bist das (?:so|echt|aber|viel zu|zu|sehr|ganz schön|richtig|total|ziemlich|schön)\b[^?]*$", re.I)
+
+
 def _whole(text: str, rules: list[tuple[re.Pattern, str]], phrase, asked: bool = False, alone: bool = True) -> str | None:
     for pattern, meaning in rules:
         match = pattern.fullmatch(text)
@@ -235,6 +247,10 @@ def _whole(text: str, rules: list[tuple[re.Pattern, str]], phrase, asked: bool =
             continue
         if meaning.startswith("="):
             if not alone:
+                continue
+            meaning = meaning[1:]
+        if meaning.startswith("~"):
+            if not _complains(text):
                 continue
             meaning = meaning[1:]
         if meaning.startswith("!"):
@@ -280,13 +296,13 @@ def _orders(words: str) -> list[str]:
     return list(dict.fromkeys((words, f"{places[0]} {front}", f"{first} {places[0]} {others}".strip(), f"{rest} {places[0]}")))
 
 
-def meant(text: str, rooms: dict[str, str], keep: frozenset[str] = frozenset()) -> str | None:
-    """The sentence as Jarvis knows it, or None when it is not one of these."""
-    return _meant(text, tuple(sorted(rooms.items())), keep)
+def meant(text: str, rooms: dict[str, str], keep: frozenset[str] = frozenset(), heard: str = "") -> str | None:
+    """The sentence as Jarvis knows it, or None when it is not one of these. heard: with the "Puh" that text may have lost."""
+    return _meant(text, tuple(sorted(rooms.items())), keep, _MOANS.search(heard or text) is not None)
 
 
 @lru_cache(maxsize=512)
-def _meant(text: str, named: tuple[tuple[str, str], ...], keep: frozenset[str]) -> str | None:
+def _meant(text: str, named: tuple[tuple[str, str], ...], keep: frozenset[str], sighed: bool) -> str | None:
     rooms = dict(named)
     rules, spoken = _PATTERNS, sorted(rooms, key=len, reverse=True)
     marks = {name: f"zz{chr(97 + i // 26 % 26)}{chr(97 + i % 26)}" for i, name in enumerate(spoken)}
@@ -311,7 +327,7 @@ def _meant(text: str, named: tuple[tuple[str, str], ...], keep: frozenset[str]) 
         form = re.sub(rf"^{normalize.WAKE}\b\s*|\s*\b{normalize.WAKE}$", "", form)
         words = marked(" ".join(_WEAK_WORDS.sub(" ", form).split()))
         for order in _orders(words):
-            if (whole := _whole(order, rules, phrase, "?" in text)) is not None:
+            if (whole := _whole(order, rules, phrase, not sighed)) is not None:
                 return named_again(whole)
     if apart != text:
         return apart

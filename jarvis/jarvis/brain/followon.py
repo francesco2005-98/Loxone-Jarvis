@@ -10,12 +10,12 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from . import dialog
+from . import colloquial, dialog
 
 _LIST = re.compile(r"\b((?:einkaufs|to[ -]?do[ -]?|bau|pack|geschenke)?liste|einkaufszettel)\b")
 _ASKED = re.compile(r"(?:ist|war|steht) (?P<thing>(?:das|der|die) [\wäöüß-]+(?: (?:im|in der|am) [\wäöüß-]+)?)(?: (?:noch|gerade|eigentlich|schon))* (?:offen|zu|auf|geschlossen|an|aus|abgeschlossen|scharf)")
+_ITEM = rf"[a-zäöüß]*{colloquial._GROCERIES}"
 _IT = r"(?:es|das|den|sie|ihn|die)"
-_HOUSE_WORD = re.compile(r"\b(?:\w*licht\w*|lampen?|rollos?|\w*jalousien?|raffstores?|heizung|musik|radio|timer|wecker|tor|garage|alarm\w*|an|aus|auf|zu|hoch|runter|ich|du|er|sie|es|wir|ihr|das|ist|sind|hat|haben|war)\b")
 
 
 @dataclass
@@ -28,6 +28,20 @@ class Topic:
     def valid(self, person_id: str | None, area_id: str) -> bool:
         return (time.monotonic() - self.at < dialog.VALID_S and self.area_id == area_id
                 and (person_id is None or self.person_id is None or self.person_id == person_id))
+
+
+_COURTESY = re.compile(r"(?:danke|dankeschön|vielen|dank|schön|sehr|okay|ok|gut|alles|klar|super|prima|toll|perfekt|aha|ach|so|ja|mhm|bitte|wie|nochmal|noch|mal|und|verstanden|in|ordnung)(?: |$)")
+
+
+def courtesy(text: str) -> bool:
+    """ "Danke" and "Wie bitte?": an answer, but about nothing."""
+    said = dialog.plain(text)
+    return bool(said) and not _COURTESY.sub("", said).strip()
+
+
+def _goods(said: str) -> str | None:
+    """ "zwei Flaschen Milch": what somebody buys. "Oma kommt" and "was" are none, and any other word may be talk."""
+    return said if re.fullmatch(rf"(?:(?:noch|\d+|ein(?:e|en)?|zwei|drei|vier|fünf|sechs|etwas|frische[rs]?|liter|flaschen?|packung(?:en)?|dosen?|gläser|glas|kilo|pfund|die|den|das) )*{_ITEM}(?: und {_ITEM})*", said) else None
 
 
 def topic_free(text: str) -> str:
@@ -44,6 +58,8 @@ def complete(text: str, topic: Topic, rooms) -> str | None:
     if re.search(r"timer\b|^(?:noch|plus) .+ (?:minuten?|stunden?)(?: dazu| mehr| länger)?$", before):
         if re.fullmatch(r"wie (?:lange|lang|viel) (?:läuft|geht|dauert|hat) (?:der|er|es|das)(?: denn)?(?: noch)?", said):
             return "wie lange läuft der timer noch"
+        if said == "wie lange noch":
+            return said  # Understood as it is, and still about the timer.
         if said == "wie lange":
             return "wie lange läuft der timer noch"
         if match := re.fullmatch(r"(?:(?:mach|mache|bitte|um) )*(?P<x>[\wäöüß]+ (?:minuten?|stunden?|sekunden?)) (?P<way>mehr|länger|weniger|kürzer)", said):
@@ -61,9 +77,9 @@ def complete(text: str, topic: Topic, rooms) -> str | None:
         dative = f"der {found[1]}" if "liste" in found[1] else f"dem {found[1]}"
         if re.fullmatch(r"was (?:fehlt|steht|ist|brauchen wir)(?: da| denn)?(?: noch| sonst noch| alles)*(?: drauf| darauf)?", said):
             return f"was steht auf {dative}"
-        if (match := re.fullmatch(r"(?P<x>(?:[\wäöüß-]+ ){1,4})(?:auch(?: noch)?|noch(?: dazu)?|dazu)", said)) and not _HOUSE_WORD.search(match["x"]):
+        if (match := re.fullmatch(r"(?P<x>(?:[\wäöüß-]+ ){1,4}?)(?:auch(?: noch)?|noch(?: dazu)?|dazu)", said)) and _goods(match["x"].strip()):
             return f"setz {match['x'].strip()} auf {name}"
-        if (match := re.fullmatch(r"\W*[Uu]nd (?:noch |auch )?(?P<x>[A-ZÄÖÜ][\wäöüß-]+(?: und [A-ZÄÖÜ][\wäöüß-]+)?)[.!]*", topic_free(text))) and not _HOUSE_WORD.search(match["x"].lower()):
+        if (match := re.fullmatch(r"\W*[Uu]nd (?:noch |auch )?(?P<x>[A-ZÄÖÜ][\wäöüß-]+(?: und [A-ZÄÖÜ][\wäöüß-]+)?)[.!]*", topic_free(text))) and _goods(match["x"].lower()):
             return f"setz {match['x']} auf {name}"
         if match := re.fullmatch(r"(?:streich|streiche|lösch|lösche|nimm) (?:das |den |die )?(?P<x>[\wäöüß-]+)(?: wieder)?(?: (?:runter|weg|raus))?", said):
             if not _LIST.search(match["x"]) and match["x"] not in {"liste", "wecker", "timer", "alles", "es", "wieder"}:

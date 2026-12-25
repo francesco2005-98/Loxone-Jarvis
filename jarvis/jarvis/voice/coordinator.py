@@ -1461,8 +1461,10 @@ class Coordinator:
             self._routed(session, "lokal", "Ja ohne offene Frage")
             return ("Im Moment ist nichts offen, das ich bestätigen könnte." if lang == "de"
                     else "There is nothing waiting for a yes at the moment."), []
-        began, clock = time.monotonic(), time.time()
+        began, clock, topic = time.monotonic(), time.time(), session.topic
         result = await self._route_text(session, area, text, lang, person_id, origin, followup, hold)
+        if not result[0]:
+            session.topic = topic  # Not meant for Jarvis.
         if result[1] and session.undo is not None and session.undo.at < began:
             session.undo = None  # Something else was changed since: "rückgängig" must not reach past it.
         if result[1]:
@@ -1549,9 +1551,14 @@ class Coordinator:
         """Colloquial spelling, slips of the tongue and reasons out of the way, see brain/spoken.py."""
         names, text = self.room_names(), blocks.titled(blocks.exception(later.whole_question(text)))
         kids = [room for room in set(names.values()) if "kind" in room.casefold()]
+        text = spoken.a_bit(text)
         text = spoken.written(text, names, saying.room_phrase(area.rooms[0]) if area.rooms else "",
                               saying.room_phrase(kids[0]) if len(kids) == 1 else "")
         return spoken.over_there(text, names, saying.room_phrase) or spoken.without_reason(text) or spoken.after_remark(text, dialog.MEANS_MORE) or text
+
+    def _names_device(self, area: Area, text: str) -> bool:
+        """Something in this house that the sentence could have switched."""
+        return blocks.names_device(text, self.house, self.room_names()) or self._resolve_part(area, None, self.normalized(text)) is not None
 
     async def _in_plain_words(self, session, area, text, lang, person_id, origin, followup, hold):
         """The sentence taken apart into its blocks and put the usual way, None when that leads nowhere either."""
@@ -1572,28 +1579,36 @@ class Coordinator:
         return result
 
     async def _route_text(self, session, area, text, lang, person_id, origin, followup, hold):
+        # An answer is weighed as it was heard. "Ja klar, ich komme gleich runter" is no yes, though the shortened sentence is one.
+        heard = text
         text = _POLITE_IF.sub(" ", text).strip(" ,") or text
         text = _GREETED.sub("", spoken.without_name(text, JARVIS_WORD if persona.active() == persona.JARVIS else FRIDAY_WORD))
         if lang == "de":
             text = self._as_written(area, text)
             text = misheard.as_order(text)
-            topic, session.topic = getattr(session, "topic", None), followon.Topic(text, person_id, area.id)
+            topic, session.topic = session.topic, followon.Topic(text, person_id, area.id)
             if (topic is not None and session.pending is None and session.affair is None and topic.valid(person_id, area.id)
                     and (whole := followon.complete(text, topic, self.room_names())) is not None):
                 text = whole
                 topic.at = time.monotonic()
                 session.topic = topic  # Still the same subject: "Wie lange noch", "Und jetzt?"
-            elif topic is not None and len(text.split()) < 4 and session.pending is None and not re.search(r"\b(?:heller|dunkler|wärmer|kälter|kühler|leiser|lauter)\b", text, re.I):
-                session.topic = topic  # "Wie lange noch" and "Danke" name no subject of their own. The two minutes run on.
+            elif topic is not None and followon.courtesy(text):
+                session.topic = topic  # "Danke" and "Wie bitte" name no subject. Everything else that is answered does.
             if session.pending is None and session.affair is None and self.house.settings.get("brain.quick"):
-                if (meant := colloquial.meant(text, self.room_names(), self._own_words())) and not self._taught(area, text):
+                if (why := spoken.no_step(text)) and not self._taught(area, text) and self._names_device(area, text):
+                    self._routed(session, "lokal", "kein Schritt möglich, nichts geschaltet")
+                    return why, []
+                if misheard.tells_state(text) and not self._taught(area, text) and self._names_device(area, text):
+                    self._routed(session, "lokal", "Feststellung, nichts geschaltet")
+                    return "Das klang nach einer Feststellung, nicht nach einem Auftrag. Ich habe nichts geschaltet.", []
+                if (meant := colloquial.meant(text, self.room_names(), self._own_words(), heard)) and not self._taught(area, text):
                     text = meant
         if lang == "de" and REPEAT.match(words_of(text)) and (said := session.last_spoken or self._recent_said(area.id)):
             # A question that is still open stays open.
             self._routed(session, "lokal", "letzten Satz wiederholt")
             return said, []
         if (session.pending is not None and session.pending.kind == "skill_timer"
-                and self.house.skills.yes_or_no(text) == confirm.Answer.UNCLEAR):
+                and self.house.skills.yes_or_no(heard) == confirm.Answer.UNCLEAR):
             session.pending = None  # Only a suggestion: the next question takes its usual way.
         last, session.last_order = session.last_order, None
         if session.pending is None and session.affair is None and self.house.settings.get("brain.quick"):
@@ -1617,6 +1632,7 @@ class Coordinator:
                     return "Das lässt sich gerade nicht ausführen. Ein Gerät dafür ist nicht mehr freigegeben.", []
                 reply = await self._run_plan(turn, steps)
                 self._routed(session, "lokal", "eigener Satz des Haushalts")
+                session.pending = turn.pending  # "Unter 12 Grad?" waits for its answer.
                 _remember(session, text, reply)
                 return reply, turn.done
             turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin, session=session)
@@ -1721,14 +1737,14 @@ class Coordinator:
         if session.pending is not None:
             pending: Pending = session.pending  # type: ignore[assignment]
             session.pending = None
-            answer = confirm.classify(text)
+            answer = confirm.classify(heard)
             if answer == confirm.Answer.NO and lang == "de" and (order := self._other_wish(area, text, pending)):
                 # "Nein, mach lieber das Licht an": the question is answered and there is a new order.
                 return await self._route_text(session, area, order, lang, person_id, origin, followup, hold)
             if pending.kind == "offer" and answer == confirm.Answer.UNCLEAR:
-                answer = _offer_answer(text)
+                answer = _offer_answer(heard)
             if pending.kind == "skill_timer":
-                answer = self.house.skills.yes_or_no(text)
+                answer = self.house.skills.yes_or_no(heard)
             if pending.kind in ("learn_scene", "learn_routine", "clear_rules", "clear_list", "skill_timer"):
                 if answer == confirm.Answer.YES:
                     if pending.kind in ("clear_list", "skill_timer"):
@@ -1742,7 +1758,7 @@ class Coordinator:
                 # A new command also ends a lesson about a scene name.
             elif pending.kind == "house":
                 if answer == confirm.Answer.UNCLEAR and not pending.state.get("strict"):
-                    answer = _offer_answer(text)
+                    answer = _offer_answer(heard)
                 if answer == confirm.Answer.YES:
                     turn = Turn(area=area, lang=lang, text=text, person_id=person_id, origin=origin, session=session)
                     reply = await self.comfort.confirmed(pending.state, turn)
@@ -1793,8 +1809,8 @@ class Coordinator:
                 return ("Abgebrochen." if lang == "de" else "Cancelled."), []
             elif _hush(text):
                 return ("Abgebrochen." if lang == "de" else "Cancelled."), []
-            if pending.kind not in ("offer", "gap", "choose") and lang == "de" and confirm.agrees(text):
-                # "Mach das" could be the rest of another order. The question stays open for a clear answer.
+            if pending.kind not in ("offer", "gap", "choose") and lang == "de" and (confirm.agrees(heard) or confirm.agrees(text)):
+                # "Mach das" could be the rest of another order, "Ja klar, ich komme" was said to somebody else. The question stays open for a clear answer.
                 session.pending = pending
                 self._routed(session, "lokal", "Zustimmung nicht eindeutig, nichts ausgeführt")
                 return "Dafür brauche ich ein klares Ja oder Nein.", []

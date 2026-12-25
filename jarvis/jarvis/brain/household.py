@@ -175,7 +175,7 @@ class Household:
             return f"Von der {name} gestrichen: {overview.joined(gone, 9)}."
         for pattern in _LIST_ADD:
             if match := pattern.match(text):
-                if re.search(r"\b(?:nicht|kein\w*|wenn|warum|wieso|welche\w*|ich|du|er|wir|mich|dich|uns|ihn|stehe|steht|stehen)\b", match["items"]):
+                if re.search(r"\b(?:nicht|kein\w*|wenn|warum|wieso|welche\w*|ich|du|er|wir|mich|dich|uns|ihn|stehe|steht|stehen|ist|sind|war|hat|habe|hast|haben|wer|schreibt|setzt|packt|legt)\b", match["items"]):
                     return None
                 if re.search(r"(?:^|\bund )(?:setz|schreib|pack|notier|mach|schalt|stell|fahr|spiel|dreh|dimm|öffne|schließ|erinner|streich|lösch)\w*\b", match["items"]):
                     return None  # Two orders in one sentence.
