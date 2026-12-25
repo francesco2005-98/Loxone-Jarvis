@@ -65,7 +65,7 @@ def test_two_answers_at_once_are_never_mixed(home):
     other = [0.02, words("[Antwort] Zweitens eins. "), 0.05, words("Zweitens zwei. "), end()]
     for _ in range(3):
         home[0].brain.quota.reset()
-        said = ask(home, MOON, main=[mine], spare=[other]).said.replace("Einen Moment, Sir. Ich schaue das nach.", "").strip()
+        said = ask(home, MOON, main=[mine], spare=[other]).said.replace("Einen Moment, Sir.", "").strip()
         assert said in ("Erstens eins. Erstens zwei.", "Zweitens eins. Zweitens zwei.")
 
 

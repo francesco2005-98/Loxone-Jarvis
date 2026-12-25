@@ -3230,7 +3230,7 @@ def hold_line(lang: str, anrede: str | None) -> str:
     """One short sentence, always the same words, so the voice is already on disk."""
     if lang == "en":
         return f"One moment{', ' + anrede if anrede else ''}. I'll look that up."
-    return f"Einen Moment{', ' + anrede if anrede else ''}. Ich schaue das nach."
+    return f"Einen Moment{', ' + anrede if anrede else ''}."
 
 
 def _echo(heard: str, spoken: str, shortest: int = 8) -> bool:

@@ -127,7 +127,9 @@ class MiniserverClient:
         seconds = max(0, int(time.time() - self.disconnected_at))
         if lang == "en":
             return f"Last known reading. Offline for {seconds} seconds. {reading}"
-        return f"Letzter bekannter Stand. Seit {seconds} Sekunden ohne Verbindung. {reading}"
+        size, one, many = next(u for u in ((86400, "einem Tag", "Tagen"), (3600, "einer Stunde", "Stunden"), (60, "einer Minute", "Minuten"), (1, "einer Sekunde", "Sekunden")) if seconds >= u[0] or u[0] == 1)
+        count = seconds // size
+        return f"Letzter bekannter Stand. Seit {one if count == 1 else f'{count} {many}'} ohne Verbindung. {reading}"
 
     def state(self, control_uuid: str, name: str) -> Any:
         control = self.structure.controls.get(control_uuid)
