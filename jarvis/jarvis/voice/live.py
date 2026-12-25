@@ -48,6 +48,9 @@ EARLY_CHECKS_MS = (700, 1400)
 SPECULATE_MS = 250
 # The loudspeaker of the device still rings this long after an answer.
 TAIL_S = 0.3
+# The browser hears of a sound this large before it comes: on a slow line nothing else gets through meanwhile, and the
+# page would take the silence for a dead line.
+ANNOUNCED_BYTES = 20_000
 
 
 def early_model(model: str) -> str:
@@ -210,6 +213,9 @@ class LiveSession:
 
     async def send(self, message: dict) -> None:
         async with self._send_lock:
+            size = len(message.get("audio") or "")
+            if size > ANNOUNCED_BYTES:
+                await self._send({"type": "sending", "bytes": size})
             await self._send(message)
 
     async def command(self, message: dict) -> None:
