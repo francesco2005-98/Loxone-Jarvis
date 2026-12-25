@@ -244,8 +244,11 @@ _HYPHEN_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Names of letters a natural voice slurs into a word: "LED" came out as "Edi", "WLAN" as "wir lernen".
-_SPELLED = re.compile(r"\b(LED|WLAN|ORF|ARD|USB)(s?)\b")
+# What the natural voices read wrongly, heard with several of them: "LED" came out as "Edi", "WLAN" as "wir lernen",
+# "Jalousien" with a German J.
+_RESPELLED = {"WLAN": "Weh-Lan", "WC": "Weh-Zeh", "LED": "L-E-D", "ORF": "O-R-F", "ARD": "A-R-D", "USB": "U-S-B",
+              "Homeoffice": "Home-Office", "Jalousie": "Schalusie", "jalousie": "schalusie"}
+_RESPELL = re.compile(r"\b(WLAN|WC|LED|ORF|ARD|USB|Homeoffice)(?=s?\b)|(Jalousie|jalousie)(?=n?\b)")
 
 
 def pronounce(text: str, lang: str) -> str:
@@ -261,7 +264,7 @@ def plain(text: str, lang: str) -> str:
     text = _BLOCK.sub("", compose(text))
     if lang == "en" or not text:
         return text
-    return _SPELLED.sub(lambda m: ("Weh-Lan" if m[1] == "WLAN" else "-".join(m[1])) + m[2], figures(_SPOTS.sub(r"-\1", spoken(addresses(text)))))
+    return _RESPELL.sub(lambda m: _RESPELLED[m[0]], figures(_SPOTS.sub(r"-\1", spoken(addresses(text)))))
 
 
 def compose(text: str) -> str:

@@ -129,10 +129,13 @@ _MAIL = re.compile(rf"(?<![a-z0-9._+-])([a-z0-9._+-]{{1,64}})@({_HOST})\b", re.I
 _WEB = re.compile(rf"(?:\bhttps?://|\bwww\.)([a-z0-9-]{{1,60}}(?:\.[a-z0-9-]{{1,60}}){{0,6}})(?::(\d+))?(?:/[^\s,;!?]*[^\s,;!?.])?/?|(?<![\w.-])({_HOST})\b(?:/[^\s,;!?]*[^\s,;!?.])?", re.I)
 _IP = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d]|\.\d)(?::(\d+))?")
 _PHONE = re.compile(r"(?<![\w.,:])(?:(?:\+\d{2}|0\d{2,5})(?:[ /-]{1,3}\d{2,}){1,5}|0\d{7,14})(?![\w]|[.,:]\d)")
-_PARTS = {"2": "halb", "3": "Drittel", "4": "Viertel", "5": "Fünftel", "8": "Achtel", "10": "Zehntel"}
-_SMALL = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
+_PARTS = {"3": "Drittel", "4": "Viertel", "5": "Fünftel", "8": "Achtel", "10": "Zehntel"}
+_SMALL = str.maketrans({"½": "12", "¼": "14", "¾": "34", "⅓": "13", "⅔": "23", "⅛": "18"})
+_GLYPH = re.compile(r"(\d ?)?([½¼¾⅓⅔⅛])(?= ?(\w+)?)")
 _HALVES = re.compile(r"(?<![\d.,/])(\d{1,2}) 1/2(?![\d/])")
-_FRACTION = re.compile(r"(?<![\d.,/])(\d) ?/ ?(2|3|4|5|8|10)(?= (?:der|des|vom|von|Liter|l|TL|EL|Tassen?|Teelöffel|Esslöffel|Stunden?|Kilo|Packung|Becher|Bund)\b)")
+_MEASURES = {**dict.fromkeys(("Liter", "l", "Becher", "Bund", "Teelöffel", "Esslöffel"), ("einen", "en", "einem")),
+             **dict.fromkeys(("Stunde", "Tasse", "Packung"), ("eine", "e", "einer")), "Kilo": ("ein", "es", "einem")}
+_FRACTION = re.compile(rf"(?:\b([Ii]n|[Nn]ach|vor|seit|von|mit) )?(?<![\d.,/])(\d) ?/ ?(2|3|4|5|8|10)(?= (der|des|vom|von|Stunden|Tassen|{'|'.join(_MEASURES)})\b)")
 _EQUALS = re.compile(r"(?<=[\d)%]) ?= ?(?=[-\d])")
 _LESS = re.compile(r"(?<=\d) ?[-–−] ?(?=\d+(?:,\d+)? ?=)")
 _SPOONS = re.compile(r"\b(TL|EL)\b")
@@ -193,11 +196,23 @@ def _phone(match: re.Match) -> str:
     return ", ".join(" ".join(group).replace("+", "plus") for group in groups)
 
 
+def _glyph(match: re.Match) -> str:
+    many, part = match[2].translate(_SMALL)
+    if match[1]:
+        return f"{match[1].strip()} {many}/{part}"
+    if part == "2":
+        return "1/2" if match[3] in _MEASURES else "ein halb"
+    return f"{'ein' if many == '1' else _word(int(many))} {_PARTS[part]}"
+
+
 def _fraction(match: re.Match) -> str:
-    many, part = int(match[1]), _PARTS[match[2]]
-    if part == "halb":
-        return "einhalb" if many == 1 else match[0]
-    return f"{'ein' if many == 1 else _word(many)} {part}"
+    before, many, part, noun = f"{match[1]} " if match[1] else "", int(match[2]), match[3], match[4]
+    if part == "2":
+        if many != 1 or noun not in _MEASURES:
+            return match[0]
+        article, ending, dative = _MEASURES[noun]
+        return f"{before}{dative} halben" if before else f"{article} halb{ending}"
+    return f"{before}{'ein' if many == 1 else _word(many)} {_PARTS[part]}"
 
 
 def _word(number: int) -> str:
@@ -328,10 +343,7 @@ def spoken(text: str) -> str:
         text = _RULER.sub(_ruler, _ROMAN_NOUN.sub(lambda m: f"{_roman(m[1])}. ", text))
     text = _SPOONS.sub(lambda m: _UNITS[m[1]][0], text)
     text = _FROM.sub(lambda m: f"{m[1]} {_WIND[m[2]]}", text)
-    for sign, figures_ in _SMALL.items():
-        if sign in text:
-            text = re.sub(rf"(?<=\d) ?{sign}", f" {figures_}", text)
-            text = text.replace(sign, "einhalb" if sign == "½" else _FRACTION.sub(_fraction, f"{figures_} der")[:-4])
+    text = _GLYPH.sub(_glyph, text)
     if "." in text:
         for pattern, full in _SHORT:
             text = pattern.sub(lambda m, full=full: full + _stop(m), text)

@@ -5,10 +5,13 @@ import importlib.util
 import io
 import re
 import sys
+import threading
 import types
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import aiohttp
 import numpy as np
 import pytest
 
@@ -113,9 +116,8 @@ def _client(house, tmp_path, voice):
     return client, asked
 
 
-@pytest.mark.parametrize("voice, gap", [("de_DE-supertonic_f4-high", round(22050 * tts.NATURAL_GAP_MS / 1000)), ("de_DE-dii-high", 0)])
-def test_an_opening_that_was_said_before_is_not_made_again(house, tmp_path, voice, gap):
-    client, asked = _client(house, tmp_path, voice)
+def test_an_opening_that_was_said_before_is_not_made_again(house, tmp_path):
+    client, asked = _client(house, tmp_path, "de_DE-supertonic_f4-high")
 
     async def scenario():
         await client.synthesize("Wird gemacht. Das Licht im Bad ist an.", "de")
@@ -124,7 +126,7 @@ def test_an_opening_that_was_said_before_is_not_made_again(house, tmp_path, voic
 
     audio = asyncio.run(scenario())
     assert sorted(asked) == ["Das Licht im Bad ist an.", "Das Licht im Flur ist an.", "Wird gemacht."]
-    assert abs(wav.decode(audio).samples.size - 2000 - gap) <= 1
+    assert abs(wav.decode(audio).samples.size - 2000 - round(22050 * tts.NATURAL_GAP_MS / 1000)) <= 1
 
 
 def test_a_text_is_not_cut_at_an_abbreviation_and_marks_alone_are_not_voiced(house, tmp_path):
@@ -163,8 +165,41 @@ def test_a_full_disk_costs_only_the_copy(house, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("text, said", [
     ("Die LED ist an, das WLAN auch.", "Die L-E-D ist an, das Weh-Lan auch."),
+    ("Alle Jalousien und die Badjalousie im WC.", "Alle Schalusien und die Badschalusie im Weh-Zeh."),
     ("Unter 0664 1234567.", "Unter null sechs sechs vier, eins zwei drei vier fünf sechs sieben."),
     ("Ich bin 192.168.1.77.", "Ich bin einhundertzweiundneunzig Punkt einhundertachtundsechzig Punkt eins Punkt siebenundsiebzig."),
 ])
 def test_letters_and_long_numbers_are_told_one_by_one(text, said):
     assert plain(text, "de") == said
+
+
+def test_a_container_that_is_away_for_a_second_costs_no_answer(house, tmp_path, monkeypatch):
+    monkeypatch.setattr(tts, "RETRY_AFTER_S", 0.01)
+    client, asked = _client(house, tmp_path, "de_DE-supertonic_f4-high")
+    speak, refusals = client._post, [aiohttp.ClientConnectionError()] * 2
+
+    async def post(payload):
+        if refusals:
+            raise refusals.pop()
+        return await speak(payload)
+
+    client._post = post
+    asyncio.run(client.synthesize("Das Licht ist an.", "de"))
+    assert asked == ["Das Licht ist an."]
+    refusals.extend([aiohttp.ClientConnectionError()] * 3)
+    with pytest.raises(aiohttp.ClientConnectionError):
+        asyncio.run(client.synthesize("Das Licht ist aus.", "de"))
+
+
+def test_two_rooms_are_voiced_side_by_side(server):
+    """One after the other, the second room waited for the first one's whole answer."""
+    both = threading.Barrier(2, timeout=5)
+
+    def generate(text, config):
+        both.wait()
+        return types.SimpleNamespace(samples=[0.0, 0.1], sample_rate=44100)
+
+    server._natural = types.SimpleNamespace(generate=generate)
+    with ThreadPoolExecutor(2) as pool:
+        said = list(pool.map(lambda text: server.synthesize(text, "de_DE-supertonic_f4-high", 1.0), ("Guten Abend.", "Gute Nacht.")))
+    assert all(audio.startswith(b"RIFF") for audio in said)

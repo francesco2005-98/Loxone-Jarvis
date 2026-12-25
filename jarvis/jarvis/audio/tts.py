@@ -32,7 +32,8 @@ CACHE_MAX_TEXT = 300
 DISK_ENTRIES = 2000
 
 
-# Piper is restarted by an update now and then. A refused connection is tried again after this pause.
+# Piper is restarted by an update now and then. A refused connection is tried again after this pause,
+# and once more after three times as long: a restarted container listens again within one to two seconds.
 RETRY_AFTER_S = 0.4
 
 
@@ -126,13 +127,15 @@ class Piper:
         }
 
     def _keys(self, text: str, lang: str, voice: str | None = None) -> list[tuple[str, str, float]]:
-        """The sentences of a text, as they are voiced and kept.
+        """What a text is voiced and kept as: for a natural voice, and for a long text, its sentences.
 
-        "Sehr wohl, Sir. Das Licht im Bad ist an." is two sentences: the first is ready since the last order, and what is
-        left is made side by side. Both kinds of voices speak sentence by sentence anyway.
+        "Alles klar, Boss. Ich schalte das Licht im Bad ein." is two sentences: the first is ready since the last order,
+        and what is left is made side by side. A shorter text for Piper goes whole, as it is warmed.
         """
         payload = self._payload(text, lang, voice)
         whole = payload["text"]
+        if NATURAL not in payload["voice"] and len(whole) <= CACHE_MAX_TEXT:
+            return [(whole, payload["voice"], payload["length_scale"])]
         sentences, rest = split_sentences(whole + " ")
         parts = [part for sentence in (*sentences, rest) for part in _portions(sentence.strip().lstrip("….,;:!?–-").strip())]
         # A lone "…" makes the natural voices groan.
@@ -257,10 +260,7 @@ class Piper:
     async def _voiced(self, payload: dict) -> tuple[bytes, bool]:
         """The audio, and whether the chosen voice spoke it."""
         try:
-            audio = await self._post(payload)
-        except aiohttp.ClientConnectionError:
-            await asyncio.sleep(RETRY_AFTER_S)
-            audio = await self._post(payload)
+            audio = await self._reach(payload)
         except VoiceMissing:
             other = await self._other_voice(payload["voice"])
             if other is None:
@@ -275,6 +275,14 @@ class Piper:
         if not _usable(audio):
             raise TtsError("Piper hat keinen Ton geliefert")
         return audio, True
+
+    async def _reach(self, payload: dict) -> bytes:
+        for pause in (RETRY_AFTER_S, 3 * RETRY_AFTER_S):
+            try:
+                return await self._post(payload)
+            except aiohttp.ClientConnectionError:
+                await asyncio.sleep(pause)
+        return await self._post(payload)
 
     async def _other_voice(self, missing: str) -> str | None:
         """Another installed voice of the same language: better than an answer nobody hears."""
