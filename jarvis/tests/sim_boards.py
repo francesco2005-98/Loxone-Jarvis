@@ -79,6 +79,8 @@ class Board:
         self.sends = True           # False: a broken microphone or a lost stream
         self.stream = 0
         self.dead_until = 0.0       # holds on to a dead link until then
+        self.gap_until = 0.0        # no radio until then
+        self.held: list[bytes] = []
 
     def attach(self, client):
         self.link = client
@@ -140,10 +142,22 @@ class Board:
             self.state = "streaming"
             while self.link is link and self.stream == stream and self.state == "streaming":
                 if self.sends:
-                    await link.handlers["handle_audio"](self.sim.sound_at(self))
+                    await self._deliver(link, self.sim.sound_at(self))
                 await asyncio.sleep(CHUNK_S)
 
         asyncio.ensure_future(go())
+
+    async def _deliver(self, link, chunk):
+        """Without radio the board keeps the first 0.2 s in its network stack and the last 0.5 s in its ring; the rest is
+        lost. What it kept arrives in one go."""
+        self.held.append(chunk)
+        if asyncio.get_running_loop().time() < self.gap_until:
+            if len(self.held) > 6:
+                del self.held[2]
+            return
+        held, self.held = self.held, []
+        for piece in held:
+            await link.handlers["handle_audio"](piece)
 
     def event(self, name):
         self.sim.note(name, self.mic, self.state)

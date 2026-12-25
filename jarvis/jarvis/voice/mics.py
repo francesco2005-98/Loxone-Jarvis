@@ -32,6 +32,17 @@ WAKE_WORDS_TIMEOUT_S = 8.0
 # board holds on to the dead link for up to 150 s; a server that is back sooner was connected and never heard a word
 # until the next reconnect. Asking again a few times (seconds after the connect) settles it. Repeats do no harm.
 RESUBSCRIBE_S = (5.0, 20.0, 45.0, 90.0, 160.0)
+# Without radio a board keeps about half a second of sound and drops the rest. After a gap this long the sound is held
+# for a moment: a board that has not caught up by then lost words, and what is left of an order may be another order.
+GAP_S = 0.3
+CATCH_UP_S = 0.12
+LOST_S = 0.25
+# A pause this long before the gap: the sentence was probably over.
+PAUSE_MS = 250
+# Nothing at all for this long in the middle of a word. Shorter than the coordinator's STALL_S, which would take what
+# has arrived for the whole sentence.
+SILENT_S = 2.2
+TORN = "Verzeihung, die Verbindung zum Mikrofon ist abgerissen. Bitte sagen Sie es noch einmal."
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{1,62}$")
 
 
@@ -62,6 +73,8 @@ class Mic:
     level: float = 0.0
     # Streams the board opened since start, to see whether "listen" arrived.
     starts: int = 0
+    # The stream that is open, see _Stream.
+    stream: Any = None
     # What the server last saw from this board: wake-ups since start, the last one, its outcome, the audio.
     diag: dict = field(default_factory=dict)
     # One link at a time: two connections to one board fight over its microphone, and the loser hears nothing.
@@ -84,6 +97,77 @@ class Mic:
             # False: the firmware does not know the name in use yet and needs the update.
             "knows_name": self.wake_words is None or persona.active() in self.wake_words,
         }
+
+
+class _Stream:
+    """One stream of a board on its way to the coordinator. Notices when words got lost over the radio."""
+
+    def __init__(self, manager: "MicManager", mic: Mic):
+        self.manager, self.mic, self.coordinator = manager, mic, manager.house.coordinator
+        self.loop = asyncio.get_running_loop()
+        self.last = self.loop.time()
+        self.late = 0.0  # how far the sound is behind the clock
+        self.held: list[bytes] | None = None
+        # The last voice before sound that was lost in a pause. Words after it belong to an order with a hole.
+        self.hole: int | None = None
+        self.over = False
+        self.loop.call_later(SILENT_S, self._silent)
+
+    def _run(self) -> Any:
+        """The sentence of this board, once a voice was heard in it."""
+        run = self.coordinator.runs.get(self.mic.id)
+        heard = run is not None and run.state == "listening" and run.kind != "enroll" and run.endpointer.speech_started
+        return run if heard else None
+
+    def packet(self, data: bytes) -> None:
+        now = self.loop.time()
+        gap, self.last = now - self.last, now
+        if gap >= GAP_S and self.held is None and self._run() is not None:
+            self.held = []
+            self.loop.call_later(CATCH_UP_S, self._caught_up, self.late, self.late + gap)
+        self.late += gap - len(data) / 32000
+        if self.held is not None:
+            self.held.append(data)
+            return
+        self.manager.pass_on(self.mic, data)
+        if self.hole is not None and (run := self._run()) is not None and run.endpointer.last_speech_ms > self.hole:
+            self._torn(run)
+
+    def _caught_up(self, before: float, behind: float) -> None:
+        if self.held is None:
+            return
+        if behind - self.late > 0.05 and self.late - before > LOST_S:
+            self.loop.call_later(CATCH_UP_S, self._caught_up, before, self.late)  # Still coming in faster than spoken.
+            return
+        run = self._run()
+        if run is not None and self.late - before > LOST_S:
+            if run.endpointer.silence_ms < PAUSE_MS:
+                self._torn(run)
+                return
+            self.hole = run.endpointer.last_speech_ms
+        self.flush()
+
+    def flush(self) -> None:
+        held, self.held = self.held, None
+        for data in held or ():
+            self.manager.pass_on(self.mic, data)
+
+    def _silent(self) -> None:
+        if self.over or self.mic.stream is not self:
+            return
+        quiet = self.loop.time() - self.last
+        if quiet < SILENT_S - 0.01:
+            self.loop.call_later(SILENT_S - quiet, self._silent)
+            return
+        run = self._run()
+        if run is not None and run.endpointer.silence_ms < PAUSE_MS:
+            self._torn(run)
+        elif self.mic.id in self.coordinator.runs:
+            self.loop.call_later(SILENT_S, self._silent)
+
+    def _torn(self, run: Any) -> None:
+        self.over, self.held, self.hole = True, None, None
+        self.manager.house.background(self.manager.torn(self.mic, run), "torn sentence")
 
 
 class MicManager:
@@ -255,6 +339,7 @@ class MicManager:
 
         async def handle_start(conversation_id: str, flags: int, audio_settings: Any, wake_word: str | None):
             mic.starts += 1
+            mic.stream = _Stream(self, mic)
             try:
                 return await coordinator.on_start(mic, conversation_id, wake_word)
             except Exception:  # noqa: BLE001
@@ -263,14 +348,16 @@ class MicManager:
                 return None
 
         async def handle_stop(abort: bool) -> None:
+            if mic.stream is not None:
+                mic.stream.flush()
+                mic.stream = None
             await coordinator.on_stop(mic, abort)
 
         async def handle_audio(data: bytes, data2: bytes | None = None) -> None:
-            try:
-                coordinator.on_audio(mic, data)
-            except Exception as exc:  # noqa: BLE001
-                log.exception("audio from %s", mic.name)
-                coordinator.broken_run(mic, exc)
+            if mic.stream is None:
+                self.pass_on(mic, data)
+            else:
+                mic.stream.packet(data)
 
         mic.unsubscribe = client.subscribe_voice_assistant(
             handle_start=handle_start, handle_stop=handle_stop, handle_audio=handle_audio
@@ -294,6 +381,26 @@ class MicManager:
                 log.info("set_server_url failed for %s", mic.name, exc_info=True)
         self.house.events.publish({"type": "mic", "mic": mic.public()})
         self.house.events.log("mic", f"{mic.label} verbunden", mic.host or "")
+
+    def pass_on(self, mic: Mic, data: bytes) -> None:
+        try:
+            self.house.coordinator.on_audio(mic, data)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("audio from %s", mic.name)
+            self.house.coordinator.broken_run(mic, exc)
+
+    async def torn(self, mic: Mic, run: Any) -> None:
+        """Words of this sentence got lost. "Licht in der Küche aus" without its middle switches the wrong light, so
+        nothing is switched, and whoever spoke to Jarvis hears why."""
+        coordinator = self.house.coordinator
+        if coordinator.runs.get(mic.id) is not run or run.state != "listening":
+            return
+        addressed = run.kind == "command" or run.named or coordinator.session(run.area_id).expects_reply()
+        await coordinator.on_stop(mic, True)
+        self.send(mic, "RUN_END")
+        coordinator._nothing(mic, "Ton vom Mikrofon mitten im Satz verloren", "Das WLAN am Mikrofon hatte eine Lücke.")
+        if addressed:
+            coordinator._tell(run.area_id, TORN)
 
     def _ask_for_microphone(self, mic: Mic, client: Any) -> None:
         """The same subscription once more, on the same connection (see RESUBSCRIBE_S)."""
