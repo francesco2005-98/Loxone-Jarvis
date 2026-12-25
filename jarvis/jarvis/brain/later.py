@@ -40,7 +40,6 @@ def without_moment(text: str) -> str | None:
 _TELLS = re.compile(r"^\W*(?:(?:also|so|ok|okay|gut|na gut|dann|und|jetzt|warte|moment)\W+)*(?:ich|wir) (?:mache?n?|schalte?n?|stelle?n?|fahre?n?|drehe?n?|dimme?n?|ziehe?n?|lasse?n?|öffnen?|schließen?|knipsen?|gehe?n?)\b|"
                     r"^\W*(?:(?:dann|jetzt|gleich)\W+)(?:mache?n?|schalte?n?|stelle?n?|fahre?n?|drehe?n?) (?:ich|wir)\b", _I)
 _MAY_I = re.compile(r"^\W*(?:(?:jarvis|friday|sag mal|du)\W+)*(?:kann|darf|könnte|dürfte|soll|sollte|können|dürfen|sollen|sollten) (?:ich|wir|man) (?P<rest>.+?)\W*$", _I)
-_INFINITIVE = {"machen": "mach", "schalten": "schalte", "lassen": "lass", "fahren": "fahr", "stellen": "stell", "dimmen": "dimm", "drehen": "dreh", "ziehen": "zieh", "knipsen": "mach"}
 
 
 def told(text: str) -> bool:

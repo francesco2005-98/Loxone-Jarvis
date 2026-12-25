@@ -694,13 +694,13 @@ class Orders:
         """The devices and orders of a plain command, found exactly as if it were said now, but nothing is sent."""
         command = quick.parse(order)
         if command is not None and command.kind in ("gate", "alarm"):
-            return "Tore, Schlösser und den Alarm bediene ich nie von allein. Dafür brauche ich im Moment selbst ein Ja."
+            return "Tore, Schlösser und den Alarm bediene ich nie von allein. Dafür brauche ich jedes Mal ein gesprochenes Ja."
         degrees = re.search(r"\bauf (\d+(?:\.\d+)?) grad\b", self.house.coordinator.normalized(order))
         if degrees and not 5 <= float(degrees[1]) <= 30:
             return "Die Heizung lässt sich zwischen 5 und 30 Grad einstellen. Ich habe nichts vorgemerkt."
         actions = await self.house.coordinator.rehearse(turn.area, order)
         if not actions and _SAFETY_WORDS.search(order) and _OPERATE.search(order):
-            return "Tore, Schlösser und den Alarm bediene ich nie von allein. Dafür brauche ich im Moment selbst ein Ja."
+            return "Tore, Schlösser und den Alarm bediene ich nie von allein. Dafür brauche ich jedes Mal ein gesprochenes Ja."
         return actions
 
     def _store(self, turn: Turn, trigger: dict, actions: list[dict], say: str, once: bool) -> str:

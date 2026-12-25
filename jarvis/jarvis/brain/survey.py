@@ -409,7 +409,7 @@ class Survey:
             circuits = [quick_name(c) for c in entries if c.parent == entry.uuid]
             if entry.parent and any(e.uuid == entry.parent for e in entries):
                 continue
-            name = saying.thing(entry, "nom")
+            name = saying.thing(entry)  # "Es gibt den Raffstore"
             names.append(f"{name} mit {overview.joined(circuits)}" if circuits else name)
         return f"{where} gibt es {overview.joined(list(dict.fromkeys(names)), 8)}."
 

@@ -236,3 +236,59 @@ def test_a_device_marked_for_confirmation_is_never_switched_by_a_group_a_scene_o
                  "Heizung auf 22 Grad", "Dachfenster auf", "Das Licht blendet", "Alles aus"):
         assert not house_talk(text)[1], text
         house_talk.session.pending = None
+
+
+def test_a_new_name_for_a_room_is_known_at_once(house_talk):
+    house, area = house_talk.house, house_talk.area
+    before = house.coordinator.room_names()
+    assert "lesehöhle" not in before
+    before["zzz"] = "Bad"  # The kept list is not the caller's to change.
+    assert "zzz" not in house.coordinator.room_names()
+    own = house.aliases.files[-1]
+    own.write_text("rooms:\n  Bad: [Lesehöhle]\n", "utf-8")
+    assert house.coordinator.room_names()["lesehöhle"] == "Bad"
+    house.areas.update(area.id, rooms=[*area.rooms, "Turmzimmer"])
+    assert "turmzimmer" in house.coordinator.room_names()
+
+
+@pytest.mark.parametrize("text, inside", [
+    ("Sag mir Bescheid, wenn es im Bad 24 Grad hat", "über 24 Grad"),
+    ("Welche Temperatur soll es im Bad haben?", "steht auf 23 Grad"),
+    ("Auf wie viel Grad ist das Bad eingestellt", "steht auf 23 Grad"),
+    ("Welche Temperatur hat das Bad", "22,8 Grad"),
+    ("Streich die Milch von der Liste", "Auf der Einkaufsliste finde ich nichts mit Milch."),
+    ("Haben wir Milch auf der Einkaufsliste?", "Nein, Milch steht nicht auf der Einkaufsliste."),
+    ("Butter und Käse müssen auf die Einkaufsliste", "Butter und Käse."),
+    ("Was kosten 3 Kilowattstunden bei 35 Cent", "Das macht einen Euro"),
+    ("Was kann ich im Büro alles steuern", "gibt es das Licht mit Schreibtischlampe, die Lüftung Stufe, den Raffstore"),
+])
+def test_answers_fit_the_question(house_talk, text, inside):
+    reply, sent = house_talk(text)
+    assert inside in reply and not sent
+
+
+def test_which_of_two_gates(house_talk):
+    reply, sent = house_talk("Mach das Tor zu")
+    assert reply.startswith("Welches Tor meinen Sie") and not sent
+    reply, sent = house_talk("Ja")
+    assert not sent, "a yes does not choose a gate"
+    house_talk("Mach das Tor zu")
+    reply, sent = house_talk("Das Garagentor")
+    assert "Garagentor" in reply and reply.endswith("?") and not sent
+    assert house_talk("Ja")[1]
+
+
+def test_longer_timer_says_that_it_got_longer(house_talk):
+    house_talk("Timer 10 Minuten")
+    assert "Verlängert" in (reply := house_talk("Noch eine Minute dazu")[0]) and "11 Minuten" in reply
+    assert "12 Minuten" in house_talk("Eine Minute mehr")[0]
+
+
+def test_a_reminder_for_a_time_gone_by_says_tomorrow(house_talk):
+    now = datetime.now(house_talk.house.settings.tz)
+    reply = house_talk("Erinnere mich um 0 Uhr 1 ans Essen")[0]
+    assert ("morgen" in reply) == ((now.hour, now.minute) >= (0, 1)), reply
+
+
+def test_heating_turned_up_a_little(house_talk):
+    assert house_talk("Dreh bitte die Heizung im Bad etwas auf")[1] == [("irc-bad", "setComfortTemperature/23.5")]

@@ -252,7 +252,7 @@ def _costs(text: str) -> str | None:
         return None
     lead = "" if groups.get("kwh") else f"Das sind {_amount(used, UNITS['kwh'])}, also "
     cost = money(used * price)
-    return f"{lead}{cost}." if lead else f"Das macht {cost}."
+    return f"{lead}{cost}." if lead else f"Das macht {re.sub(r'^ein Euro', 'einen Euro', cost)}."
 
 
 def _year(text: str) -> str | None:

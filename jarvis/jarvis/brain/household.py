@@ -29,7 +29,7 @@ _LIST = r"(?P<list>(?:[\wäöüß]+[ -]?)?liste|einkaufszettel|to[ -]?do[ -]?lis
 _ARTICLE = r"(?:die|der|den|dem|unsere|unserer|meine|meiner|unseren|meinen)"
 _LIST_ADD = (
     re.compile(rf"^(?:setze?|schreibe?|packe?|notiere?|tue?|nimm|füge?|mache?|leg)(?: mir| uns| mal| noch| auch)* (?P<items>.+?) (?:noch |mit |auch )*(?:auf|zu|zur|in) (?:{_ARTICLE} )?{_LIST}(?: (?:hinzu|dazu|rauf|drauf|auf|mit auf))?$"),
-    re.compile(rf"^(?P<items>(?!was |wie |welche |steht |ist |sind |habe |hab ).+?) (?:noch |mit |auch )*(?:auf|zu|zur) (?:{_ARTICLE} )?{_LIST}(?: (?:setzen|schreiben|hinzufügen|packen|notieren|hinzu|dazu|bitte))?$"),
+    re.compile(rf"^(?P<items>(?!was |wie |welche |steht |ist |sind |habe |hab ).+?) (?:(?:muss|müssen|kommt|kommen|gehört|gehören|soll|sollen) )?(?:noch |mit |auch )*(?:auf|zu|zur) (?:{_ARTICLE} )?{_LIST}(?: (?:setzen|schreiben|hinzufügen|packen|notieren|hinzu|dazu|bitte))?$"),
     re.compile(rf"^(?:auf|zu|zur) (?:{_ARTICLE} )?{_LIST} (?:kommt|kommen|gehört|gehören|muss|müssen|soll|sollen)(?: noch| auch)* (?P<items>.+?)$"),
 )
 # "Butter ist alle, setz sie auf die Einkaufsliste", "Wir haben keine Milch mehr, schreib sie auf die Liste".
@@ -157,7 +157,7 @@ class Household:
             missing = [w for w in wanted if lists.find(name, w) is None]
             if not missing:
                 return f"Ja, auf der {name}: {overview.joined(wanted, 9)}."
-            return f"Nein, auf der {name} fehlt: {overview.joined(missing, 9)}."
+            return f"Nein, {overview.joined(missing, 9)} {'steht' if len(missing) == 1 else 'stehen'} nicht auf der {name}."
         if (match := _LIST_REMOVE.match(text)) and ours(list_name(match["list"])):
             name = list_name(match["list"])
             gone, missing = [], []
@@ -171,7 +171,7 @@ class Household:
                     gone.append(row["text"])
             self._changed(turn, f"{name}: {', '.join(gone)} gestrichen" if gone else "")
             if not gone:
-                return f"{overview.joined(missing, 9)} finde ich nicht auf der {name}."
+                return f"Auf der {name} finde ich nichts mit {overview.joined([re.sub(r'^(?:das|die|den|der) ', '', w, flags=re.I) for w in missing], 9)}."
             return f"Von der {name} gestrichen: {overview.joined(gone, 9)}."
         for pattern in _LIST_ADD:
             if match := pattern.match(text):

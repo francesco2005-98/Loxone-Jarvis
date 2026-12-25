@@ -60,7 +60,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|eiskalt|arschkalt|saukalt)", "{in} ist es zu kalt"),
     (r"{in} ist es(?: {very})* (?P<k>warm|heiß|stickig warm)", "{in} ist es zu warm"),
     (r"(?:dreh|drehe|mach|mache|stell|stelle) die heizung {in}(?: (?P<a>{bit}))? (?:hoch|höher|rauf|stärker|wärmer)", "mach es {in} {a} wärmer"),
-    (r"(?:dreh|drehe) die heizung {in} auf", "mach es {in} wärmer"),  # "Stell die Heizung im Bad auf" is half a sentence.
+    (r"(?:dreh|drehe) die heizung {in}(?: (?P<a>{bit}))? auf", "mach es {in} {a} wärmer"),  # "Stell die Heizung im Bad auf" is half a sentence.
     (r"(?:dreh|drehe|mach|mache|stell|stelle) die heizung {in}(?: (?P<a>{bit}))? (?:runter|herunter|zurück|niedriger|tiefer|schwächer|kälter)", "mach es {in} {a} kälter"),
     (r"(?:(?:mach|mache) )?(?:es )?{in}(?: es)? (?P<a>{bit}) (?P<s>wärmer|kälter|kühler)", "mach es {in} {a} {s}"),
     (r"{in} (?:könnte|dürfte|sollte|darf|kann|soll) es(?: ruhig| gern| gerne)*(?: (?P<a>{bit}))? (?P<s>wärmer|kälter|kühler|heller|dunkler) (?:sein|werden)", "mach es {in} {a} {s}"),
@@ -136,7 +136,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"(?:ist|wird) das (?:{very} )*(?:warm|heiß)(?: hier)?(?: drin| drinnen)?", "!mir ist zu warm"),
     (r"ich habe? (?:es )?(?:{very} )*(?P<k>kalt|warm)", "mir ist {k}"),
     (r"(?:ich|wir) hätten? es(?: gerne?)?(?: {in})?(?: gerne?)? {n} grad(?: warm)?(?: {in2})?(?: gerne?)?", "heizung {in} auf {n} grad"),
-    (r"(?:dreh|drehe) die heizung (?:auf|hoch|höher)", "heizung wärmer"),
+    (r"(?:dreh|drehe) die heizung(?: (?P<a>{bit}))? (?:auf|hoch|höher)", "heizung {a} wärmer"),
     (r"(?P<raise>erhöhe?|steigere?|senke?|verringere?|reduzier|reduziere) (?:die )?(?:temperatur|heizung)(?: {in})?(?: um {n} grad| {bit})?(?: {in2})?", "heizung {in} {n} {raise}"),
     (r"(?:die |mach die |stell die )?(?P<x>\w*lüftung) (?:auf )?(?:volle pulle|volle kraft|voll|maximal|ganz hoch|höchste stufe|die höchste stufe)", "{x} auf maximum"),
     (r"(?:die |mach die |stell die )?(?P<x>\w*lüftung) (?:auf )?(?:minimal|minimum|niedrigste stufe|die niedrigste stufe|kleinste stufe|die kleinste stufe)", "{x} auf minimum"),

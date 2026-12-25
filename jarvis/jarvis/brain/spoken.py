@@ -94,6 +94,10 @@ _WRITTEN: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(pattern, _I), s
     (r"^(?:ich muss|wir müssen) (.+?) (?:raus|aufstehen|hoch|los),? (?:also |bitte )?weck (mich|uns)(?: bitte)?[.!]*$", r"Weck \2 \1"),
     (rf"^((?:am {_WEEKDAY}|heute|morgen|übermorgen)(?: früh| abend| nachmittag)? um .+?) (?:hab|habe|haben) (?:ich|wir) (.+?)[,.]? (?:und |also )?erinner[en]? mich (?:bitte )?(?:dran|daran)[.!]*$", r"Erinnere mich \1 an \2"),
     (r"^(die|der|das) (\w+) (?:braucht|muss|dauert) (.+? (?:sekunden?|minuten?|stunden?|viertelstunde))(?: in den ofen| kochen| backen| ziehen)?,? (?:also )?(?:stelle?|mach) (?:mir |bitte |mal |dafür )*einen timer[.!]*$", r"Stell einen Timer für \1 \2 auf \3"),
+    (r"^(?:gib (?:mir |uns )?laut|melde? dich|sag was),? (?=(?:wenn|sobald) )", "Sag mir Bescheid, "),
+    # "wenn es im Bad 24 Grad hat" means reaching it. Only for a message: it switches nothing, and the answer says which way.
+    (r"^(sag\b[\w ,]*bescheid,? (?:wenn|sobald) es (?:im|in der) \w+) ([\wäöüß]+ grad) (?:warm )?(?:hat|ist|sind|wird|erreicht)$", r"\1 über \2 ist"),
+    (r"^((?:wenn|sobald) es (?:im|in der) \w+) ([\wäöüß]+ grad) (?:warm )?(?:hat|ist|sind|wird|erreicht)(?=,? sag\b[\w ]*bescheid$)", r"\1 über \2 ist"),
     (r"\b(wenn|sobald|falls) die garage (?=auf|zu|offen|geöffnet|geschlossen)", r"\1 das Garagentor "),
     (r"^(?:schreibe?|setze?|notiere?|pack)(?: bitte| mal)? auf (die|meine|unsere) ([\w -]*liste),? dass (?:ich|wir) (?:noch )?(.+?) (?:muss|müssen|soll|sollen)[.!]*$", r"Setz \3 auf \1 \2"),
     (rf"^((?:{_NUMBER} (?:sekunden?|minuten?|stunden?)|(?:eine )?(?:viertel|dreiviertel|halbe) ?stunde)) (?:timer |lang )?für (die|den|das) (\w+)[.!]*$", r"Stell einen Timer für \2 \3 auf \1"),

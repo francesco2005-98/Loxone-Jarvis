@@ -2769,6 +2769,13 @@ class Coordinator:
                 # No device of that name. Gemini knows the conversation and the whole device list.
                 turn.miss = f"kein Gerät „{command.device}“ gefunden"
                 return None
+            if command.kind == "gate" and turn.lang == "de" and command.action in {"open", "close"} and not command.room and len(
+                    gates := [e for e in self.house.catalog.entries(only_allowed=True) if e.group == "gate" and command.action in ACTIONS.get(e.type, ())]) > 1:
+                # "Mach das Tor zu" with two gates. The answer names one, and that one still asks for its yes.
+                question = f"Welches Tor meinen Sie: {', '.join(e.name for e in gates[:4])}?"
+                turn.pending = Pending("gap", question, person_id=turn.person_id, lang="de",
+                                       state={"wants": "device", "text": f"mach {{}} {'auf' if command.action == 'open' else 'zu'}"})
+                return question
             place = command.room.title() if command.room else ""
             if turn.lang != "de":
                 return f"I cannot find an enabled device for that{' in ' + place if place else ''}."
@@ -2956,6 +2963,8 @@ class Coordinator:
             seconds = max(1, int(timer["due_at"] - time.time()))
             if seconds > 120:
                 seconds = int(math.ceil(seconds / 60) * 60)
+            if lang == "de":  # The remaining time alone does not tell that something was added.
+                return f"Verlängert{f', {anrede}' if anrede else ''}. Jetzt sind es noch {when.human_duration(seconds, lang)}."
             return book.pick("timer_left", lang, anrede=anrede, wert=when.human_duration(seconds, lang))
         if command.kind == "timer_left":
             now = time.time()
@@ -2986,7 +2995,7 @@ class Coordinator:
                 return None
             due = moment.timestamp()
             wert = f"at {when.human_clock(moment, lang)}" if lang == "en" else f"um {when.human_clock(moment, lang)}"
-            if command.kind == "timer" and moment.date() != now_local.date():
+            if moment.date() != now_local.date():  # Also a reminder: at 18:30 "um 18 Uhr" is tomorrow, and must be said.
                 wert = f"tomorrow {wert}" if lang == "en" else f"morgen {wert}"
         else:
             due = time.time() + int(command.value or 0)
