@@ -52,6 +52,9 @@ HERE = Path(__file__).resolve().parent
 TESTS = HERE.parent / "tests"
 RATE = 16000
 VOICES = {"dev": ("thorsten", "kerstin", "eva"), "test": ("ramona", "karlsson")}
+# --voices natural: Supertonic, much closer to people. Again nobody speaks in both splits.
+NATURAL = {"dev": ("f1", "m1", "f2", "m2", "f3", "m3"), "test": ("f4", "m4", "f5", "m5")}
+SPEAKERS = {"piper": VOICES, "natural": NATURAL}
 SPEEDS = (0.9, 1.0, 1.15)
 TAIL_S = 2.6  # the room goes on after the last word
 
@@ -66,13 +69,13 @@ class Item:
     speed: float
 
 
-def items(split: str) -> list[Item]:
+def items(split: str, speakers: str = "piper") -> list[Item]:
     """The tuning set is for "dev", the routing hold-out for "test"; the voices differ as well."""
     from benchmarks.routing_eval import load
 
     source = "routing_cases.tsv" if split == "dev" else "routing_holdout.tsv"
     picked = [c for c in load(TESTS / source) if not c.continues and c.category != "stt"]
-    voices = VOICES[split]
+    voices = SPEAKERS[speakers][split]
     out, seen = [], set()
     for case in picked:
         if case.text in seen:
@@ -84,6 +87,9 @@ def items(split: str) -> list[Item]:
 
 
 # ------------------------------------------------------------------ speech
+_NATURAL_IDS = ("f1", "f2", "f3", "f4", "f5", "m1", "m2", "m3", "m4", "m5")  # the order inside the model
+
+
 class Speaker:
     """Piper voices, cached as 16 kHz mono float files."""
 
@@ -97,14 +103,34 @@ class Speaker:
         path = self.cache / f"{key}.npy"
         if path.exists():
             return np.load(path)
-        from piper import SynthesisConfig
-
-        chunks = list(self._engine(voice).synthesize(text, SynthesisConfig(length_scale=1 / speed)))
-        samples = resample(np.concatenate([c.audio_float_array for c in chunks]), chunks[0].sample_rate)
+        samples = resample(*(self._natural(text, voice, speed) if voice in _NATURAL_IDS else self._piper(text, voice, speed)))
         loud = np.flatnonzero(np.abs(samples) > 0.01 * float(np.max(np.abs(samples)) or 1))
         samples = samples[loud[0] : loud[-1] + 1] if loud.size else samples
         np.save(path, samples)
         return samples
+
+    def _piper(self, text: str, voice: str, speed: float) -> tuple[np.ndarray, int]:
+        from piper import SynthesisConfig
+
+        chunks = list(self._engine(voice).synthesize(text, SynthesisConfig(length_scale=1 / speed)))
+        return np.concatenate([c.audio_float_array for c in chunks]), chunks[0].sample_rate
+
+    def _natural(self, text: str, voice: str, speed: float) -> tuple[np.ndarray, int]:
+        """The same call as in piper/server.py."""
+        import sherpa_onnx
+
+        if "supertonic" not in self._tts:
+            part = {name: str(self.models / "supertonic" / file) for name, file in (
+                ("duration_predictor", "duration_predictor.int8.onnx"), ("text_encoder", "text_encoder.int8.onnx"),
+                ("vector_estimator", "vector_estimator.int8.onnx"), ("vocoder", "vocoder.int8.onnx"),
+                ("tts_json", "tts.json"), ("unicode_indexer", "unicode_indexer.bin"), ("voice_style", "voice.bin"))}
+            self._tts["supertonic"] = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(
+                supertonic=sherpa_onnx.OfflineTtsSupertonicModelConfig(**part), num_threads=2, provider="cpu")))
+        config = sherpa_onnx.GenerationConfig()
+        config.sid, config.num_steps, config.speed = _NATURAL_IDS.index(voice), 5, 1.05 * speed
+        config.extra = {"lang": "de"}  # as a whole, or it stays English
+        audio = self._tts["supertonic"].generate(text, config)
+        return np.asarray(audio.samples, dtype=np.float32), audio.sample_rate
 
     def _engine(self, voice: str):
         from piper import PiperVoice
@@ -247,10 +273,12 @@ def heard_by_board(pcm: np.ndarray, noise_filter: int) -> bytes | None:
     return (used if used is not None and anchor == ep.last_speech_ms else data) if ep.speech_started else None
 
 
-def clips(split: str, speaker: Speaker, conditions: list[str], limit: int = 0, per: int = 0):
+def clips(split: str, speaker: Speaker, conditions: list[str], limit: int = 0, per: int = 0, speakers: str = "piper"):
     """(item, condition, audio), the same every time. With `per`, each sentence takes only that many conditions."""
-    sentences = items(split)[: limit or None]
-    talk = [speaker.say(i.text, v, 1.0) for i in items(split) if i.expect == "gemini" for v in VOICES[split]][:60]
+    every = items(split, speakers)
+    sentences = every[: limit or None]
+    # The television speaks with the Piper voices either way, so both sets of speakers fight the same one.
+    talk = [speaker.say(i.text, v, 1.0) for i in every if i.expect == "gemini" for v in VOICES[split]][:60]
     for index, item in enumerate(sentences):
         speech = speaker.say(item.text, item.voice, item.speed)
         wake = speaker.say("Jarvis.", item.voice, item.speed)
@@ -403,6 +431,7 @@ def main() -> int:
     parser.add_argument("--models", type=Path, default=os.environ.get("JARVIS_STT_MODELS"), help="Verzeichnis mit kroko und den Stimmen")
     parser.add_argument("--cache", type=Path, default=Path(os.environ.get("TMPDIR", "/tmp")) / "jarvis-stt-eval")
     parser.add_argument("--split", choices=("dev", "test"), default="test")
+    parser.add_argument("--voices", choices=tuple(SPEAKERS), default="piper", help="natural: Supertonic aus dem Ordner supertonic")
     parser.add_argument("--model", default="kroko", help="Einstellung stt.model")
     parser.add_argument("--conditions", default=",".join(CONDITIONS))
     parser.add_argument("--limit", type=int, default=0, help="nur die ersten N Sätze")
@@ -418,7 +447,7 @@ def main() -> int:
     recognizer = Recognizer(args.models.resolve())
     recognizer.preload(args.model)
     speaker = Speaker(args.models.resolve(), args.cache)
-    report = Report(recognise(recognizer, clips(args.split, speaker, args.conditions.split(","), args.limit, args.per), model=args.model))
+    report = Report(recognise(recognizer, clips(args.split, speaker, args.conditions.split(","), args.limit, args.per, args.voices), model=args.model))
     route(report.results)
     print(report.table())
     if args.misses:
