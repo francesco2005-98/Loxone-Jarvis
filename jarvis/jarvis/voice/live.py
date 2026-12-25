@@ -27,7 +27,7 @@ from .. import persona, voicelog
 from .stt import KROKO
 from .vad import FRAME_BYTES, Endpointer, VadConfig, high_pass
 from ..brain.tools import Turn
-from .coordinator import FAST_END_MS, NO_RECOGNITION, STT_TIMEOUT, TURN_TIMEOUT, _failed, _missed, _too_long, hold_line
+from .coordinator import KNOWN_END_MS, NO_RECOGNITION, STT_TIMEOUT, TURN_TIMEOUT, _failed, _missed, _too_long, hold_line
 from .wake import has_words, says_name, split_wake
 
 if TYPE_CHECKING:
@@ -305,7 +305,7 @@ class LiveSession:
         seg = self.segmenter
         if self._fast != seg.key:
             self._fast = None  # The speaker went on.
-        elif seg.silence_ms >= FAST_END_MS:
+        elif seg.silence_ms >= KNOWN_END_MS:
             self._fast = None
             self._cut()
 

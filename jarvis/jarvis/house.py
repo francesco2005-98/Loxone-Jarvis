@@ -244,7 +244,7 @@ class House:
 
         await end("timers", parts.pop("timers"))  # First: an unfinished timer goes back into the database.
         await asyncio.gather(*(end(name, stop) for name, stop in parts.items()))
-        for finish in (self.judge.close, self.feedback.close, self.sample.clear, self.history.flush, self.db.close):
+        for finish in (self.judge.close, self.coordinator.ahead.close, self.feedback.close, self.sample.clear, self.history.flush, self.db.close):
             try:
                 finish()
             except Exception:  # noqa: BLE001

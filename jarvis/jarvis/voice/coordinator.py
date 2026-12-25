@@ -83,7 +83,7 @@ ENROLL_IDLE_S = 60.0
 _EARLY_READINGS = {"time", "date", "timer_left", "status", "temp"}
 # The lowest level "dunkler" dims a light to; switching off is "Licht aus".
 MIN_DIM = 5
-# Silence that ends a sentence nothing can be wrong about: the time, a temperature. Live also ends its orders with it.
+# Silence that ends a sentence nothing can be wrong about: the time, a temperature.
 # The full pause is voice.end_silence_ms.
 FAST_END_MS = 400
 # The same for other answers from here and for a whole order with one clear target (see _fast_order). Orders are given with a
@@ -1543,7 +1543,7 @@ class Coordinator:
 
     def _as_written(self, area: Area, text: str) -> str:
         """Colloquial spelling, slips of the tongue and reasons out of the way, see brain/spoken.py."""
-        names, text = self.room_names(), blocks.titled(blocks.exception(text))
+        names, text = self.room_names(), blocks.titled(blocks.exception(later.whole_question(text)))
         kids = [room for room in set(names.values()) if "kind" in room.casefold()]
         text = spoken.written(text, names, saying.room_phrase(area.rooms[0]) if area.rooms else "",
                               saying.room_phrase(kids[0]) if len(kids) == 1 else "")

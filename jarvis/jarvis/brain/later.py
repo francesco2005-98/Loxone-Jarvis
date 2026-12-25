@@ -42,6 +42,15 @@ _TELLS = re.compile(r"^\W*(?:(?:also|so|ok|okay|gut|na gut|dann|und|jetzt|warte|
 _MAY_I = re.compile(r"^\W*(?:(?:jarvis|friday|sag mal|du)\W+)*(?:kann|darf|könnte|dürfte|soll|sollte|können|dürfen|sollen|sollten) (?:ich|wir|man) (?P<rest>.+?)\W*$", _I)
 
 
+# "Ist im Bad noch ein Fenster offen?" with its first word lost, or heard as "Bitte". It must not open one.
+_LOST_IS = re.compile(r"^\W*(?:bitte\W+)?(?P<rest>(?!.*\b(?:mach|schalt|öffn|fahr|stell|lass|dreh|zieh|kipp)(?:e|en|t|st)?\b)(?!(?:ist|sind|steht|war)\b)"
+                      r"(?:[\wäöüß-]+ ){0,4}?noch (?:ein|eine|irgendein|irgendeine|irgendwo)\b.*\b(?:offen|auf|geöffnet|gekippt))\W*$", _I)
+
+
+def whole_question(text: str) -> str:
+    return f"Ist {match['rest'][0].lower()}{match['rest'][1:]}?" if (match := _LOST_IS.match(text)) else text
+
+
 def told(text: str) -> bool:
     return "?" not in text and _TELLS.match(text) is not None
 

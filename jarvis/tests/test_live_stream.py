@@ -110,5 +110,5 @@ def test_a_whole_order_needs_only_a_short_pause(house, monkeypatch):
         await asyncio.sleep(10)
 
     sim.run(go)
-    assert waited["Licht an"] < 0.55 and waited["Rollo zu"] > 0.6
+    assert waited["Licht an"] < 0.68 and waited["Rollo zu"] > waited["Licht an"] + 0.1
     assert [text for _, text in sim.handled] == ["Licht an", "Rollo zu", "Licht an im Flur"]

@@ -204,6 +204,13 @@ def test_a_statement_switches_nothing_and_a_question_is_asked_back(talk):
     assert talk("Kannst du das Licht ausmachen?")[1] == [("lc-wz", "changeTo/778")]
 
 
+def test_a_question_without_its_first_word_opens_no_window(talk):
+    for text in ("Bitte im Bad noch ein Fenster offen", "Im Bad noch ein Fenster offen", "Bitte noch irgendein Fenster auf"):
+        reply, sent = talk(text)
+        assert not sent and "Dachfenster" in reply, text
+    assert talk("Mach im Bad noch ein Fenster auf")[1] == talk("Fenster im Bad auf")[1] != []
+
+
 def test_an_order_with_a_limit_somewhere_else_is_not_lost(talk):
     assert talk("Mach das Licht im Wohnzimmer aus, aber nicht im Bad")[1] == [("lc-wz", "changeTo/778")]
     sent = talk("Mach das Licht im Wohnzimmer aus, aber nicht die Stehlampe")[1]
