@@ -6,6 +6,10 @@ Beide Programme aus dem Verzeichnis `jarvis/` mit den Entwicklungsabhängigkeite
 
 `python -m benchmarks.gemini_transport` führt die Verbindungsprüfung dreimal gegen einen lokalen HTTP-Server aus. Im dritten Durchlauf schließt der Server die erste Verbindung vor der Antwort. Die JSON-Zeilen enthalten die von JARVIS gemeldete Dauer, die Anzahl eingegangener Anfragen und die Zeit zwischen erster und letzter Anfrage. Der Versuch isoliert das Verhalten des SDK bei einem Verbindungsabbruch. Die Antwortzeit des Google-Dienstes muss separat gemessen werden.
 
+## Gemini-Ausfälle
+
+`python -m benchmarks.gemini_faults` spielt gut fünfzig Störungen durch (Kontingent, Überlastung, langsames oder ausbleibendes erstes Wort, Stillstand, Abbruch, leere, abgeschnittene oder gesperrte Antwort, erfundene und wiederholte Werkzeugaufrufe, falsche Sprache, Websuche) und zeigt, was der Raum nach wie vielen Sekunden hört, wie viele Anfragen es brauchte und ob der Raum danach frei ist. Der Server ist eine örtliche Nachbildung der Schnittstelle, ein Schlüssel ist nicht nötig. Wie schnell Google selbst antwortet, zeigt das nicht. Einzelne Fälle: `python -m benchmarks.gemini_faults "503" "Suche hängt"`.
+
 ## Lokale Sprachsteuerung
 
 `python -m benchmarks.voice_audio --voice /pfad/de.onnx --models-dir /pfad/modelle` benötigt Linux mit libseccomp, piper-tts, SciPy, eine deutsche Piper-Stimme samt benachbarter Datei `de.onnx.json` und das lokal installierte Kroko-Modell im Modellverzeichnis.
