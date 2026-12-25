@@ -5,7 +5,7 @@ import time
 import pytest
 
 from jarvis.audio.pronounce import pronounce
-from jarvis.audio.spoken import spoken
+from jarvis.audio.spoken import addresses, spoken
 
 TABLE = """
 Es sind 22,5 Grad.|Es sind 22,5 Grad.
@@ -122,3 +122,46 @@ def test_the_dates_and_times_of_local_answers_are_said_properly():
     now = datetime(2026, 12, 1, 12, 0)
     assert spoken(date_text(datetime(2026, 12, 23, 1, 0), now)) == "am dreiundzwanzigsten Dezember um ein Uhr"
     assert spoken(past_text(datetime(2026, 11, 3, 8, 5).timestamp(), now)) == "am dritten November um 8 Uhr 5"
+
+
+@pytest.mark.parametrize("written, said", [
+    ("Ludwig XIV. regierte lange.", "Ludwig der Vierzehnte regierte lange."),
+    ("Das war unter Ludwig XIV.", "Das war unter Ludwig dem Vierzehnten."),
+    ("Papst Johannes Paul II. kam aus Polen. Er war beliebt.", "Papst Johannes Paul der Zweite kam aus Polen. Er war beliebt."),
+    ("Elisabeth II. war Königin.", "Elisabeth die Zweite war Königin."),
+    ("Der I. und der II. Weltkrieg", "Der erste und der zweite Weltkrieg"),
+    ("Vitamin C. Teil II. Das System V. Es läuft.", "Vitamin C. Teil II. Das System V. Es läuft."),
+    ("Er starb 1916.", "Er starb neunzehnhundert 16."),
+    ("Das kostet 1250.", "Das kostet 1250."),
+    ("Es sind ca. 3 1/2 Stunden.", "Es sind zirka dreieinhalb Stunden."),
+    ("1/2 TL Salz, 3/4 Liter Milch, 2 EL Öl", "einen halben Teelöffel Salz, drei Viertel Liter Milch, 2 Esslöffel Öl"),
+    ("In 1/2 Stunde, ½ Kilo, 2½ Liter, ¼ davon", "In einer halben Stunde, ein halbes Kilo, zweieinhalb Liter, ein Viertel davon"),
+    ("Das dauert von jetzt an nach 1/2 Stunde", "Das dauert von jetzt an nach einer halben Stunde"),
+    ("Licht 1/2 ist an.", "Licht 1/2 ist an."),
+    ("100 - 58 = 42", "100 minus 58 ist gleich 42"),
+    ("3 + 4 = 7, das sind +2 kW.", "3 plus 4 ist gleich 7, das sind plus 2 Kilowatt."),
+    ("Der Wind kommt aus NW.", "Der Wind kommt aus Nordwest."),
+    ("5 l/100 km", "5 Liter auf hundert Kilometer"),
+    ("Am 2. und 3. Jänner", "Am zweiten und dritten Jänner"),
+])
+def test_what_the_recogniser_heard_wrongly_from_the_voices(written, said):
+    assert spoken(written) == said
+
+
+@pytest.mark.parametrize("written, said", [
+    ("Mehr auf www.orf.at/wetter.", "Mehr auf orf Punkt at."),
+    ("Siehe https://de.wikipedia.org/wiki/Wien_(Stadt).", "Siehe de Punkt wikipedia Punkt org."),
+    ("An max.muster@firma.at schreiben", "An max Punkt muster ät firma Punkt at schreiben"),
+    ("Unter http://192.168.1.77:8510 oder 10.0.0.1.", "Unter 192 Punkt 168 Punkt 1 Punkt 77 Port 8510 oder 10 Punkt 0 Punkt 0 Punkt 1."),
+    ("Rufen Sie +43 664 12345 an.", "Rufen Sie plus 4 3, 6 6 4, 1 2 3 4 5 an."),
+    ("Zimmer 007, 1.024 Lux, am 03.12.2026, 0,5 Grad", "Zimmer 007, 1.024 Lux, am 03.12.2026, 0,5 Grad"),
+])
+def test_addresses_and_telephone_numbers(written, said):
+    assert addresses(written) == said
+
+
+def test_hostile_addresses_do_not_hold_the_voice_up():
+    for text in ("a." * 4000, "a@" * 4000, "www." * 2000, "0664 " * 1600, "Franz " * 1500, "I. " * 2700, "von Kaiser " * 700):
+        started = time.perf_counter()
+        spoken(addresses(text))
+        assert time.perf_counter() - started < 0.5, text[:10]

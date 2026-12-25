@@ -16,7 +16,7 @@ _DAYS = {"Mo": "Montag", "Di": "Dienstag", "Mi": "Mittwoch", "Do": "Donnerstag",
 
 # What an ordinal can stand before, with its gender. Before any other word "22." ends a sentence.
 _ORDERED = {
-    **dict.fromkeys((*_MONTHS, "Stock", "Tag", "Monat", "Timer", "Termin", "Wecker", "Punkt", "Eintrag", "Titel", "Versuch", "Teil",
+    **dict.fromkeys((*_MONTHS, "Jänner", "Feber", "Stock", "Tag", "Monat", "Timer", "Termin", "Wecker", "Punkt", "Eintrag", "Titel", "Versuch", "Teil",
                      "Advent", "Weihnachtstag", "Weihnachtsfeiertag", "Feiertag", "Geburtstag", "Weltkrieg", "Platz", "Gang", "Raum"), "m"),
     **dict.fromkeys(("Etage", "Woche", "Stunde", "Aufgabe", "Regel", "Staffel", "Folge", "Klasse", "Liga", "Bundesliga", "Halbzeit",
                      "Person", "Runde", "Stufe"), "f"),
@@ -35,6 +35,7 @@ _UNITS: dict[str, tuple[str, str, bool]] = {
     "V": ("Volt", "Volt", False), "mA": ("Milliampere", "Milliampere", False),
     "km/h": ("Kilometer pro Stunde", "Kilometer pro Stunde", False), "m/s": ("Meter pro Sekunde", "Meter pro Sekunde", False),
     "l/min": ("Liter pro Minute", "Liter pro Minute", False), "l/h": ("Liter pro Stunde", "Liter pro Stunde", False),
+    "l/100 km": ("Liter auf hundert Kilometer", "Liter auf hundert Kilometer", False),
     "l/m²": ("Liter pro Quadratmeter", "Liter pro Quadratmeter", False),
     "m³/h": ("Kubikmeter pro Stunde", "Kubikmeter pro Stunde", False),
     "µg/m³": ("Mikrogramm pro Kubikmeter", "Mikrogramm pro Kubikmeter", False),
@@ -43,6 +44,7 @@ _UNITS: dict[str, tuple[str, str, bool]] = {
     "m³": ("Kubikmeter", "Kubikmeter", False), "m": ("Meter", "Meter", False),
     "ml": ("Milliliter", "Milliliter", False), "l": ("Liter", "Liter", False),
     "kg": ("Kilogramm", "Kilogramm", False), "mg": ("Milligramm", "Milligramm", False), "g": ("Gramm", "Gramm", False),
+    "kcal": ("Kilokalorie", "Kilokalorien", True), "EL": ("Esslöffel", "Esslöffel", False), "TL": ("Teelöffel", "Teelöffel", False),
     "hPa": ("Hektopascal", "Hektopascal", False), "mbar": ("Millibar", "Millibar", False), "bar": ("Bar", "Bar", False),
     "lx": ("Lux", "Lux", False), "lm": ("Lumen", "Lumen", False), "dB": ("Dezibel", "Dezibel", False),
     "kHz": ("Kilohertz", "Kilohertz", False), "MHz": ("Megahertz", "Megahertz", False), "GHz": ("Gigahertz", "Gigahertz", False),
@@ -62,10 +64,11 @@ _LONE_UNIT = re.compile(r"(?<![\w/])(ct/kWh|kWh|kWp|kW|km/h|m²|m³)(?![\w/²³]
 _KELVIN = re.compile(r"(\d{4})\s?K\b")
 
 # "1 Minute" is "eine Minute", and "in 1 Minute" is "in einer Minute".
-_FEMININE = ("Kilowattstunde", "Megawattstunde", "Wattstunde", "Stunde", "Minute", "Sekunde", "Woche", "Million", "Milliarde", "Person")
+_FEMININE = ("Kilowattstunde", "Megawattstunde", "Wattstunde", "Stunde", "Minute", "Sekunde", "Woche", "Million", "Milliarde", "Person",
+             "Kilokalorie")
 _OTHERS = ("Uhr", "Grad", "Prozent", "%", "Liter", "Meter", "Kilometer", "Zentimeter", "Millimeter", "Quadratmeter", "Kubikmeter", "Euro",
            "Cent", "Dollar", "Watt", "Kilowatt", "Megawatt", "Volt", "Gramm", "Kilogramm", "Kilo", "Tag", "Monat", "Jahr", "Timer",
-           "Termin", "Lux", "Bar", "Hektopascal")
+           "Termin", "Lux", "Bar", "Hektopascal", "Esslöffel", "Teelöffel")
 _SINGLE = re.compile(r"(?:\b(in|vor|nach|seit|mit|von|aus)\s+)?(?<![\w.,:/-])1 (?=(" + "|".join(map(re.escape, (*_FEMININE, *_OTHERS)))
                      + r")(?!\w))", re.I)
 
@@ -95,6 +98,7 @@ _YEAR = tuple(re.compile(pattern) for pattern in (
     rf"((?:^|[.!?] ))(1[1-9]\d\d)(?= (?:wurde|war|starb|begann|endete|fiel|kam|erschien|entstand)\b)",
     rf"(\b(?:[Vv]on|[Zz]wischen) )(1[5-9]\d\d)(?= (?:bis|und) {_Y})",
     rf"()\b{_Y}(?=[^.!?]{{0,60}}\b(?:geboren|gestorben|gegründet|erbaut|gebaut|erfunden|entdeckt|eröffnet|erschienen|uraufgeführt)\b)",
+    r"(\b(?:[Ee]s war|starb|endete|begann|fiel|entstand|erschien|siegte|regierte|trat) )(1[1-9]\d\d)(?=[.,!?;]|$| (?:und|in|im|bei|an|nach|mit)\b)",
     rf"(\b\w+hundert(?: \d{{1,2}})? (?:und|bis|oder) ){_Y}",
 ))
 _FLOORS = {"EG": "Erdgeschoss", "OG": "Obergeschoss", "UG": "Untergeschoss", "DG": "Dachgeschoss"}
@@ -118,6 +122,97 @@ _NEAR = re.compile(r"[~≈]\s?(?=\d)")
 _BELOW = re.compile(r"(?<!\S)([<>])\s?(?=\d)")
 # Emoji, arrows and marks of written text. The voice would read them out by name.
 _SIGNS = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u20E3*`]+")
+
+# An address as it is told on the phone. Only endings somebody would really say: "Das ging gut.So" is no address.
+_HOST = r"(?:[a-z0-9-]{1,40}\.){1,5}(?:com|de|at|ch|org|net|io|eu|info|tv|local)"
+_MAIL = re.compile(rf"(?<![a-z0-9._+-])([a-z0-9._+-]{{1,64}})@({_HOST})\b", re.I)
+_WEB = re.compile(rf"(?:\bhttps?://|\bwww\.)([a-z0-9-]{{1,60}}(?:\.[a-z0-9-]{{1,60}}){{0,6}})(?::(\d+))?(?:/[^\s,;!?]*[^\s,;!?.])?/?|(?<![\w.-])({_HOST})\b(?:/[^\s,;!?]*[^\s,;!?.])?", re.I)
+_IP = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d]|\.\d)(?::(\d+))?")
+_PHONE = re.compile(r"(?<![\w.,:])(?:(?:\+\d{2}|0\d{2,5})(?:[ /-]{1,3}\d{2,}){1,5}|0\d{7,14})(?![\w]|[.,:]\d)")
+_PARTS = {"3": "Drittel", "4": "Viertel", "5": "Fünftel", "8": "Achtel", "10": "Zehntel"}
+_SMALL = str.maketrans({"½": "12", "¼": "14", "¾": "34", "⅓": "13", "⅔": "23", "⅛": "18"})
+_GLYPH = re.compile(r"(\d ?)?([½¼¾⅓⅔⅛])(?= ?(\w+)?)")
+_HALVES = re.compile(r"(?<![\d.,/])(\d{1,2}) 1/2(?![\d/])")
+_MEASURES = {**dict.fromkeys(("Liter", "l", "Becher", "Bund", "Teelöffel", "Esslöffel"), ("einen", "en", "einem")),
+             **dict.fromkeys(("Stunde", "Tasse", "Packung"), ("eine", "e", "einer")), "Kilo": ("ein", "es", "einem")}
+_FRACTION = re.compile(rf"(?:\b([Ii]n|[Nn]ach|vor|seit|von|mit) )?(?<![\d.,/])(\d) ?/ ?(2|3|4|5|8|10)(?= (der|des|vom|von|Stunden|Tassen|{'|'.join(_MEASURES)})\b)")
+_EQUALS = re.compile(r"(?<=[\d)%]) ?= ?(?=[-\d])")
+_LESS = re.compile(r"(?<=\d) ?[-–−] ?(?=\d+(?:,\d+)? ?=)")
+_SPOONS = re.compile(r"\b(TL|EL)\b")
+_PLUS = re.compile(r"(?:(?<=\d) ?|(?<![\w+]))\+ ?(?=\d)")
+_WIND = {"N": "Nord", "NO": "Nordost", "O": "Ost", "SO": "Südost", "S": "Süd", "SW": "Südwest", "W": "West", "NW": "Nordwest"}
+_FROM = re.compile(r"\b(aus|nach|Richtung) (N[OW]?|S[OW]?|O|W)\b(?=[\s.,;!?]|$)")
+
+# "Ludwig XIV." is "Ludwig der Vierzehnte". Only behind names of rulers and popes: "Player I." and "Vitamin C." are no ordinals.
+_ROMAN = r"(X{0,3}(?:IX|IV|V?I{1,3}|V)|X{1,3})"
+_QUEENS = ("Elisabeth", "Elizabeth", "Katharina", "Christina", "Margarethe", "Margrethe", "Maria", "Beatrix")
+_KINGS = ("Ludwig", "Heinrich", "Karl", "Friedrich", "Wilhelm", "Joseph", "Josef", "Franz", "Otto", "Benedikt", "Paul", "Johannes", "Leo", "Pius",
+          "Philipp", "Peter", "Nikolaus", "Alexander", "Georg", "George", "Richard", "Maximilian", "Leopold", "Rudolf", "Ferdinand",
+          "Napoleon", "Charles", "Gustav", "Konrad", "Innozenz", "Gregor", "Clemens", "Urban", "Ramses", "Edward", "Eduard", "Jakob", "Carl",
+          "Harald", "Christian", "Viktor", "Albert", "James", "Louis", "Henry", "Leopold", "Franziskus", "Juan Carlos", "Felipe")
+_RULER = re.compile(rf"(?:\b(von|mit|unter|bei|nach|zu|seit|für|gegen|durch|den|dem) (?:(?:Kaiserin|Kaiser|Königin|König|Papst|Zar|Zarin) )?(?:[A-ZÄÖÜ]\w+ )?)?"
+                    rf"\b((?:{'|'.join(_KINGS + _QUEENS)})(s?)) {_ROMAN}(?:\.|(?=[\s,;!?]|$))")
+_ROMAN_NOUN = re.compile(rf"\b{_ROMAN}\. ?(?=(?:{_NOUNS})\b|(?:und|oder|bis) (?:der |die |das |dem |den )?[IVX]{{1,5}}\. (?:{_NOUNS})\b)")
+_NEW = re.compile(r"\s+(?:Das|Der|Die|Es|Er|Sie|Ich|Im|In|Am|Um|Heute|Morgen|Und|Ihr|Ihre|Sein|Seine)\b")
+
+
+def _roman(letters: str) -> int:
+    values = [{"I": 1, "V": 5, "X": 10}[letter] for letter in letters]
+    return sum(-v if v < next_ else v for v, next_ in zip(values, [*values[1:], 0]))
+
+
+def _ruler(match: re.Match) -> str:
+    before, name, genitive, letters = match.groups()
+    queen = name.rstrip("s") in _QUEENS
+    if genitive and name not in _KINGS:
+        article, ending = ("der" if queen else "des"), "en"
+    elif before in ("von", "mit", "unter", "bei", "nach", "zu", "seit", "dem"):
+        article, ending = ("der" if queen else "dem"), "en"
+    elif before:
+        article, ending = ("die", "e") if queen else ("den", "en")
+    else:
+        article, ending = ("die" if queen else "der"), "e"
+    rest = match.string[match.end():]
+    stop = "." if match[0].endswith(".") and (not rest.strip() or _NEW.match(rest)) else ""
+    lead = match[0][:match.start(2) - match.start()]
+    return f"{lead}{name} {article} {_ordinal(_roman(letters), ending).capitalize()}{stop}"
+
+
+def _dots(host: str) -> str:
+    return re.sub(r"^www\.", "", host).strip(".").replace(".", " Punkt ")
+
+
+def addresses(text: str) -> str:
+    """Web and mail addresses, device addresses and telephone numbers. Before spoken()."""
+    text = _MAIL.sub(lambda m: f"{_dots(m[1])} ät {_dots(m[2])}", text)
+    text = _WEB.sub(lambda m: _dots(m[1] or m[3]) + (f" Port {m[2]}" if m[2] else ""), text)
+    text = _IP.sub(lambda m: " Punkt ".join(m.group(1, 2, 3, 4)) + (f" Port {m[5]}" if m[5] else ""), text)
+    return _PHONE.sub(_phone, text)
+
+
+def _phone(match: re.Match) -> str:
+    """One figure after the other, with a breath between the groups."""
+    groups = re.findall(r"\+?\d+", match[0])
+    return ", ".join(" ".join(group).replace("+", "plus") for group in groups)
+
+
+def _glyph(match: re.Match) -> str:
+    many, part = match[2].translate(_SMALL)
+    if match[1]:
+        return f"{match[1].strip()} {many}/{part}"
+    if part == "2":
+        return "1/2" if match[3] in _MEASURES else "ein halb"
+    return f"{'ein' if many == '1' else _word(int(many))} {_PARTS[part]}"
+
+
+def _fraction(match: re.Match) -> str:
+    before, many, part, noun = f"{match[1]} " if match[1] else "", int(match[2]), match[3], match[4]
+    if part == "2":
+        if many != 1 or noun not in _MEASURES:
+            return match[0]
+        article, ending, dative = _MEASURES[noun]
+        return f"{before}{dative} halben" if before else f"{article} halb{ending}"
+    return f"{before}{'ein' if many == 1 else _word(many)} {_PARTS[part]}"
 
 
 def _word(number: int) -> str:
@@ -244,6 +339,11 @@ def _ordinals(text: str) -> str:
 def spoken(text: str) -> str:
     """German text as it is said. Works on plain text, without phoneme markers in it."""
     text = _SIGNS.sub("", text).replace("_", " ")
+    if re.search(r"[IVX]", text):
+        text = _RULER.sub(_ruler, _ROMAN_NOUN.sub(lambda m: f"{_roman(m[1])}. ", text))
+    text = _SPOONS.sub(lambda m: _UNITS[m[1]][0], text)
+    text = _FROM.sub(lambda m: f"{m[1]} {_WIND[m[2]]}", text)
+    text = _GLYPH.sub(_glyph, text)
     if "." in text:
         for pattern, full in _SHORT:
             text = pattern.sub(lambda m, full=full: full + _stop(m), text)
@@ -252,6 +352,9 @@ def spoken(text: str) -> str:
     text = _DAY_RANGE.sub(lambda m: f"{_DAYS[m[1]]} bis {_DAYS[m[2]]}", text)
     text = _DAY.sub(lambda m: _DAYS[m[1]], text)
     if any(char.isdigit() for char in text):
+        text = _HALVES.sub(lambda m: f"{'ein' if m[1] == '1' else _word(int(m[1]))}einhalb", text)
+        text = _FRACTION.sub(_fraction, text.replace("24/7", "24 7"))
+        text = _PLUS.sub(lambda m: " plus " if m.start() and m.string[m.start() - 1].isdigit() else "plus ", _EQUALS.sub(" ist gleich ", _LESS.sub(" minus ", text)))
         text = _ISO.sub(lambda m: f"{int(m[3])}.{int(m[2])}.{m[1]}", text)
         text = _DATE.sub(_date, text)
         # The second half first: its ending is taken from what stands before the first.
