@@ -8,6 +8,16 @@ from contextvars import ContextVar
 current_output = ContextVar("current_sentence_output", default=None)
 _BOUNDARY = re.compile(r'[.!?]+[”»"’)]*(?=\s)')
 _ABBREVIATION = re.compile(r'(?:\b(?:Dr|Prof|Nr|ca|bzw|Mr|Mrs|z|B|d|h|u|a)|\b\d+)\.$', re.I)
+# These stand at the end of a sentence as well ("Das war Ludwig XIV."), so the next word decides.
+_PERHAPS = re.compile(r"\b(?:X{0,3}(?:IX|IV|V?I{1,3}|V|X)|St|Hr|Hrn|Fr|[Ii]nkl|[Ee]xkl|Mio|Mrd|Chr|[nv])\.$")
+_NEXT_WORD = re.compile(r"[\s\"'„“»«(]*(\w+)(?=\W)")
+_OPENERS = frozenset("""
+    aber allerdings als also am an auch auf aus außerdem bei bis da dabei dafür daher damit danach dann daraus darum das
+    davor dazu den denn der deshalb die dies diese dieser dieses doch dort ein eine einer eines er es für gestern haben
+    hat heute hier ich ihr ihre im in ist jetzt kann man mit möchten morgen nach noch nun nur ob obwohl schon sein seine
+    seit seitdem sie sind sir so soll später trotzdem um und vom von vor war waren wann warum was weil wenn wer wie wir
+    wo wurde zu zuerst zuletzt zum zur zuvor zwar
+""".split())
 
 
 _LINK = re.compile(r"\[([^\]]+)\]\((?:https?://|www\.)[^)]*\)")
@@ -48,12 +58,27 @@ def first_sentences(text: str, limit: int | None) -> str:
     return " ".join(ready[:limit])
 
 
+def _goes_on(sentence, following):
+    """Whether the full stop belongs to an abbreviation or a number; None while the word that tells is not there yet."""
+    if _ABBREVIATION.search(sentence):
+        return True
+    if not _PERHAPS.search(sentence):
+        return False
+    word = _NEXT_WORD.match(following)
+    if word is None:
+        return None
+    return word[1][0].islower() or word[1].casefold() not in _OPENERS
+
+
 def split_sentences(buffer):
     start = 0
     ready = []
     for match in _BOUNDARY.finditer(buffer):
         sentence = buffer[start:match.end()].strip()
-        if not _ABBREVIATION.search(sentence):
+        goes_on = _goes_on(sentence, buffer[match.end():])
+        if goes_on is None:
+            break
+        if not goes_on:
             ready.append(sentence)
             start = match.end()
     return ready, buffer[start:].lstrip()
