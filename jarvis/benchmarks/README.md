@@ -38,3 +38,22 @@ Zurückgehaltener Teil, `--per 5`, 620 Aufnahmen, gleiche Aufnahmen und gleiche 
 Befehle richtig nach Bedingung, vorher und nachher: ohne Störung 38,9 und 52,8, zwei Meter Abstand 50,0 und 64,7, vier Meter 27,8 und 44,4, leise 21,6 und 51,4, Fernseher leise 22,9 und 45,7, Fernseher laut 5,4 und 5,4.
 
 Das ist künstliche Sprache mit künstlichen Störungen. Die beiden Stimmen des zurückgehaltenen Teils sind undeutlicher als Menschen, die Werte taugen deshalb zum Vergleich zweier Stände und nicht als Trefferquote im Haus. Gegen einen laut laufenden Fernseher hilft keine der Änderungen.
+
+## Abnahme mit zurückgehaltenen Sätzen
+
+`python -m benchmarks.abnahme` beurteilt einen fertigen Stand von außen. `abnahme_saetze.tsv` enthält 155 Aufträge und Fragen und 64 Sätze Gerede, das nichts schalten darf. Sie wurden geschrieben, ohne die Muster oder die anderen Testsätze zu kennen. **Nicht zum Abstimmen verwenden**: Wer einen Fehlschlag aus dieser Datei gezielt behebt, macht die Zahl wertlos. Ist ein Satz einmal bekannt geworden, gehört er ersetzt und der Vergleichslauf wiederholt.
+
+Gesprochen wird mit den zehn Supertonic-Stimmen und den Piper-Stimmen miro, dii und pavoque, in acht Bedingungen: nah, zwei Meter, vier Meter, Lüfter, leise, leiser Fernseher, lauter Fernseher, angeschnittener Anfang. Der Ton geht in den echten Ablauf ab dem Weckwort, geschaltet wird im simulierten Haus, Gemini ist eine Attrappe. Jedes dritte Gespräch führt Friday. Eine Person wohnt im Haus, und ihre Stimme gilt immer als erkannt, sonst käme keine Torfrage zustande.
+
+```
+python -m benchmarks.abnahme --models M --supertonic ST --cache TON --shard 1/4 --save vorher   # ebenso 2/4 bis 4/4, gern gleichzeitig
+python -m benchmarks.abnahme --bericht vorher --misses     # Tabelle über alle Teile
+python -m benchmarks.abnahme --compare vorher nachher      # jeder Rückschritt einzeln, Rückgabewert 1 bei neuem Fehlschalten
+python -m benchmarks.abnahme --text --save vorher-text     # ohne Ton, in Sekunden
+```
+
+`M` braucht `kroko`, möglichst `parakeet` und `voxlock`, dazu `miro-high`, `dii-high` und `pavoque-low`. Fertige Aufnahmen bleiben in `--cache`; für einen Vergleich denselben Ordner benutzen, Piper spricht sonst jedes Mal etwas anders. Zwei Läufe nur mit demselben `--per` vergleichen (Vorgabe: drei Bedingungen je Gespräch, 0 nimmt alle acht).
+
+Die Uhr ist simuliert: Warten kostet nichts, jede Erkennung dauert für den Ablauf 0,25 Sekunden, und es ist immer derselbe Dienstagabend. Gehörtes, Befehle und Antworten sind dadurch bei jedem Lauf gleich, auch unter Last und unabhängig von der Aufteilung. `pause` und `ton` sind deshalb simulierte Millisekunden ab dem letzten Wort (`ton` ohne die Zeit der Stimme und des Audioservers), `hoeren`, `blick` und `denken` gemessene Prozessorzeit. Die echte Wartezeit misst `benchmarks.durchlauf`.
+
+`Befehl %` zählt nur, wenn genau die erwarteten Befehle kamen. Ein Auftrag, den Gemini im Haus ausführen würde, zählt hier als nicht erfüllt. `falsch` und `Gerede schaltet` müssen null sein. Jedes Gespräch hat eine feste Stimme und läuft nur in einem Teil der Bedingungen, die Zeilen der Tabelle enthalten also verschiedene Sätze: Sie taugen zum Vergleich zweier Stände, nicht zum Vergleich der Bedingungen oder Stimmen untereinander. Sätze, die ein missglücktes Gespräch fortsetzen, zählen nicht in die Prozente, ein falscher Befehl darin aber schon.
