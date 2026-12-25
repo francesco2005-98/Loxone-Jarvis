@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import aclosing
+import json
 import logging
 import re
 import sqlite3
@@ -15,7 +16,8 @@ from ..voice.sentence_output import current_output, first_sentences, speakable, 
 from ..voice.timing import turn_stats
 from ..location import sun_times
 from .. import persona
-from ..loxone.catalog import ACTIONS
+from ..loxone.catalog import ACTIONS, TYPE_HINTS
+from .fallback import parse as parse_offline
 from .prompt import SpeakerInfo, build_system
 from .quota import Block, Quota
 from .tools import ToolRunner, Turn, settled
@@ -41,7 +43,7 @@ HOLD_AFTER = 1.0
 HOLD_ANY = 2.5
 # Longest wait for one request, retries included. A web search may take longer than a plain answer.
 ANSWER_TIMEOUT = 14.0
-SEARCH_TIMEOUT = 25.0
+SEARCH_TIMEOUT = 18.0
 # One attempt gets at most this long. A request that hangs leaves time for a second attempt, usually on the
 # fallback model, instead of using up the whole wait.
 ATTEMPT_TIMEOUT = 7.0
@@ -49,6 +51,14 @@ SEARCH_ATTEMPT = 18.0
 # These limits are for the first word. An answer that is being written goes on while it keeps coming: its first
 # sentences are playing already, and a long explanation takes longer than a short wait for a word.
 STREAM_IDLE = 6.0
+# Once a sentence is out, the room waits in silence for the next one.
+SPOKEN_IDLE = 4.0
+# No sentence yet after this long: the fallback model is asked as well, and whoever has a sentence first is heard.
+# The first request keeps running, so a model that is merely slow loses nothing.
+SECOND_AFTER = 3.0
+SEARCH_SECOND = 7.0
+# The house has already done something: a further round only words it, and the room is waiting for that.
+AFTER_ACTION = 5.0
 STREAM_TOTAL = 45.0
 # Thinking that was switched on in the settings takes its time before the first word.
 THINKING_WAIT = {"medium": 5.0, "high": 12.0}
@@ -79,6 +89,8 @@ CLAIM_HINT = (
     "[System] Du hast kein Werkzeug aufgerufen, im Haus ist nichts geschehen. Rufe jetzt das passende Werkzeug auf. "
     "Gibt es keines dafür, sag in einem kurzen Satz ehrlich, dass und warum es nicht geht."
 )
+REPEAT_HINT = "Schon ausgeführt, das Ergebnis steht oben. Antworte jetzt mit einem gesprochenen Satz."
+LANGUAGE_HINT = "[System] Das war die falsche Sprache. Sag dasselbe auf Deutsch, nur die gesprochenen Sätze."
 VOICE_PREFIX = "[Antwort]"
 VOICE_RULE = (
     "\nFür die Sprachausgabe: Beginne eine reine Antwort ohne Werkzeug mit [Antwort]. "
@@ -115,9 +127,11 @@ SUGGEST_ASK = (
 class BrainUnavailable(RuntimeError):
     """Gemini could not be reached or refused the key. Triggers the offline sentences."""
 
-    def __init__(self, detail: str, status: int | None = None, block: Block | None = None):
+    def __init__(self, detail: str, status: int | None = None, block: Block | None = None, empty: bool = False):
         super().__init__(detail)
         self.status = status
+        # Gemini was reached and had nothing to say. That is no lost connection.
+        self.empty = empty
         # Set when the answer failed because every model is out of budget: why, and until when.
         self.block = block
 
@@ -128,6 +142,14 @@ class _Empty(Exception):
     def __init__(self, cut: bool = False):
         super().__init__("Leere Antwort" + (" (Tokenlimit vom Nachdenken aufgebraucht)" if cut else ""))
         self.cut = cut
+
+
+class _AllFailed(Exception):
+    """Every request of one attempt failed: which model, and how."""
+
+    def __init__(self, failures: list[tuple[str, BaseException]]):
+        super().__init__(str(failures))
+        self.failures = failures
 
 
 class Brain:
@@ -168,7 +190,7 @@ class Brain:
         if self._client_key is not None and key != self._client_key:
             # Another key has a budget of its own.
             self.quota.reset()
-        if self._client is None or key != self._client_key:
+        if self._client is None or key != self._client_key or (self._session is not None and self._session.closed):
             from google import genai
             from google.genai import types
 
@@ -206,6 +228,12 @@ class Brain:
     async def keep_warm(self) -> None:
         if self.house.secrets.has("gemini.api_key"):
             await asyncio.to_thread(self._load)
+            try:
+                # Building the client reads certificates and stops everything else for a third of a second. Done now,
+                # not while the first person says "Jarvis".
+                self._genai()
+            except Exception:  # noqa: BLE001
+                log.debug("gemini client not ready", exc_info=True)
         while True:
             if time.monotonic() - self._used_at < WARM_AFTER_USE:
                 await self.warm()
@@ -254,7 +282,9 @@ class Brain:
         fallback = self.fallback_model()
         if fallback:
             order.append(fallback)
-        return [name for name in order if self.quota.blocked(name) is None]
+        free = [name for name in order if self.quota.blocked(name) is None]
+        # "Please try again" must mean that: an overload is over in seconds, and asking costs nothing by then.
+        return free or [name for name in order if (block := self.quota.blocked(name)) is None or block.reason == "overload"]
 
     # ----------------------------------------------------------- thinking
     def _style(self, model: str) -> str:
@@ -357,12 +387,13 @@ class Brain:
 
     # ------------------------------------------------------------ request
     async def generate(self, contents: list, config, *, output=None, grounded=False, budget: float | None = None,
-                       guard=None) -> Any:
+                       guard=None, open_talk: bool = False) -> Any:
         """One answer from Gemini, with at most a few quick attempts inside the time a spoken reply may take.
 
         A dropped connection, an empty or broken answer is tried once more. An exhausted budget, an overloaded or
         missing model goes to the fallback model. Nothing is tried again once part of the answer was spoken.
         guard is asked before the first streamed sentence is spoken; what it objects to is only returned.
+        open_talk: nothing can be switched for this sentence, so words are spoken even without the [Antwort] mark.
         """
         client = self._genai()
         started = time.monotonic()
@@ -378,51 +409,119 @@ class Brain:
         failure: BrainUnavailable | None = None
         skip: set[str] = set()
         again: set[str] = set()
+        second_after = (SEARCH_SECOND if searching else SECOND_AFTER) + patience
         for _attempt in range(MAX_ATTEMPTS):
             left = deadline - time.monotonic()
-            model = next((name for name in self._candidates() if name not in skip), None)
-            if model is None or (failure is not None and left < MIN_ATTEMPT):
+            free = [name for name in self._candidates() if name not in skip]
+            if not free or (failure is not None and left < MIN_ATTEMPT):
                 break
+            model = free[0]
             spoken = len(output.sentences) if output is not None else 0
             attempt_started = time.monotonic()
+            first = max(0.5, min(per_attempt, left))
             try:
-                response = await self._in_time(
-                    lambda beat: self._request(client, model, contents, config, output, grounded, beat, guard),
-                    max(0.5, min(per_attempt, left)))
-                _check(response)
-            except Exception as exc:  # noqa: BLE001  classified below; programming errors are raised again
-                failure, step = self._failed(exc, model, min(per_attempt, left))
-                self._note_call(stats, attempt_started, str(failure), model=model)
-                log.info("gemini %s failed: %s", model, failure)
-                if step == "stop" or (output is not None and len(output.sentences) > spoken):
-                    # Refused for good, or part of the answer is out already and a second attempt would repeat it.
-                    self.last_error = str(failure)[:200]
-                    raise failure from exc
+                request = self._first_of(
+                    lambda name, beat, claim: self._request(client, name, contents, config, output, grounded, beat, guard, claim, open_talk),
+                    model, free[1] if len(free) > 1 else None, first, second_after, deadline)
+                response, answered, failures = await (output.receive(request) if output is not None else request)
+            except _AllFailed as failed:
+                answered, response, failures = None, None, failed.failures
+            stop = False
+            for name, exc in failures:
+                failure, step = self._failed(exc, name, first)
+                log.info("gemini %s failed: %s", name, failure)
+                if step == "stop":
+                    stop = True
+                    break
                 if step == "retry-style":
                     continue
-                if step == "same" and model not in again:
-                    again.add(model)
-                    if RETRY_PAUSE < deadline - time.monotonic() - MIN_ATTEMPT:
-                        await asyncio.sleep(RETRY_PAUSE)
+                if step == "same" and name not in again:
+                    again.add(name)
                     continue
-                skip.add(model)
-                if step == "other" and model not in again and not any(n not in skip for n in self._candidates()):
+                skip.add(name)
+                if answered is None and step == "other" and name not in again and not any(n not in skip for n in self._candidates()):
                     # No other model to ask: one more try on this one, if it is not out of budget.
-                    skip.discard(model)
-                    again.add(model)
-                continue
-            self._succeeded(stats, attempt_started, started, model, response, failure)
-            return response
+                    skip.discard(name)
+                    again.add(name)
+            if answered is not None:
+                self._succeeded(stats, attempt_started, started, answered, response, failure)
+                broke = next((exc for name, exc in failures if name == model), None)
+                if answered != model and (broke is None or isinstance(broke, TimeoutError)):
+                    # Too slow just now: the next sentences go straight to the model that answers.
+                    self.quota.overloaded(model)
+                    if stats is not None:
+                        stats["gemini_retry"] = f"{model} ließ auf sich warten, beantwortet von {answered}"
+                return response
+            self._note_call(stats, attempt_started, str(failure), model=failures[-1][0])
+            if stop or (output is not None and len(output.sentences) > spoken):
+                # Refused for good, or part of the answer is out already and a second attempt would repeat it.
+                self.last_error = str(failure)[:200]
+                raise failure from failures[-1][1]
+            if len(failures) > 1 and all(isinstance(exc, TimeoutError) for _, exc in failures):
+                break  # Neither answers. A third wait would only be more silence.
+            if step != "retry-style" and next((n for n in self._candidates() if n not in skip), None) in again:
+                if RETRY_PAUSE < deadline - time.monotonic() - MIN_ATTEMPT:
+                    await asyncio.sleep(RETRY_PAUSE)
         if failure is None:
             failure = self._unavailable() or BrainUnavailable("Kein Gemini-Modell verfügbar")
             self._note_call(stats, started, str(failure))
         self.last_error = str(failure)[:200]
         raise failure
 
+    async def _first_of(self, ask, model: str, spare: str | None, first: float, after: float,
+                        deadline: float) -> tuple[Any, str, list]:
+        """The answer of the model, or of the spare one, which is asked too when nothing can be spoken after a while.
+
+        ask(name, beat, claim): beat says that the request is alive; claim is called before the first sentence is
+        spoken and stops the other request. Returns the answer, who gave it, and who failed on the way.
+        """
+        running: dict[asyncio.Task, str] = {}
+        failures: list[tuple[str, BaseException]] = []
+        owner = ""
+
+        def start(name: str, wait: float) -> None:
+            def claim() -> None:
+                nonlocal owner
+                if owner and owner != name:
+                    raise asyncio.CancelledError
+                owner = name
+                for task, other in running.items():
+                    if other != name:
+                        task.cancel()
+
+            running[asyncio.create_task(self._in_time(lambda beat: ask(name, beat, claim), wait, lambda: owner == name))] = name
+
+        begun = time.monotonic()
+        try:
+            start(model, first)
+            while running:
+                wait = max(0.0, begun + after - time.monotonic()) if spare and not owner else None
+                done, _ = await asyncio.wait(running, timeout=wait, return_when=asyncio.FIRST_COMPLETED)
+                if not done:
+                    if not owner and deadline - time.monotonic() >= MIN_ATTEMPT:
+                        start(spare, min(first, deadline - time.monotonic()))
+                    spare = None
+                for task in done:
+                    name = running.pop(task)
+                    if task.cancelled():
+                        if owner and owner != name:
+                            continue
+                        raise asyncio.CancelledError  # The room has moved on.
+                    if (exc := task.exception()) is None:
+                        return task.result(), name, failures
+                    failures.append((name, exc))
+            raise _AllFailed(failures)
+        finally:
+            for task in running:
+                task.cancel()
+            if running:
+                await asyncio.wait(running, timeout=1.0)
+
     @staticmethod
-    async def _in_time(request, first: float) -> Any:
+    async def _in_time(request, first: float, speaking=lambda: False) -> Any:
         """The request, given up when its first word takes longer than this, or when a running answer falls silent."""
         started = time.monotonic()
+        idle = min(SPOKEN_IDLE, STREAM_IDLE)
         last = [0.0]  # when the latest piece of the answer came
 
         def beat() -> None:
@@ -431,25 +530,36 @@ class Brain:
         task = asyncio.ensure_future(request(beat))
         try:
             while True:
-                until = min(max(started + first, last[0] + STREAM_IDLE), started + max(first, STREAM_TOTAL)) if last[0] else started + first
+                if speaking():
+                    until = min(last[0] + idle, started + max(first, STREAM_TOTAL))
+                elif last[0]:
+                    until = min(max(started + first, last[0] + STREAM_IDLE), started + max(first, STREAM_TOTAL))
+                else:
+                    until = started + first
                 wait = until - time.monotonic()
                 if wait > 0:
-                    await asyncio.wait([task], timeout=wait)
+                    await asyncio.wait([task], timeout=min(wait, idle))
                 if task.done():
                     return task.result()
-                if time.monotonic() >= started + max(first, STREAM_TOTAL) or time.monotonic() >= max(started + first, last[0] + STREAM_IDLE):
+                # A piece may have come, or the first sentence been spoken, while this was waiting: looked at once more.
+                if time.monotonic() >= started + max(first, STREAM_TOTAL) or time.monotonic() >= (
+                        last[0] + idle if speaking() else max(started + first, last[0] + STREAM_IDLE)):
                     raise asyncio.TimeoutError
         finally:
             if not task.done():
                 task.cancel()
                 await asyncio.wait([task], timeout=1.0)
 
-    async def _request(self, client, model: str, contents: list, config, output, grounded: bool, beat=None, guard=None) -> Any:
+    async def _request(self, client, model: str, contents: list, config, output, grounded: bool, beat=None, guard=None,
+                       claim=None, open_talk=False) -> Any:
         config = self._for_model(config, model)
         self.quota.count(model)
         if output is None:
-            return await client.aio.models.generate_content(model=model, contents=contents, config=config)
-        return await output.receive(self._receive_stream(client, model, contents, config, output, grounded, beat, guard))
+            response = await client.aio.models.generate_content(model=model, contents=contents, config=config)
+        else:
+            response = await self._receive_stream(client, model, contents, config, output, grounded, beat, guard, claim, open_talk)
+        _check(response)
+        return response
 
     def _failed(self, exc: Exception, model: str, waited: float) -> tuple[BrainUnavailable, str]:
         """What went wrong, and what to do: "same" (try once more), "other" (fallback model) or "stop"."""
@@ -480,17 +590,24 @@ class Brain:
                     self._thinking_style[model] = following
                     log.warning("%s refused the thinking setting, using %s", model, following)
                     return BrainUnavailable(detail, 400), "retry-style"
+            if code == 400 and "api key" not in (exc.message or "").lower() and self.fallback_model() not in (None, model):
+                # Something in the request this model does not take. The other one may.
+                return BrainUnavailable(detail, code), "other"
             return BrainUnavailable(detail, code), "stop"
         if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
             return BrainUnavailable(f"TimeoutError: {model} hat nach {waited:.0f} s nicht geantwortet"), "other"
         if isinstance(exc, _Empty):
-            return BrainUnavailable(f"{exc} von {model}"), "other" if exc.cut else "same"
+            return BrainUnavailable(f"{exc} von {model}", empty=True), "other" if exc.cut else "same"
         if isinstance(exc, BrainUnavailable):
             if any(word in str(exc) for word in _BLOCKED_REPLY):
                 return exc, "stop"
             return exc, "same"
         if isinstance(exc, OSError) or type(exc).__module__.startswith(("httpx", "aiohttp", "httpcore")):
             return BrainUnavailable(f"{type(exc).__name__}: {exc}"[:200]), "same"
+        if isinstance(exc, ValueError):
+            # The library could not read what came back: a broken piece of the stream.
+            log.warning("gemini %s sent something unreadable", model, exc_info=exc)
+            return BrainUnavailable(f"Unlesbare Antwort: {type(exc).__name__}"), "same"
         raise exc
 
     def _unavailable(self) -> BrainUnavailable | None:
@@ -558,7 +675,8 @@ class Brain:
         else:
             stats["gemini_ok"] = True
 
-    async def _receive_stream(self, client, model, contents, config, output, grounded, beat=None, guard=None):
+    async def _receive_stream(self, client, model, contents, config, output, grounded, beat=None, guard=None,
+                              claim=None, open_talk=False):
         from google.genai import types
 
         stats = turn_stats.get()
@@ -587,6 +705,8 @@ class Brain:
                     if not speak and pending.lstrip().startswith(VOICE_PREFIX):
                         pending = pending.lstrip()[len(VOICE_PREFIX):].lstrip()
                         speak = True
+                    elif open_talk and not speak and len(pending) > len(VOICE_PREFIX) and not pending.lstrip().startswith("["):
+                        speak = True  # The model forgot the mark. Waiting for the end of the answer gains nothing.
                     if not output.sentences and pending.lstrip().casefold().startswith(SILENT):
                         muted = True
                     if not output.sentences and guard is not None and guard(pending):
@@ -595,10 +715,12 @@ class Brain:
                         pending = pending[:trace]
                     if speak and not muted:
                         ready, pending = split_sentences(pending)
+                        if ready and claim is not None:
+                            claim()
                         for sentence in ready:
                             if stats is not None:
                                 stats.setdefault("first_sentence_at", time.monotonic())
-                            output.put(sentence)
+                            output.put(_without_sources(sentence))
         output.check()
         if refused and finish is None:
             raise BrainUnavailable(f"Gemini: SAFETY {getattr(refused, 'name', refused)}")
@@ -612,7 +734,9 @@ class Brain:
         cut_off = finish == types.FinishReason.MAX_TOKENS and bool(output.sentences)
         if speak and not has_call and not muted and not cut_off:
             # A fragment the length limit cut off is not spoken once whole sentences are out.
-            output.put(pending.strip())
+            if pending.strip() and claim is not None:
+                claim()
+            output.put(_without_sources(pending))
         return types.GenerateContentResponse(usage_metadata=usage, candidates=[types.Candidate(
             grounding_metadata=grounding, finish_reason=finish, content=types.Content(role="model", parts=parts)
         )])
@@ -680,9 +804,14 @@ class Brain:
         for entry in entries:
             if entry.parent:
                 children.setdefault(entry.parent, []).append(entry)
+        extras = {e.uuid: house.catalog.extras(e, house.miniserver.state) for e in entries}
+        legend = _shared_hints(entries, extras)
         for entry in entries:
             state = house.catalog.describe_state(entry, house.miniserver.state)
-            extra = house.catalog.extras(entry, house.miniserver.state)
+            known = legend.get(entry.type)
+            extra = extras[entry.uuid]
+            if known:
+                extra = extra.removesuffix(known).removesuffix("; ")
             label = {
                 "light": "Licht", "climate": "Klima", "shading": "Beschattung", "gate": "Tor", "alarm": "Alarm",
                 "window": "Fenster", "sensor": "Sensor",
@@ -707,7 +836,7 @@ class Brain:
                         entry.room or "-",
                         f"{label}/{entry.type}{kind}{flag}",
                         ", ".join(entry.aliases) or "-",
-                        ",".join(ACTIONS.get(entry.type, ())),
+                        "siehe Art" if known is not None else ",".join(ACTIONS.get(entry.type, ())) or "-",
                         "; ".join(hints) or "-",
                     ]
                 )
@@ -737,6 +866,8 @@ class Brain:
             declined=house.coordinator.declined_labels(area.id),
             zones=[f"{z.name} (Raum {z.room})" if z.room and z.room != z.name else z.name for z in house.miniserver.structure.zones()],
             conversation=turn.conversation or None,
+            legend=[f"{kind}: {','.join(ACTIONS.get(kind, ())) or 'keine'} | {hint or '-'}" for kind, hint in legend.items()],
+            lang=turn.lang,
         )
 
     def location_line(self) -> str | None:
@@ -757,7 +888,7 @@ class Brain:
 
         config_available = self.house.mcp.configured
         system = self.system_for(turn, config_available)
-        declarations = self.runner.declarations(config_available)
+        declarations = _lean(self.runner.declarations(config_available), self.house.settings.get("brain.suggestions") != "off")
         output = current_output.get()
         if output is not None:
             output.limit = None if turn.detailed else MAX_SENTENCES
@@ -767,12 +898,19 @@ class Brain:
         said = " ".join([*tags, turn.text])
         contents.append(types.Content(role="user", parts=[types.Part.from_text(text=said)]))
         text = ""
-        corrected = looked_up = acted = False
+        corrected = looked_up = acted = refused = wordless = False
+        asked: set[str] = set()
         deadline = time.monotonic() + TURN_BUDGET + THINKING_WAIT.get(self._thinking_level() or "", 0.0)
 
         def unfounded(sentence: str) -> bool:
             return not turn.done and not acted and turn.pending is None and claims_action(sentence, turn.text)
 
+        def unspeakable(sentence: str) -> bool:
+            return unfounded(sentence) or wrong_language(sentence, turn)
+
+        turn.hold = _once(turn.hold)
+        # The question plainly needs the web: the round in which the model only says so is saved.
+        lookup = output is not None and needs_web(turn)
         for step in range(MAX_STEPS):
             if output:
                 output.check()
@@ -782,14 +920,26 @@ class Brain:
                 log.info("answer stopped after %s rounds, no time left", step)
                 text = self.house.coordinator.confirmation(turn) if turn.actions else ""
                 break
-            if output and step == 0:
-                hold = asyncio.get_running_loop().call_later(HOLD_ANY, output.offer_hold, turn.hold)
-                try:
-                    response = await self.generate(contents, config, output=output, budget=left, guard=unfounded)
-                finally:
+            if lookup:
+                text = await self._look_up(turn.text, turn, output, deadline)
+                contents.append(types.Content(role="model", parts=[types.Part.from_text(text=text)]))
+                break
+            if (wordless or step + 2 >= MAX_STEPS) and config.tool_config is None:
+                config = config.model_copy(update={"tool_config": types.ToolConfig(
+                    function_calling_config=types.FunctionCallingConfig(mode="NONE"))})
+            # Later rounds are streamed too, as long as nothing was switched: what follows an order may still correct it.
+            live = output if output and not (output.sentences or turn.done or acted or refused or corrected) else None
+            hold = asyncio.get_running_loop().call_later(HOLD_ANY, output.offer_hold, turn.hold) if output else None
+            try:
+                response = await self.generate(contents, config, output=live, budget=min(left, AFTER_ACTION) if turn.done else left,
+                                               guard=unspeakable, open_talk=_plain_question(turn))
+            except BrainUnavailable as exc:
+                if not exc.empty or turn.done or parse_offline(turn.text) is not None:
+                    raise
+                break  # Reached, and nothing came: said as that, not as a lost connection.
+            finally:
+                if hold:
                     hold.cancel()
-            else:
-                response = await self.generate(contents, config, budget=left)
             if output:
                 output.check()
             candidate = (response.candidates or [None])[0]
@@ -806,6 +956,10 @@ class Brain:
                     corrected = True
                     contents.append(types.Content(role="user", parts=[types.Part.from_text(text=CLAIM_HINT)]))
                     continue
+                if wrong_language(text, turn) and not corrected and not (output and output.sentences) and deadline - time.monotonic() > MIN_ATTEMPT:
+                    corrected = True
+                    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=LANGUAGE_HINT)]))
+                    continue
                 break
             if output and output.sentences and not all(_reads_only(c) for c in calls):
                 # A round that committed to speech may not subsequently operate the house.
@@ -813,13 +967,19 @@ class Brain:
                 break
             looked_up = looked_up or bool(output and output.sentences)
             if (output and not output.sentences and step == 0 and len(calls) == 1 and calls[0].name == "web_search"):
-                query = str((calls[0].args or {}).get("query", ""))
-                timer = asyncio.get_running_loop().call_later(HOLD_AFTER, output.offer_hold, turn.hold)
-                try:
-                    text = await self._search(query, turn, output, budget=max(MIN_ATTEMPT, deadline - time.monotonic()))
-                finally:
-                    timer.cancel()
+                text = await self._look_up(str((calls[0].args or {}).get("query") or turn.text), turn, output, deadline)
                 break
+            keys = {f"{c.name} {json.dumps(c.args or {}, sort_keys=True, default=str)}" for c in calls}
+            if keys <= asked or wordless:
+                # The same call once more brings the same result. Every such round is a second of silence.
+                if wordless or turn.done:
+                    text = self.house.coordinator.confirmation(turn) if turn.actions else ""
+                    break
+                wordless = True
+                contents.append(types.Content(role="user", parts=[
+                    types.Part.from_function_response(name=c.name, response={"error": REPEAT_HINT}) for c in calls]))
+                continue
+            asked |= keys
             parts = []
             done_already = True
             before = len(turn.actions)
@@ -828,6 +988,7 @@ class Brain:
                 result = await self.runner.run(call.name, args, turn)
                 done_already = done_already and settled(call.name, args, result)
                 acted = acted or (not _reads_only(call) and _went_through(result))
+                refused = refused or (not _reads_only(call) and not _went_through(result))
                 parts.append(types.Part.from_function_response(name=call.name, response=result))
             contents.append(types.Content(role="user", parts=parts))
             if turn.pending is not None:
@@ -875,7 +1036,7 @@ class Brain:
                 "Es wurde keine Aktion ausgeführt. Wenn dir etwas fehlt, frag konkret nach."
             )
         text = re.sub(re.escape(SILENT), "", text.split(DONE_MARK, 1)[0], flags=re.IGNORECASE).strip()
-        text = speakable(text)
+        text = speakable(_without_sources(text))
         if output and output.sentences:
             # What was streamed is the answer. Sentences past the limit were never said and must not be said later.
             # What a look at the web or at a list brought afterwards is added once.
@@ -888,6 +1049,8 @@ class Brain:
                 text = turn.pending.question
             elif turn.done:
                 text = turn.completed_reply()
+            elif refused:
+                text = _not_done(turn)
             else:
                 text = persona.voiced("Verzeihung, darauf habe ich gerade keine Antwort." if turn.lang == "de"
                                       else "I'm sorry, I have no answer to that just now.")
@@ -911,6 +1074,14 @@ class Brain:
             types.Content(role="model", parts=[types.Part.from_text(text=remembered)]),
         ]
         return text, (history + exchange)[-HISTORY_ITEMS:]
+
+    async def _look_up(self, query: str, turn: Turn, output, deadline: float) -> str:
+        """A web search whose sentences are spoken as they come."""
+        timer = asyncio.get_running_loop().call_later(HOLD_AFTER, output.offer_hold, turn.hold)
+        try:
+            return await self._search(query, turn, output, budget=max(MIN_ATTEMPT, deadline - time.monotonic()))
+        finally:
+            timer.cancel()
 
     def _so_far(self, turn: Turn) -> str:
         """What happened before a question is asked: what was switched, what did not answer, what was found out."""
@@ -972,8 +1143,6 @@ class Brain:
 
     async def suggest(self, turn: Turn):
         """After an instant command: one fitting follow-up as an offer, or None. Never blocks the answer."""
-        import json
-
         from google.genai import types
 
         turn_stats.set(None)  # A background suggestion is not part of the sentence's waiting time.
@@ -1034,14 +1203,110 @@ class Brain:
         if turn_stats.get() is not None:
             turn_stats.get()["search"] = True
         config = self._config(system, search=True, long=turn.detailed)
-        response = (await self.generate(contents, config, output=output, grounded=True, budget=budget) if output
-                    else await self.generate(contents, config))
+        try:
+            response = (await self.generate(contents, config, output=output, grounded=True, budget=budget) if output
+                        else await self.generate(contents, config))
+        except BrainUnavailable as exc:
+            if not exc.empty:
+                raise
+            response = types.GenerateContentResponse()
         turn.search_sources = _source_titles(response)
-        answer = speakable(_whole(response, (response.text or "").strip()))
+        answer = speakable(_without_sources(_whole(response, (response.text or "").strip())))
         if not turn.detailed and not output:
             answer = first_sentences(answer, MAX_SENTENCES)
         return answer or (
             "Dazu finde ich leider nichts." if turn.lang == "de" else "I'm afraid I found nothing on that.")
+
+
+# "[1, 2]", "[cite: 3]" and a bare "Quelle: https://...": footnotes are nothing to listen to.
+_FOOTNOTE = re.compile(r"\s*\[(?:cite:\s*)?\d+(?:\s*,\s*\d+)*\]|^\W*(?:Quellen?|Sources?):\s*(?:https?://|www\.)\S+\s*$", re.I | re.M)
+
+
+def _without_sources(text: str) -> str:
+    return _FOOTNOTE.sub("", text or "").strip()
+
+
+def _shared_hints(entries: list, extras: dict[str, str]) -> dict[str, str]:
+    """What is true for every device of a kind, said once: a house with twenty blinds repeated it twenty times."""
+    kinds: dict[str, list[str]] = {}
+    for entry in entries:
+        kinds.setdefault(entry.type, []).append(TYPE_HINTS.get(entry.type, "") if extras[entry.uuid].endswith(TYPE_HINTS.get(entry.type, "")) else "")
+    return {kind: hints[0] for kind, hints in kinds.items() if len(hints) > 1 and len(set(hints)) == 1}
+
+
+def _once(callback):
+    """One "Einen Moment" per sentence, also when a slow first round is followed by a slow search."""
+    if callback is None:
+        return None
+    said = False
+
+    async def hold() -> None:
+        nonlocal said
+        if not said:
+            said = True
+            await callback()
+
+    return hold
+
+
+def _lean(declarations: list[dict], offers: bool) -> list[dict]:
+    """The tools without what this house or this request has no use for. They go along with every single question."""
+    lean = []
+    for declaration in declarations:
+        schema = declaration["parameters_json_schema"]
+        if "offer" in schema["properties"]:
+            properties = dict(schema["properties"])
+            offer = properties.pop("offer")
+            if offers:
+                # The list of all actions stands in control already, and an offer is checked against it anyway.
+                action = {"type": "string", "description": "wie bei actions"}
+                item = offer["properties"]["actions"]["items"]
+                item = {**item, "properties": {**item["properties"], "action": action}}
+                properties["offer"] = {**offer, "properties": {**offer["properties"], "actions": {"type": "array", "items": item}}}
+            declaration = {**declaration, "parameters_json_schema": {**schema, "properties": properties}}
+        lean.append(declaration)
+    return lean
+
+
+# "Wer", "wie weit", "erklär mir": a question for knowledge. An order hidden in one is caught by _ORDERED.
+_KNOWLEDGE = re.compile(r"^\W*(?:(?:und|aber|jarvis|friday|sag mal),? )*(?:was|wer|wen|wem|wessen|wie|wann|warum|wieso|weshalb|woher|wohin|wo|"
+                        r"welche\w*|erklär\w*|erzähl\w*)\b", re.I)
+
+
+def _plain_question(turn: Turn) -> bool:
+    return not turn.followup and bool(_KNOWLEDGE.search(turn.text)) and not _ORDERED.search(turn.text)
+
+
+_FRESH = re.compile(
+    r"\bwetter(?:bericht|vorhersage|aussichten)?\b|\bregenschirm\b|\b(?:regnet|schneit|gewittert) es\b|\bes (?:morgen|heute|am \w+) (?:\w+ )?(?:regnen|schneien)\b|"
+    r"\b(?:aktuelle\w*|neueste\w*|heutige\w*|letzte\w*) (?:nachrichten|schlagzeilen|meldungen)\b|\bgibt es (?:heute )?neues (?:von|vom|zu|zum|zur|über|aus|bei|beim|in)\b|"
+    r"\b(?:aktienkurs|börsenkurs|bitcoin|bundesliga|spielstand|öffnungszeiten|spritpreis\w*|verkehrslage)\b", re.I)
+_ON_THE_WEB = re.compile(r"\b(?:im internet|im netz|online|bei google)\b.*\bnach (?!dem\b)\w+|^\W*(?:bitte )?googl?el?e? (?:bitte |mal |doch )*(?!das\b|es\b|danach\b|mal\b)\w+ \w+", re.I)
+# Only a sentence that stands on its own. Everything else needs the conversation, the house or a condition.
+_NOT_ALONE = re.compile(
+    r"^\W*(?:und|aber|oder|dann)\b|\b(?:dort|dazu|davon|darüber|danach|damit|er|ihn|ihm|ihr|deren|dessen|diese\w*|wenn|falls|sobald|ob|"
+    r"zuhause|hause|haus|draußen|drinnen|bei uns|fenster|dachfenster|rollos?|rollläden|jalousien?|markise|licht|lampe\w*|tor|garage\w*|tür\w*|heizung|liste|einkaufsliste|"
+    r"mein\w*|unser\w*|musik|radio|timer|wecker)\b", re.I)
+
+
+def needs_web(turn: Turn) -> bool:
+    """The sentence itself says that it needs the web: the weather to come, the news, "such im Internet nach ..."."""
+    said = turn.text
+    if turn.lang != "de" or turn.followup or turn.later or turn.session is not None and turn.session.affair is not None or _NOT_ALONE.search(said):
+        return False
+    return bool(_ON_THE_WEB.search(said) or (_FRESH.search(said) and not _ORDERED.search(said)))
+
+
+_ENGLISH = re.compile(r"\b(?:the|and|is|are|of|to|for|with|that|this|it|you|your|about|has|have|from|by|i'm|i|sir)\b", re.I)
+_GERMAN = re.compile(r"\b(?:der|die|das|und|ist|sind|nicht|kein\w*|ein\w*|etwa|im|am|mit|von|vom|für|zu|zum|zur|den|dem|des|es|sie|ich|auf|aus|bei|wird|hat|haben)\b", re.I)
+_OTHER_TONGUE = re.compile(r"englisch|übersetz|\bauf \w+isch\b|\bheißt\b|\bwörtlich|\btitel\b|\bsong|\blied|\bzitat|\bzitier", re.I)
+
+
+def wrong_language(text: str, turn: Turn) -> bool:
+    """English words for a German question, which the German voice would read out as gibberish."""
+    if turn.lang != "de" or _OTHER_TONGUE.search(turn.text) or _GERMAN.search(text or ""):
+        return False
+    return len({word.lower() for word in _ENGLISH.findall(text or "") if word.lower() != "sir"}) >= 2
 
 
 _STATE_CLAIM = re.compile(
