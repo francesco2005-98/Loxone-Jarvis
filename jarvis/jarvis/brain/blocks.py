@@ -277,6 +277,8 @@ def _said(part: _Part, house: "House") -> str | None:
     if kind == "music":
         if name or colour and not level or part.by:  # There is no step of a given size for music.
             return None
+        if part.value and not part.aim and does in _UP | _DOWN:
+            return None  # "Dreh die Musik 10 Prozent auf" is a step.
         if part.value:
             return f"musik auf {part.value} prozent {where}" if part.unit != "grad" else None
         way = part.way or ("more" if does in {"high", "up"} else "less" if does == "low" else "")

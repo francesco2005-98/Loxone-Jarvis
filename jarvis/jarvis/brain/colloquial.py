@@ -16,6 +16,7 @@ _BLIND = r"(?:rollos?|rollläden|rolläden|rollladen|rolladen|jalousien?|raffsto
 _LIGHT = r"(?:licht|lichter|beleuchtung|lampen?|deckenlicht)"
 _A_BIT = r"(?:etwas|ein bisschen|bisschen|ein wenig|ein klein wenig|ein stück|noch etwas|noch ein bisschen)"
 _VERY = r"(?:so|schön|viel zu|viel|zu|echt|aber|ja|ganz schön|ziemlich|richtig|total|ganz|sehr|recht|wirklich|schon|langsam|mir|uns|hier|einfach|bisschen|ein|etwas)"
+_FINE = r"(?!.*(?<!ganz )\bschön\b)"  # "Mir ist schön warm" is content, "mir ist ganz schön warm" is not.
 _ASK = r"(?:kannst du|könntest du|würdest du|magst du)"
 _NEED = r"(?:brauche ich|brauch ich|brauchen wir|ist|gibt es)"
 _N = r"(?P<n>\d+(?:\.\d+)?)"
@@ -139,15 +140,15 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"{n} grad (?:reichen|reicht|genügen|sind genug)(?: (?:mir|uns))?(?: {in})?|{in2} (?:reichen|genügen)(?: mir| uns)? {n2} grad", "heizung {in} auf {n} grad"),
     (r"bei (?:mir|uns) {in} ist es(?: {very})* (?:kalt|kühl|frisch|eisig|eiskalt|saukalt)", "~{in} ist es zu kalt"),
     (r"bei (?:mir|uns) {in} ist es(?: {very})* (?:warm|heiß)", "~{in} ist es zu warm"),
-    (r"(?:{in} ist(?: es)? (?:mir|uns)|(?:mir|uns) ist(?: es)? {in2})(?: {very})* (?:kalt|kühl|frisch)(?: (?:zum|um zu) \w+)?", "{in} ist es zu kalt"),
-    (r"(?:{in} ist(?: es)? (?:mir|uns)|(?:mir|uns) ist(?: es)? {in2})(?: {very})* (?:warm|heiß)(?: (?:zum|um zu) \w+)?", "{in} ist es zu warm"),
+    (r"{fine}(?:{in} ist(?: es)? (?:mir|uns)|(?:mir|uns) ist(?: es)? {in2})(?: {very})* (?:kalt|kühl|frisch)(?: (?:zum|um zu) \w+)?", "{in} ist es zu kalt"),
+    (r"{fine}(?:{in} ist(?: es)? (?:mir|uns)|(?:mir|uns) ist(?: es)? {in2})(?: {very})* (?:warm|heiß)(?: (?:zum|um zu) \w+)?", "{in} ist es zu warm"),
     (r"(?:heiz|heize) (?:{in}|{room}) auf {n}(?: grad)?(?: hoch| vor| auf)?|(?:{ask} )?(?:{in2}|{room2}) auf {n2}(?: grad)? (?:hochheizen|vorheizen|aufheizen)", "{in} auf {n} grad heizen"),
     (r"(?:{room}|{in})(?: es)? (?:könnte|dürfte|sollte)(?: es)?(?: ruhig| gern| gerne| schon)*(?: (?P<a>{bit}))? (?P<s>wärmer|kälter|kühler|heller|dunkler) (?:sein|werden)", "mach es {in} {a} {s}"),
     (r"(?:{ask} |sorg |sorge )?{in} für (?:(?P<a>{bit}) )?mehr (?P<w>wärme|licht)(?: sorgen)?", "mach es {in} {a} {w}"),
     (r"(?:mach|mache|heiz|heize) (?:{in}|{room})(?: {very})* warm|(?:heiz|heize) {in2} ein", "mach es {in} wärmer"),
     (r"{in} ist es(?: {very})* (?P<k>kalt|kühl|frisch|eisig|warm|heiß) (?:zum|um zu) \w+", "~{in} ist es zu {k}"),
-    (r"(?!.*\b(?:viel|sehr|total|richtig)\b)(?:mir|uns) ist(?: es)?(?: hier)?(?: {very})* (?:kalt|kühl|frisch|eisig|eiskalt)(?: hier)?(?: drin| drinnen)?", "mir ist kalt"),
-    (r"(?!.*\b(?:viel|sehr|total|richtig)\b)(?:mir|uns) ist(?: es)?(?: hier)?(?: {very})* (?:warm|heiß)(?: hier)?(?: drin| drinnen)?", "mir ist zu warm"),
+    (r"{fine}(?!.*\b(?:viel|sehr|total|richtig)\b)(?:mir|uns) ist(?: es)?(?: hier)?(?: {very})* (?:kalt|kühl|frisch|eisig|eiskalt)(?: hier)?(?: drin| drinnen)?", "mir ist kalt"),
+    (r"{fine}(?!.*\b(?:viel|sehr|total|richtig)\b)(?:mir|uns) ist(?: es)?(?: hier)?(?: {very})* (?:warm|heiß)(?: hier)?(?: drin| drinnen)?", "mir ist zu warm"),
     (r"(?:ist|wird) das (?:{very} )*(?:kalt|kühl|frisch|eisig|eiskalt)(?: hier)?(?: drin| drinnen)?", "!mir ist kalt"),
     (r"(?:ist|wird) das (?:{very} )*(?:warm|heiß)(?: hier)?(?: drin| drinnen)?", "!mir ist zu warm"),
     (r"ich habe? (?:es )?(?:{very} )*(?P<k>kalt|warm)", "mir ist {k}"),
@@ -192,7 +193,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"(?:gib|gebe)(?: mir| uns)? die (?:uhrzeit|zeit)", "wie spät ist es"),
     (r"(?:wir brauchen|ich brauche|es fehlt|es fehlen|uns fehlt|uns fehlen)(?: noch| wieder| auch| neue| neuen| frische| frisches| mehr)* (?P<w>{g}(?:(?: und)? {g})*)", "setz {w} auf die einkaufsliste"),
 )
-_FILL = {"l": _LIGHT, "b": _BLIND, "very": _VERY, "bit": _A_BIT, "ask": _ASK, "need": _NEED, "n": _N, "g": _GROCERIES}
+_FILL = {"fine": _FINE, "l": _LIGHT, "b": _BLIND, "very": _VERY, "bit": _A_BIT, "ask": _ASK, "need": _NEED, "n": _N, "g": _GROCERIES}
 
 
 # "Erhöhe" and "senke" say with a verb what "heller" and "wärmer" say for light and heating.
@@ -275,6 +276,9 @@ def _whole(text: str, rules: list[tuple[re.Pattern, str]], phrase, asked: bool =
     return None
 
 
+# "Die Milch ist alle?" asks, "Die Milch ist alle" wants it on the list.
+_WONDERS = re.compile(r"\W*(?:die|der|das|unsere?|(?:wir|ich) (?:haben?|brauchen?))\b(?!.*\bbitte\b).*\?\W*$", re.I)
+
 _ONE_PLACE = re.compile(rf"\b{_PREP} {_MARK}\b")
 _GOVERNED = re.compile(r"\b(?:viel zu|nicht|kein\w*|nur|außer|bloß|ohne|von|bis|und|oder|aber|sondern)\b")
 
@@ -298,6 +302,8 @@ def _orders(words: str) -> list[str]:
 
 def meant(text: str, rooms: dict[str, str], keep: frozenset[str] = frozenset(), heard: str = "") -> str | None:
     """The sentence as Jarvis knows it, or None when it is not one of these. heard: with the "Puh" that text may have lost."""
+    if _WONDERS.match(text):
+        return None
     return _meant(text, tuple(sorted(rooms.items())), keep, _MOANS.search(heard or text) is not None)
 
 

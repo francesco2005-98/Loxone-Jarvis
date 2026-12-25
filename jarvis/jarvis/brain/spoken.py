@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
+from .normalize import numbers
+from .tools import FROST_C
 from .when import word_number
 
 _I = re.IGNORECASE
@@ -226,7 +228,8 @@ _AWAY = r"(?:weiter )?(?:hoch|rauf|runter|herunter|auf|zu|höher|tiefer|heller|d
 _RARE_BIT = re.compile(rf"(?<!auf )\b(?:leicht|minimal|ein klein wenig|ein klein bisschen|ein kleines stück|einen tick)(?= {_AWAY}\b)", _I)
 _BLIND_BIT = re.compile(rf"(?:bitte )?(?P<verb>öffne|schließe?) (?P<blind>(?:[a-zäöüß]+ ){{0,2}}(?:\w*rollos?|\w*roll[lo]?äden|\w*rolll?aden|jalousien?|raffstores?)(?: [a-zäöüß]+){{0,3}}?) {_BIT}", _I)
 _WHOLE_WAY = re.compile(rf"(?=.*(?:fenster|tor|garage|tür|luke|kuppel)(?:s|en)?\b)(?:.* )?{_BIT} {_AWAY}|(?:öffne|schließe?) [^,]*(?:fenster|tor|garage|tür|luke|kuppel)\b[^,]* {_BIT}", _I)
-_LOUDER_BY = re.compile(r"(?!.*\bauf \S+ (?:%|prozent))(?=.*\b(?:musik|lautstärke|radio)\b).*\b(?:\d+|[a-zäöüß]+) ?(?:%|prozent)(?: (?:im|in der|auf der) \w+)? (?:lauter|leiser|hoch|rauf|runter|höher|tiefer|mehr|weniger|erhöhen|verringern|senken)", _I)
+_LOUDER_BY = re.compile(r"(?!.*\bauf \S+ (?:%|prozent))(?=.*\b(?:musik|lautstärke|radio)\b).*\b(?:\d+|[a-zäöüß]+) ?(?:%|prozent)(?: (?:im|in der|auf der) \w+)? (?:lauter|leiser|hoch|rauf|runter|höher|tiefer|mehr|weniger|erhöhen|verringern|senken|auf|zurück)", _I)
+_COLD = re.compile(r"(?=.*\bheizung)(?=.*\b(?:um \d+(?: uhr|:\d+)|(?:in|für) \d+ (?:minuten?|stunden?|tagen?)|jeden|täglich|morgens?|abends?|nachts?|heute|übermorgen)\b).*\bauf (?P<n>\d+(?:[.,]\d+)?) ?(?:°|grad).*", _I)
 
 
 def a_bit(text: str) -> str:
@@ -243,6 +246,8 @@ def no_step(text: str) -> str | None:
         return "Nur ein Stück weit geht das nicht. Nennen Sie mir bitte eine Prozentzahl. Ich habe nichts bewegt."
     if _LOUDER_BY.fullmatch(said):
         return "Lauter und leiser geht nur in festen Stufen. Sagen Sie zum Beispiel: Musik etwas lauter, oder Musik auf 20 Prozent."
+    if (cold := _COLD.fullmatch(numbers(said.lower()))) and 5 <= float(cold["n"].replace(",", ".")) < FROST_C:
+        return f"Bei {cold['n'].replace('.', ',')} Grad drohen Frostschäden. Das stelle ich nur ein, wenn Sie es ohne Uhrzeit und Dauer sagen und bestätigen."
     return None
 
 

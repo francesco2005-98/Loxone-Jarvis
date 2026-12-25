@@ -33,7 +33,7 @@ def talk(dry_house):
 
 # ------------------------------------------------------------------ the yes
 def test_what_is_a_clear_yes():
-    for text in ("Ja", "Ja bitte", "Ja, mach das", "Ja, macht das.", "Bestätigt", "Ja genau", "Ja klar", "Ja ja", "Jawohl, Sir", "Einverstanden"):
+    for text in ("Ja", "Ja bitte", "Ja, mach das", "Ja, macht das.", "Bestätigt", "Ja genau", "Ja klar", "Jawohl, Sir", "Einverstanden"):
         assert confirm.classify(text) == confirm.Answer.YES, text
     for text in ("Mach das", "Mach es", "Mach das bitte", "Ok, mach das", "Do it", "Okay", "Bitte", "Ja dann", "Ja, aber später", "Ja und dann",
                  "Klar war das gut", "Ja, mach das Licht aus"):

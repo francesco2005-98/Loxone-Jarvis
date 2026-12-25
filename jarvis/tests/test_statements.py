@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from jarvis import undo
-from jarvis.brain import blocks, colloquial, followon, spoken
+from jarvis.brain import blocks, colloquial, confirm, followon, spoken
 from jarvis.brain.misheard import tells_state
 from jarvis.voice.ahead import Ahead
 from jarvis.voice.arbitration import AreaSession
@@ -217,3 +217,24 @@ def test_everything_off_here_and_the_question_about_windows():
     assert vague.sent == [] and "Was genau" in vague.reply
     asked = evaluate([Case("x", "say", "Haben wir noch irgendwo ein Fenster offen?")])[0]
     assert asked.sent == [] and "Dachfenster" in asked.reply
+
+
+def test_what_the_second_look_found():
+    """Shown on the finished branch by an independent look at it: content, questions and steps that still moved something."""
+    from benchmarks.routing_eval import Case, evaluate
+
+    still = ("Mir ist im Bad schön warm", "Im Bad ist mir schön warm", "Mir ist schön kühl", "Mir ist so schön warm", "Dreh die Musik 10 Prozent auf", "Die Musik ist zu laut?",
+             "Die Milch ist alle?", "Wir haben keine Milch mehr?", "Heizung im Bad für zwei Stunden auf 8 Grad", "Jeden Abend um 22 Uhr Heizung im Bad auf 8 Grad", "In zehn Minuten Heizung im Bad auf 8 Grad")
+    seen = {o.text: o for o in evaluate([Case("x", "say", s) for s in still])}
+    assert not [t for t, o in seen.items() if o.sent or "gesetzt" in o.reply]
+    assert all("Frostschäden" in o.reply for t, o in seen.items() if "8 Grad" in t)
+    assert "Stufen" in seen["Dreh die Musik 10 Prozent auf"].reply
+    moves = ("Mir ist kalt", "Mir ist ganz schön kalt", "Im Bad ist mir kalt", "Die Musik ist zu laut", "Dreh die Musik auf 10 Prozent", "Heizung im Bad für zwei Stunden auf 22 Grad")
+    assert not [o.text for o in evaluate([Case("x", "say", s) for s in moves]) if not o.sent]
+
+
+def test_brushing_off_is_no_yes_for_a_gate():
+    for no in ("Ja ja", "Ja, ja.", "Ja ja ja", "Ja ja, schon gut"):
+        assert confirm.classify(no) == confirm.Answer.UNCLEAR, no
+    for yes in ("Ja", "Ja bitte", "Ja gerne", "Ja klar", "Jarvis ja", "Ja okay"):
+        assert confirm.classify(yes) == confirm.Answer.YES, yes
