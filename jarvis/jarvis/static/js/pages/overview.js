@@ -6,8 +6,8 @@ const ANREDE = [
   { value: "sir", label: "Sir" },
   { value: "mam", label: "Ma'am" },
 ];
-// Friday calls everybody Boss who is a Sir or a Ma'am to Jarvis. The choice itself stays what it was.
-const anredeName = (label) => (isFriday() && /^(Sir|Ma'am)$/.test(label) ? `Boss (${label})` : label);
+// Friday says neither Sir nor Ma'am. The choice itself stays what it was, for Jarvis.
+const anredeName = (label) => (isFriday() && /^(Sir|Ma'am)$/.test(label) ? `Keine (bei Jarvis ${label})` : label);
 
 export default function overview(view, ctx) {
   const root = h("div", { class: "page" });
@@ -323,7 +323,7 @@ export default function overview(view, ctx) {
         h(
           "div",
           { class: "person" },
-          h("div", {}, h("div", { class: "name" }, person.name), h("div", { class: "muted small" }, `Anrede: ${anrede === "Eigener Name" ? person.name : anrede}`), person.notes ? h("div", { class: "small", style: { "margin-top": "4px", color: "var(--text-2)" } }, person.notes) : null),
+          h("div", {}, h("div", { class: "name" }, person.name), h("div", { class: "muted small" }, `Anrede: ${anrede === "Eigener Name" ? person.name : anredeName(anrede)}`), person.notes ? h("div", { class: "small", style: { "margin-top": "4px", color: "var(--text-2)" } }, person.notes) : null),
           h(
             "div",
             { class: "row wrap", style: { "justify-content": "flex-end", "align-self": "start" } },

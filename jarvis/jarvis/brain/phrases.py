@@ -432,7 +432,8 @@ _SUBJECT = {
     "shade_stop": r"rollo|jalousie|beschatt|rolll|raffstore|blind|shade|halt|stopp|stop",
     "climate": r"heiz|regler|temperatur|grad|heating|\{wert\}",
 }
-_TECHNICAL = re.compile(r"auftrag|befehl|miniserver|steuerung|übermittel|empfang|request|command", re.I)
+# Also what nobody wants to hear from an assistant, in books written earlier too.
+_TECHNICAL = re.compile(r"\bboss\b|auftrag|befehl|miniserver|steuerung|übermittel|empfang|request|command", re.I)
 _BARE_LEAD = re.compile(r"^\s*(?:ja|jo|okay|ok|klar|yes|yeah)\b", re.I)
 
 

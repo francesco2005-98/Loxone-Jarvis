@@ -113,9 +113,11 @@ def build_system(
         )
     rooms = ", ".join(area_rooms) if area_rooms else "keine zugeordnet"
     parts.append(f"BEREICH: {area_name} (Loxone-Räume: {rooms}). Hauptlicht: {main_light or 'nicht festgelegt'}.")
-    if speaker and speaker.anrede:
+    if speaker:
         parts.append(
-            f"SPRECHER: {speaker.name}. Sprich die Person mit \"{speaker.anrede}\" an, natürlich und nicht in jedem Satz."
+            f"SPRECHER: {speaker.name}. "
+            + (f"Sprich die Person mit \"{speaker.anrede}\" an, natürlich und nicht in jedem Satz." if speaker.anrede
+               else "Verwende keine Anrede.")
         )
         if speaker.notes:
             parts.append(f"NOTIZEN ZU {speaker.name}: {speaker.notes}")
@@ -129,6 +131,8 @@ def build_system(
             who.instructed("SPRECHER: nicht sicher erkannt. Verwende keinen Namen und keine Anrede wie Sir oder Ma'am. ")
             + "Frag nicht, wer spricht."
         )
+    if who.is_friday():
+        parts.append("Nenne niemanden „Boss“, auch wenn es in früheren Antworten vorkommt.")
     if favorites:
         parts.append("MUSIK-FAVORITEN HIER: " + ", ".join(favorites))
     parts.append(

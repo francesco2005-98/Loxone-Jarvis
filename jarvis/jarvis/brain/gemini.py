@@ -859,7 +859,7 @@ class Brain:
                 state = house.miniserver.qualify_reading(state, turn.lang)
                 states.append(f"{entry.short_id}: {state}")
         anrede, name, notes = house.people.address(turn.person_id)
-        speaker = SpeakerInfo(anrede, name, notes) if anrede else None
+        speaker = SpeakerInfo(anrede, name, notes) if name else None
         main = house.catalog.get(area.main_light) if area.main_light else None
         return build_system(
             persona=house.settings.get("gemini.system_prompt"),

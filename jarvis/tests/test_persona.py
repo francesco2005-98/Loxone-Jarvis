@@ -255,8 +255,8 @@ def test_her_instant_answers(house):
     for lines in texts(phrases.FRIDAY_DEFAULT):
         assert not HIS.search(lines), lines
     assert set(phrases.FRIDAY_DEFAULT["de"]) == set(phrases.DEFAULT["de"])
-    said = {house.phrases.pick("switch_ack", "de", anrede="Boss") for _ in range(30)}
-    assert "Alles klar, Boss." in said and len(said) >= 8
+    said = {house.phrases.pick("switch_ack", "de", anrede=persona.address("sir")) for _ in range(30)}
+    assert "Alles klar." in said and len(said) >= 8
     assert house.phrases.path.name == "phrases-friday.json"
 
 
@@ -266,7 +266,21 @@ def test_leads_and_address(house):
     friday(house)
     assert not [lead for lang in ("de", "en") for lead in saying.leads(lang) if HIS.search(lead)]
     assert saying.lead() == "Alles klar."
-    assert persona.address("sir") == persona.address("mam") == "Boss" and persona.address("") is None
+    assert persona.address("sir") == persona.address("mam") == persona.address("") is None
+
+
+def test_friday_calls_nobody_boss(dry_house):
+    house, area, _ = dry_house
+    sir, named = (house.people.create(name, anrede, "Mag es warm.")["id"] for name, anrede in (("Tom", "sir"), ("Lea", "name")))
+    assert house.people.address(sir)[0] == "Sir" and house.people.address(named)[0] == "Lea"
+    friday(house)
+    assert house.people.address(sir) == (None, "Tom", "Mag es warm.") and house.people.address(named)[0] == "Lea"
+    for person in (None, sir, named):
+        turn = Turn(area=area, lang="de", text="Wer bist du?", person_id=person, session=AreaSession(area.id))
+        text = house.brain.system_for(turn, True)
+        assert "Nenne niemanden „Boss“" in text and 'mit "Boss"' not in text
+        assert person is None or "Mag es warm." in text
+    assert "Boss" not in persona.instructed(phrases.GENERATE)
 
 
 def test_small_talk_of_friday():
@@ -300,7 +314,7 @@ def test_a_day_with_friday(home):
     for text in ORDERS:
         reply = home.say(text)
         assert reply, text
-        assert not re.search(r"Butler|Sehr wohl|Verzeihung|\bSir\b|Ma'am|zu Diensten", reply), (text, reply)
+        assert not re.search(r"Butler|Sehr wohl|Verzeihung|\bSir\b|Ma'am|zu Diensten|\bBoss\b", reply), (text, reply)
         assert "Jarvis" not in reply or "Jarvis hat das Haus vor mir" in reply, (text, reply)
     assert "Friday" in home.say("Wie ist dein Name?")
     assert home.sent, "her orders switch the (simulated) house"

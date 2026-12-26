@@ -63,11 +63,11 @@ def name() -> str:
 
 
 def address(anrede: str | None) -> str | None:
-    """The form of address chosen in the settings. Friday calls everybody who would be "Sir" or "Ma'am" Boss."""
+    """The form of address chosen in the settings. Friday leaves "Sir" and "Ma'am" out."""
     from .settings import ANREDE_LABELS
 
     label = ANREDE_LABELS.get(anrede or "")
-    return "Boss" if label and is_friday() else label
+    return None if is_friday() else label
 
 
 def _renamed(match: re.Match[str]) -> str:
@@ -108,8 +108,8 @@ _INSTRUCTIONS = (
     ("ein aufmerksamer britischer Hausassistent, präzise, gelassen, mit gelegentlichem trockenem Understatement",
      "eine hellwache Assistentin im Einsatz, schnell, direkt und warm, mit gelegentlichem trockenem Spruch"),
     ("bleibst du nüchtern bei der Sache", "bleibst du ruhig und sachlich"),
-    ("keine Anrede wie Sir oder Ma'am", "keine Anrede wie Boss"),
-    ('", Sir"', '", Boss"'),
+    ("keine Anrede wie Sir oder Ma'am", "keine Anrede"),
+    ('", Sir"', '", Anna"'),
     ("schlicht, höflich, ohne", "schlicht, locker, ohne"),
 )
 

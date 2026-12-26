@@ -129,7 +129,7 @@ class Piper:
     def _keys(self, text: str, lang: str, voice: str | None = None) -> list[tuple[str, str, float]]:
         """What a text is voiced and kept as: for a natural voice, and for a long text, its sentences.
 
-        "Alles klar, Boss. Ich schalte das Licht im Bad ein." is two sentences: the first is ready since the last order,
+        "Alles klar. Ich schalte das Licht im Bad ein." is two sentences: the first is ready since the last order,
         and what is left is made side by side. A shorter text for Piper goes whole, as it is warmed.
         """
         payload = self._payload(text, lang, voice)

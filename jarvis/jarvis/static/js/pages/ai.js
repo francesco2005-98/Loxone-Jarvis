@@ -141,8 +141,8 @@ export default function ai(view, ctx) {
   const fastEnd = toggle(false, () => {});
   const confirmStyle = selectEl(
     [
-      { value: "satz", label: `Ganzer Satz · „${isFriday() ? "Alles klar, Boss" : "Sehr wohl, Sir"}. Ich schalte das Licht im Esszimmer ein.“` },
-      { value: "kurz", label: `Kurz · „${isFriday() ? "Alles klar, Boss" : "Sehr wohl, Sir"}.“` },
+      { value: "satz", label: `Ganzer Satz · „${isFriday() ? "Alles klar" : "Sehr wohl, Sir"}. Ich schalte das Licht im Esszimmer ein.“` },
+      { value: "kurz", label: `Kurz · „${isFriday() ? "Alles klar" : "Sehr wohl, Sir"}.“` },
     ],
     "satz",
   );

@@ -212,13 +212,13 @@ Auf der KI-Seite steht ganz oben **Wer antwortet**: Jarvis oder Friday. Die Wahl
 
 | | Jarvis | Friday |
 |---|---|---|
-| Art | britischer Butler, „Sehr wohl, Sir.“ | direkt und locker, „Alles klar, Boss.“ |
+| Art | britischer Butler, „Sehr wohl, Sir.“ | direkt und locker, „Alles klar.“ |
 | Weckwort (Mikrofone, Server und Live) | „Jarvis“ | „Friday“ |
 | Stimme | wie eingestellt | „Lena“, eine natürliche Frauenstimme, auf Deutsch und Englisch |
 | Gemini | eigener System-Prompt | eigener System-Prompt nach dem FRIDAY-System aus Iron Man, ohne Butler |
 | Oberfläche | Gold und Orange | Grün, alle Beschriftungen auf „Friday“ |
 
-Stimmen, Tempo und System-Prompt werden für beide getrennt gespeichert. Was bei Friday geändert wird, lässt Jarvis unberührt und umgekehrt. Regeln, Abläufe, Listen, Notizen und die lokale Erkennung sind dieselben. Aus der Anrede „Sir“ oder „Ma'am“ wird bei Friday „Boss“, ein eigener Name bleibt.
+Stimmen, Tempo und System-Prompt werden für beide getrennt gespeichert. Was bei Friday geändert wird, lässt Jarvis unberührt und umgekehrt. Regeln, Abläufe, Listen, Notizen und die lokale Erkennung sind dieselben. „Sir“ und „Ma'am“ lässt Friday weg, ein eigener Name bleibt.
 
 Die Mikrofone brauchen dafür einmal die Firmware 1.0.4 (Update-Knopf auf der Mikrofonseite). Danach stellt der Server das Weckwort selbst um, das Board merkt es sich. Ein Board mit älterer Firmware hört weiter auf „Jarvis“, die Antwort kommt trotzdem von Friday; die Mikrofonseite weist darauf hin. Kroko schreibt „Friday“ oft falsch, deshalb zählt zusätzlich ein eigenes Weckwort-Modell. „Freitag“ klingt ähnlich und kann ein Board gelegentlich wecken; als Name gilt es im Text nicht.
 

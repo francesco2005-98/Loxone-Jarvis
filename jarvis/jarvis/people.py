@@ -85,13 +85,13 @@ class People:
         return {row["id"]: from_blob(row["embedding"]) for row in rows}
 
     def address(self, person_id: str | None) -> tuple[str | None, str, str]:
-        """(Anrede to use, person name, person notes)."""
+        """(Anrede to use, person name, person notes). No Anrede when Friday speaks to a "Sir": then neither that nor the name."""
         if not person_id:
             return None, "", ""
         row = self._db.one("SELECT name, anrede, notes FROM people WHERE id = ?", (person_id,))
         if not row:
             return None, "", ""
-        anrede = persona.address(row["anrede"]) or row["name"]
+        anrede = row["name"] if row["anrede"] == "name" else persona.address(row["anrede"])
         return anrede, row["name"], row["notes"]
 
     @staticmethod
