@@ -1,12 +1,13 @@
 # Jarvis microphone for the Seeed XIAO ESP32-S3 Sense (Reichelt 406873 / 358353).
 # Built by GitHub Actions into jarvis/jarvis/static/firmware and flashed from the browser.
-# The board only hears the wake word "Jarvis" and streams the sentence after it.
+# The board only hears the wake word "Jarvis" and streams the sentence after it, beginning 200 ms before the word was
+# recognised (components/pre_roll), so that a sentence spoken without a pause keeps its first word.
 # Camera, SD card and Bluetooth stay off. No credentials for Loxone or Gemini live here.
 
 substitutions:
   name: jarvis-mic
   friendly_name: Jarvis Mikrofon
-  version: "1.0.4"
+  version: "1.0.5"
 
 esphome:
   name: ${name}
@@ -23,6 +24,12 @@ esp32:
   flash_size: 8MB
   framework:
     type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [pre_roll]
 
 psram:
   mode: octal
@@ -105,6 +112,11 @@ microphone:
     sample_rate: 16000
     bits_per_sample: 16bit
     correct_dc_offset: true
+  # The same microphone with a short memory: the sentence begins before the wake word model has answered.
+  - platform: pre_roll
+    id: sentence_mic
+    microphone: xiao_mic
+    history: 200ms
 
 micro_wake_word:
   id: mww
@@ -122,6 +134,7 @@ micro_wake_word:
     - model: models/friday.json
       id: friday
   on_wake_word_detected:
+    - lambda: id(sentence_mic).remember();
     - voice_assistant.start:
         wake_word: !lambda return wake_word;
 
@@ -129,7 +142,7 @@ voice_assistant:
   id: va
   micro_wake_word: mww
   microphone:
-    microphone: xiao_mic
+    microphone: sentence_mic
     channels: 0
     gain_factor: 4
   use_wake_word: false

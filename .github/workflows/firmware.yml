@@ -32,7 +32,7 @@ jobs:
             ~/.platformio
             ~/.esphome
             firmware/.esphome
-          key: esphome-2026.10.2-${{ hashFiles('firmware/jarvis-mic.yaml') }}
+          key: esphome-2026.10.2-${{ hashFiles('firmware/jarvis-mic.yaml', 'firmware/components/**') }}
           restore-keys: esphome-2026.10.2-
       - name: Validate
         run: esphome config firmware/jarvis-mic.yaml > /dev/null
