@@ -39,8 +39,10 @@ class SpeakerRecognizer:
         if self._extractor is None:
             import sherpa_onnx
 
+            from ..cores import real_cores
+
             config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
-                model=str(self.model_path), num_threads=2, provider="cpu"
+                model=str(self.model_path), num_threads=real_cores(), provider="cpu"
             )
             if not config.validate():
                 raise RuntimeError("Sprechermodell ungültig")

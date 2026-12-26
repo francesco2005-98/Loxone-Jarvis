@@ -11,6 +11,7 @@ import math
 import re
 import threading
 import weakref
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..cores import cores
 from .timing import go_on
 
 if TYPE_CHECKING:
@@ -98,10 +100,19 @@ class Kroko:
         self._states = [(i.name, i.shape, np.float32 if "float" in i.type else np.int64) for i in self._encoder.get_inputs()[1:]]
         self._after: dict[tuple[int, int], np.ndarray] = {}
         self._habit: dict[tuple[int, int], np.ndarray] = {}
+        self._cores = ThreadPoolExecutor(cores(), thread_name_prefix="kroko")
         self._lock = threading.Lock()  # what was worked out once is kept, and two rooms may ask at a time
 
     def encode(self, sounds: list[np.ndarray]) -> np.ndarray:
-        """Several versions of one recording, all of the same length: (frames, versions, 512)."""
+        """Several versions of one recording, all of the same length: (frames, versions, 512).
+
+        Each on a core of its own. One after the other in a single run took half as long again, and more threads for
+        one run gain next to nothing. Two rooms that speak at the same time share the cores as well."""
+        if len(sounds) > 1:
+            return np.concatenate(list(self._cores.map(lambda sound: self._encode([sound]), sounds)), 1)
+        return self._encode(sounds)
+
+    def _encode(self, sounds: list[np.ndarray]) -> np.ndarray:
         tail = np.zeros(int(_TAIL_S * RATE), dtype=np.float32)
         frames = np.stack([features(np.concatenate([s, tail])) for s in sounds])
         state = {name: np.zeros([len(sounds) if d == "N" else d for d in shape], kind) for name, shape, kind in self._states}

@@ -24,6 +24,7 @@ from .audio.tts import Piper
 from .brain.config_agent import ConfigAgent
 from .brain.gemini import Brain
 from .config import Config
+from .cores import cores
 from .crypto import SecretStore
 from .db import back_up, backup_path, open_database
 from .events import EventBus
@@ -154,12 +155,20 @@ class House:
         self._trace_stop = asyncio.Event()
         self._trace_worker = asyncio.create_task(self._save_traces())
         self.background(self._housekeeping(), "housekeeping")
+        self._mention_cores()
         self._preload_recognition()
         self.background(self._keep_ears_ready(), "ears")
         self.background(self._warm_voices(), "voice-warmup")
         self.background(self.brain.keep_warm(), "gemini-warm")
         self.background(self.refresh_phrases(), "phrases")
         self.background(self.updater.run(), "updater")
+
+    def _mention_cores(self) -> None:
+        count = cores()
+        log.info("%d Prozessorkerne verfügbar", count)
+        if count < 4:
+            self.events.log("system", f"Jarvis hat nur {count} Prozessorkern{'' if count == 1 else 'e'}",
+                            "Die Spracherkennung wird mit vier Kernen deutlich schneller. Zuteilung in der virtuellen Maschine oder in Coolify prüfen.")
 
     def _preload_recognition(self) -> None:
         model = self.settings.get("stt.model")

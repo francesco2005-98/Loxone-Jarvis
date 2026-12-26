@@ -9,7 +9,6 @@ work exactly as before.
 from __future__ import annotations
 
 import logging
-import os
 import re
 import threading
 from dataclasses import dataclass, field
@@ -18,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from ..audio.wav import pcm16_to_float
+from ..cores import real_cores
 from . import isolate, second
 from .vad import load_detector
 
@@ -63,14 +63,13 @@ class Recognizer:
         self.models_dir = models_dir
         self._models: dict[str, object] = {}
         self._lock = threading.Lock()
-        self._decode = threading.Lock()
         self._warned = False
         self.second: second.SecondEars | None = None
         self.isolator: isolate.Isolator | None = None
 
     @staticmethod
     def _threads() -> int:
-        return max(2, min(8, os.cpu_count() or 4))
+        return max(2, real_cores())
 
     def _model(self, name: str):
         with self._lock:
@@ -94,7 +93,7 @@ class Recognizer:
         missing = [f for f in _KROKO_FILES if not (path / f).exists()]
         if missing:
             raise FileNotFoundError(f"Kroko-Modell fehlt in {path}: {', '.join(missing)}")
-        # One thread: with four it was a sixth faster on an idle server, half as fast on a busy one, at three times the work.
+        # One thread for each run, and kroko.py puts the runs on different cores. With four threads one run was a sixth faster on an idle server, half as fast on a busy one, at three times the work.
         return Kroko(path, 1)
 
     @property
@@ -109,12 +108,12 @@ class Recognizer:
         self._model(name)
         if name == KROKO and self.second is None:
             try:
-                self.second = second.SecondEars.load(self.models_dir / second.NAME, min(4, self._threads()))
+                self.second = second.SecondEars.load(self.models_dir / second.NAME, real_cores())
             except Exception:  # noqa: BLE001 - Kroko alone is enough to run the house.
                 log.warning("Zweite Spracherkennung nicht verfügbar", exc_info=True)
         if name == KROKO and self.isolator is None:
             try:
-                self.isolator = isolate.Isolator.load(self.models_dir / isolate.NAME, min(4, self._threads()))
+                self.isolator = isolate.Isolator.load(self.models_dir / isolate.NAME, real_cores())
             except Exception:  # noqa: BLE001 - as above
                 log.warning("Stimmentrennung nicht verfügbar", exc_info=True)
 
@@ -143,9 +142,8 @@ class Recognizer:
         engine = self._model(KROKO)
         start, end = voiced(audio)
         versions = [audio[start:end]] + ([raw[start:end]] if raw is not None else [])
-        with self._decode:
-            sound = engine.encode([np.ascontiguousarray(v) for v in versions])
-            readings = engine.listen(sound)
+        sound = engine.encode([np.ascontiguousarray(v) for v in versions])
+        readings = engine.listen(sound)
         if len(readings) > 1 and not readings[0].text and readings[1].score > readings[0].score - 1.5:
             readings = readings[1:]  # "Nothing was said" and "Ich friere" nearly as likely: then something was said.
         text = polish(readings[0].text) if readings else ""

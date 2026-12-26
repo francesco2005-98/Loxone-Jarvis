@@ -50,11 +50,30 @@ SUPERTONIC = {
 SUPERTONIC_ID = re.compile(r"^(de_DE|en_GB)-supertonic_([fm][1-5])-high$")
 SUPERTONIC_STEPS = max(2, min(12, int(os.environ.get("SUPERTONIC_STEPS", "5"))))
 PHONEMES = re.compile(r"\[\[[^\]]*\]\]")
-# Measured: a second thread makes a sentence hardly faster and costs twice the processor. Two sentences side by side
-# (two rooms, or two sentences of one answer) use the cores better.
-NATURAL_AT_ONCE = 2
-# Left alone, onnxruntime takes every core and lets idle threads spin: 2.4 times the processor time for the same sentence.
-PIPER_THREADS = 3
+
+
+def real_cores() -> int:
+    """The cores this container may use, without hyperthreads (as jarvis/cores.py, which is in the other image)."""
+    try:
+        mine = os.sched_getaffinity(0)
+        count = len({Path(f"/sys/devices/system/cpu/cpu{n}/topology/thread_siblings_list").read_text().strip() for n in mine})
+    except (AttributeError, OSError):
+        count = os.cpu_count() or 4
+    try:
+        limit, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()[:2]
+        if limit != "max":
+            count = min(count, -(-int(limit) // int(period)))
+    except (OSError, ValueError, ZeroDivisionError):
+        pass
+    return max(1, count)
+
+
+# Measured on four cores: one sentence takes 1.27 s with one thread, 1.01 s with two, 0.91 s with four. Three sentences
+# at once (rooms, or sentences of one answer) take 1.2, 1.1 and 1.8 s. So two threads, and several sentences side by side.
+NATURAL_THREADS = min(2, real_cores())
+NATURAL_AT_ONCE = max(2, real_cores() - 1)
+# All real cores. Without spinning idle threads, see open_piper(): they took 2.4 times the processor time.
+PIPER_THREADS = real_cores()
 # Supertonic puts 0.3 to 0.6 s of silence before and after every sentence. Before the first word that is plain waiting.
 SILENT = 0.002
 HEAD_S, TAIL_S = 0.03, 0.08
@@ -115,7 +134,7 @@ def natural_voices():
                     duration_predictor=part("duration_predictor.int8.onnx"), text_encoder=part("text_encoder.int8.onnx"),
                     vector_estimator=part("vector_estimator.int8.onnx"), vocoder=part("vocoder.int8.onnx"),
                     tts_json=part("tts.json"), unicode_indexer=part("unicode_indexer.bin"), voice_style=part("voice.bin")),
-                num_threads=1, provider="cpu")))
+                num_threads=NATURAL_THREADS, provider="cpu")))
         return _natural
 
 
