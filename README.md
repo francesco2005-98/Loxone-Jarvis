@@ -289,6 +289,10 @@ Jarvis antwortet nur Adressen aus privaten Netzen, auch hinter dem Coolify-Proxy
 
 `firmware/jarvis-mic.yaml` wird vom Workflow **Firmware** mit ESPHome 2026.10.2 gebaut. Das Abbild landet in `jarvis/jarvis/static/firmware/` und wird von Pair und dem Update-Knopf auf der Mikrofonseite benutzt. Nach einer Änderung an der YAML baut der Workflow neu; manuell über *Actions → Firmware → Run workflow*. Auf dem Board liegen die Wakewords „Jarvis“ und „Friday“; aktiv ist immer das eine, das der Server wählt. Schon gekoppelte Boards übernehmen beide mit dem Update-Knopf, sobald das neue Abbild (ab 1.0.4) vorliegt.
 
+Ab Firmware 1.0.5 beginnt der Satz 200 ms vor dem Moment, in dem das Weckwort erkannt wurde. Vorher ging bei „Jarvis Stehlampe an“ ohne Pause das erste Wort verloren, weil das Board nach dem Weckwort sein Mikrofon neu öffnete. Das Board behält dafür laufend die letzte halbe Sekunde im Arbeitsspeicher (`firmware/components/pre_roll`). Gesendet wird davon nur nach einem Weckwort etwas, gespeichert nichts. Boards mit älterer Firmware laufen unverändert weiter.
+
+**Alle aktualisieren** auf der Mikrofonseite (sichtbar ab zwei veralteten, verbundenen Boards) versorgt die Mikrofone nacheinander. Meldet sich eines nicht innerhalb von vier Minuten mit der neuen Firmware zurück, behalten die übrigen ihre alte.
+
 ## Entwicklung
 
 ```bash

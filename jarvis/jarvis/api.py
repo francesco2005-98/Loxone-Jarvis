@@ -749,6 +749,14 @@ def build_router(house: House) -> APIRouter:
         await house.mics.remove(mic_id)
         return {"ok": True}
 
+    @router.post("/mics/update-all", dependencies=auth)
+    async def update_all_firmware() -> dict:
+        try:
+            count = await house.mics.update_all()
+        except (KeyError, RuntimeError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"ok": True, "count": count}
+
     @router.post("/mics/{mic_id}/update", dependencies=auth)
     async def update_firmware(mic_id: str) -> dict:
         try:

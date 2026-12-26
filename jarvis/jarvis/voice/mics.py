@@ -50,6 +50,12 @@ RECENT_S = 3.0
 # How long a question can be answered (handle_text of the coordinator drops it after that).
 QUESTION_S = 30.0
 TORN = "Verzeihung, die Verbindung zum Mikrofon ist abgerissen. Bitte sagen Sie es noch einmal."
+# From this firmware on a sentence begins 200 ms before the wake word was recognised (firmware/components/pre_roll).
+# The sentence end looks away a little longer than that, until the last syllable of the name is surely over.
+PRE_ROLL_SINCE = (1, 0, 5)
+PRE_ROLL_MS = 240
+# Download, flash, restart and WiFi. A board that needs longer has a problem the next one should not get as well.
+UPDATE_S = 240.0
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{1,62}$")
 
 
@@ -88,6 +94,12 @@ class Mic:
     dialling: asyncio.Lock = field(default_factory=asyncio.Lock)
     # Setups in a row that failed, so a board that never becomes ready is not dialled without a pause.
     failures: int = 0
+
+    @property
+    def before_ms(self) -> int:
+        """How much of a sentence after the wake word may still be the wake word."""
+        version = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", self.firmware or "")
+        return PRE_ROLL_MS if version and tuple(map(int, version.groups())) >= PRE_ROLL_SINCE else 0
 
     def public(self) -> dict:
         return {
@@ -229,6 +241,7 @@ class MicManager:
     def __init__(self, house: "House"):
         self.house = house
         self.mics: dict[str, Mic] = {}
+        self._updating: Any = None
 
     # ------------------------------------------------------------ storage
     def load(self) -> None:
@@ -705,6 +718,45 @@ class MicManager:
                                       "Auf der Mikrofonseite einmal die Firmware aktualisieren")
         except Exception:  # noqa: BLE001
             log.info("wake word of %s not set", mic.name, exc_info=True)
+
+    def outdated(self) -> list[Mic]:
+        firmware = self.house.firmware_info()
+        return [m for m in self.mics.values() if firmware and m.connected and m.firmware != firmware["version"]]
+
+    async def update_all(self) -> int:
+        """All reachable boards, one after the other. When one does not come back with the new version the rest keeps
+        the old one, so that a bad update costs one microphone and not the whole house."""
+        if self._updating is not None and not self._updating.done():
+            raise RuntimeError("Die Aktualisierung läuft bereits")
+        waiting = self.outdated()
+        if not waiting:
+            raise RuntimeError("Kein verbundenes Mikrofon braucht ein Update")
+        await self.update_firmware(waiting[0].id)  # A missing address or image is told right away.
+        self._updating = self.house.background(self._update_rest(waiting), "firmware updates")
+        return len(waiting)
+
+    async def _update_rest(self, waiting: list[Mic]) -> None:
+        version = self.house.firmware_info()["version"]
+        for index, mic in enumerate(waiting):
+            if index:
+                if self.mics.get(mic.id) is not mic or not mic.connected:
+                    self.house.events.log("mic", f"{mic.label} übersprungen", "Beim Aktualisieren nicht verbunden")
+                    continue
+                try:
+                    await self.update_firmware(mic.id)
+                except Exception as exc:  # noqa: BLE001
+                    self.house.events.log("mic", f"{mic.label} nicht aktualisiert", str(exc)[:200])
+                    return
+            until = time.monotonic() + UPDATE_S
+            while not (mic.connected and mic.firmware == version):
+                if self.mics.get(mic.id) is not mic:
+                    break  # removed meanwhile
+                if time.monotonic() > until:
+                    self.house.events.log("mic", f"{mic.label} meldet sich nicht mit Firmware {version}",
+                                          "Die übrigen Mikrofone behalten ihre bisherige Firmware")
+                    return
+                await asyncio.sleep(1.0)
+        self.house.events.log("mic", f"Mikrofone aktualisiert auf Firmware {version}")
 
     async def update_firmware(self, mic_id: str) -> None:
         mic = self.mics[mic_id]

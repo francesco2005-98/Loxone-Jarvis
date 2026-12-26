@@ -397,7 +397,7 @@ class Coordinator:
             mics.send(mic, "RUN_START")
             mics.send(mic, "STT_START")
         else:
-            self.runs[mic.id] = Run(mic, mic.area_id, "command", Endpointer(self._vad(noise)), gen=self._generation(mic.area_id), trace=trace,
+            self.runs[mic.id] = Run(mic, mic.area_id, "command", Endpointer(self._vad(noise, before_ms=mic.before_ms if wake_word else 0)), gen=self._generation(mic.area_id), trace=trace,
                                     echo=echo, cut_off=cut_off)
             mics.send(mic, "RUN_START")
             if not any(other.connected for other in mics.in_area(mic.area_id) if other is not mic):
@@ -580,9 +580,9 @@ class Coordinator:
         elif run.kind != "enroll":
             self._speculate(run)
 
-    def _vad(self, noise: int, followup: bool = False) -> VadConfig:
+    def _vad(self, noise: int, followup: bool = False, before_ms: int = 0) -> VadConfig:
         end = int(self.house.settings.get("voice.end_silence_ms"))
-        return VadConfig.for_noise_filter(noise, followup, end_silence_ms=end)
+        return replace(VadConfig.for_noise_filter(noise, followup, end_silence_ms=end), before_ms=before_ms)
 
     def _speculate(self, run: Run) -> None:
         ep = run.endpointer

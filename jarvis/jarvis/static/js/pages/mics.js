@@ -169,6 +169,19 @@ export default function micsPage(view, ctx) {
   root.append(h("div", { class: "grid mics-top", style: { "margin-top": "clamp(14px, 1.2vw, 24px)" } }, areaCard, pairCard));
 
   // --------------------------------------------------------------- mics
+  const updateAll = h("button", { class: "btn small", type: "button" }, "Alle aktualisieren");
+  updateAll.addEventListener("click", () => busy(updateAll, async () => {
+    try {
+      const { count } = await ctx.api("/mics/update-all", { method: "POST" });
+      toast(count === 1 ? "Update läuft, das Board startet gleich neu." : `Update läuft, ${count} Mikrofone nacheinander.`);
+    } catch (e) {
+      toast(e.message, "bad");
+    }
+  }));
+  const updateHint = h("span", { class: "hint" });
+  const updateRow = h("section", { class: "card row between wrap" }, updateHint, updateAll);
+  updateRow.style.display = "none";
+  root.append(updateRow);
   const micGrid = h("div", { class: "grid mic-grid" });
   root.append(micGrid);
 
@@ -266,6 +279,9 @@ export default function micsPage(view, ctx) {
 
   function renderMics() {
     clear(micGrid);
+    const old = mics.filter((mic) => mic.online && firmware && mic.firmware && mic.firmware !== firmware.version).length;
+    updateRow.style.display = old < 2 ? "none" : "";
+    updateHint.textContent = old < 2 ? "" : `Firmware ${firmware.version} für ${old} Mikrofone. Eines nach dem anderen, und nur weiter, wenn das vorige sich zurückmeldet.`;
     mics.forEach((mic, index) => {
       const bars = h("div", { class: `mini-bars ${mic.online ? "live" : ""}` });
       for (let i = 0; i < 26; i++) bars.append(h("i"));

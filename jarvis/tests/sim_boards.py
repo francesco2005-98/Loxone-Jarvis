@@ -81,6 +81,7 @@ class Board:
         self.dead_until = 0.0       # holds on to a dead link until then
         self.gap_until = 0.0        # no radio until then
         self.held: list[bytes] = []
+        self.firmware = "1.0.5" if loud else "1.0.4"  # houses with both
 
     def attach(self, client):
         self.link = client
@@ -126,6 +127,7 @@ class Board:
         self.state = "starting"
         self.stream += 1
         stream, link = self.stream, self.link
+        called = self.sim.loop.time()
 
         async def go():
             await asyncio.sleep(self.sim.rng.uniform(0.02, 0.15))
@@ -140,6 +142,8 @@ class Board:
                 self._end()
                 return
             self.state = "streaming"
+            if wake_word and self.mic.before_ms and self.sends:
+                self.held.append(self.sim.sound_since(self, called - 0.2))  # see firmware/components/pre_roll
             while self.link is link and self.stream == stream and self.state == "streaming":
                 if self.sends:
                     await self._deliver(link, self.sim.sound_at(self))
@@ -188,7 +192,7 @@ class Client:
             raise TimeoutError("no answer")
         entities = [type("SwitchInfo", (), {"object_id": "wake_word_enabled", "key": 1})(),
                     type("NumberInfo", (), {"object_id": "wake_word_sensitivity", "key": 2})()]
-        info = SimpleNamespace(project_version="1", esphome_version="1")
+        info = SimpleNamespace(project_version=self.board.firmware, esphome_version="1")
         return info, entities, [SimpleNamespace(name="listen")]
 
     def subscribe_voice_assistant(self, **handlers):
@@ -362,6 +366,7 @@ class Sim:
                 board = Board(self, mic, loud=number % 2 == 1)
                 board.dialler = set()
                 self.boards.append(board)
+        self.back = 0.0
         self.zones = {a.id: SimpleNamespace(details={"playerid": i + 1}, name=a.name) for i, a in enumerate(house.areas.list())}
 
     # ---------------------------------------------------------- the world
@@ -402,8 +407,23 @@ class Sim:
     def note(self, *items):
         self.history.append(f"{self.loop.time():.2f} " + " ".join(getattr(i, "id", None) or str(i) for i in items))
 
+    @property
+    def clock(self) -> float:
+        """The moment whose sound is asked for."""
+        return self.loop.time() - self.back
+
+    def sound_since(self, board: Board, start: float) -> bytes:
+        """What was to be heard at a board from `start` until now."""
+        size = round((self.loop.time() - start) * 16000) * 2
+        sound = b""
+        while len(sound) < size:
+            self.back += CHUNK_S
+            sound = self.sound_at(board) + sound
+        self.back = 0.0
+        return sound[-size:]
+
     def sound_at(self, board: Board) -> bytes:
-        now = self.loop.time()
+        now = self.clock
         speaking = any(s.area == board.mic.area_id and s.start <= now < s.end for s in self.sounds)
         return (VOICE if board.loud else FAR) if speaking else QUIET
 

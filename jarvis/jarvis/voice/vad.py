@@ -123,6 +123,9 @@ class VadConfig:
     no_speech_timeout_ms: int = 5000
     # Counted from the first word, so a late start after the wake word keeps the full time.
     max_utterance_ms: int = 15000
+    # So much at the start was recorded before the wake word was recognised and still holds its last syllable. It is part
+    # of the recording, but somebody who pauses after "Jarvis" has not said anything yet.
+    before_ms: int = 0
 
     @classmethod
     def for_noise_filter(cls, level: int, followup: bool = False, end_silence_ms: int = 700) -> "VadConfig":
@@ -202,27 +205,37 @@ class Endpointer:
         result = "continue"
         while len(self._buffer) >= FRAME_BYTES:
             frame, self._buffer = self._buffer[:FRAME_BYTES], self._buffer[FRAME_BYTES:]
+            if self._elapsed_ms + FRAME_MS <= self.config.before_ms:
+                self._elapsed_ms += FRAME_MS
+                if self._voice is not None:
+                    self._voice.feed(frame)
+                else:
+                    self._count_even(frame, frame_dbfs(frame))
+                continue
             result = self._frame(frame) if self._voice is None else self._voiced_frame(frame)
             if result != "continue":
                 return result
         return result
+
+    def _count_even(self, frame: bytes, level: float) -> None:
+        # At startup a steady fan/noise floor can already exceed the default
+        # threshold. Learn stable broadband frames even before the first pause.
+        stable = self._previous_level is not None and abs(level - self._previous_level) < (2 if self.speech_started else 4)
+        self._previous_level = level
+        broadband = False
+        if stable and level > self._threshold() - HOLD_DB:
+            samples = np.frombuffer(frame, dtype="<i2")
+            broadband = _stationary_noise(samples)
+        self._broadband_frames = self._broadband_frames + 1 if broadband else 0
 
     def _frame(self, frame: bytes) -> str:
         cfg = self.config
         self._elapsed_ms += FRAME_MS
         level = frame_dbfs(frame)
         threshold = self._threshold()
-        # At startup a steady fan/noise floor can already exceed the default
-        # threshold. Learn stable broadband frames even before the first pause.
-        stable = self._previous_level is not None and abs(level - self._previous_level) < (2 if self.speech_started else 4)
-        self._previous_level = level
-        broadband = False
-        if stable and level > threshold - HOLD_DB:
-            samples = np.frombuffer(frame, dtype="<i2")
-            broadband = _stationary_noise(samples)
-        self._broadband_frames = self._broadband_frames + 1 if broadband else 0
+        self._count_even(frame, level)
         # A brief unvoiced consonant during a word must not raise the noise floor.
-        if self._broadband_frames >= (NOISE_FRAMES_AT_START if not self.speech_started and self._noise is None else NOISE_FRAMES):
+        if self._broadband_frames >= (NOISE_FRAMES_AT_START if not self.speech_started and self._noise is None and not cfg.before_ms else NOISE_FRAMES):
             self._noise = level if self._noise is None else max(level - 1, 0.9 * self._noise + 0.1 * level)
             threshold = self._threshold()
         if not self.speech_started:

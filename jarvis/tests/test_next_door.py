@@ -42,7 +42,7 @@ def fan_at(sim, gains, noises):
     def sound_at(board):
         number, total = sim.boards.index(board), np.zeros(int(16000 * CHUNK_S))
         for start, voice, _ in sim.speakers:
-            total += np.frombuffer(voice.piece(sim.loop.time() - start, gains[number], rng), dtype="<i2")
+            total += np.frombuffer(voice.piece(sim.clock - start, gains[number], rng), dtype="<i2")
         return np.clip(total + rng.normal(0, noises[number], total.size), -32768, 32767).astype("<i2").tobytes()
 
     sim.sound_at = sound_at
@@ -54,7 +54,7 @@ def house_of(house, monkeypatch, seed, areas):
     sim.speakers = []  # (when, voice, {area: how loud it is there})
 
     def sound_at(board):
-        now, total = sim.loop.time(), np.zeros(int(16000 * CHUNK_S))
+        now, total = sim.clock, np.zeros(int(16000 * CHUNK_S))
         for start, voice, gains in sim.speakers:
             total += np.frombuffer(voice.piece(now - start, gains.get(board.mic.area_id, 0) * (1 if board.loud else 0.8), noise), dtype="<i2")
         return np.clip(total, -32768, 32767).astype("<i2").tobytes()
@@ -64,6 +64,8 @@ def house_of(house, monkeypatch, seed, areas):
 
 
 def call(sim, voice, text, gains):
+    # The name itself, as loud in each room as the sentence. New boards bring its end along.
+    sim.speakers.append((sim.loop.time() - 0.5, Voice(int(voice.sound.max()), 0.6), gains))
     sim.speakers.append((sim.loop.time() + 0.15, voice, gains))
     for area in gains:
         sim.say(area, text, length=voice.sound.size / 16000)
