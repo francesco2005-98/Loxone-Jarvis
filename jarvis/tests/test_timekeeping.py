@@ -98,8 +98,8 @@ def wake(talk):
 
 
 def test_the_alarm_clock_moves(talk):
-    talk("Weck mich um halb sieben")
-    assert "Der Wecker klingelt" in talk("Verschieb den Wecker auf acht") and wake(talk) == "08:00"
+    talk("Weck mich morgen um halb sieben")  # today half an hour earlier may be over
+    assert "Der Wecker klingelt morgen" in talk("Verschieb den Wecker auf acht") and wake(talk) == "08:00"
     talk("Stell den Wecker eine halbe Stunde früher")
     assert wake(talk) == "07:30"
     talk("Mach das rückgängig")

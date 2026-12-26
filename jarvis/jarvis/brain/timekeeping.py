@@ -369,7 +369,8 @@ class Timekeeping:
                 new += timedelta(hours=12)  # "Auf acht" in the afternoon is this evening.
             elif new <= now:
                 new += timedelta(days=1)
-            elif match["wake"] and new - timedelta(days=1) > now:
+            elif match["wake"] and new - timedelta(days=1) > now and new - old > timedelta(hours=12):
+                # Tomorrow half past six "auf 23 Uhr" is tonight, but "auf acht" stays tomorrow, also at half past seven.
                 new -= timedelta(days=1)
         else:
             new = old + timedelta(seconds=seconds if by["way"] in {"später", "nach hinten", "zurück", "verschieben"} else -seconds)
