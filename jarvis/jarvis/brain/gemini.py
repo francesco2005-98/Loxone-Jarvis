@@ -20,7 +20,7 @@ from ..loxone.catalog import ACTIONS, TYPE_HINTS
 from .fallback import parse as parse_offline
 from .prompt import SpeakerInfo, build_system
 from .quota import Block, Quota
-from .tools import ToolRunner, Turn, settled
+from .tools import ToolRunner, Turn, reads_only, settled
 
 if TYPE_CHECKING:
     from ..house import House
@@ -1372,9 +1372,7 @@ def _not_done(turn: Turn) -> str:
 
 def _reads_only(call: Any) -> bool:
     """This call only looks something up. It may still run when the answer has begun."""
-    args = call.args or {}
-    return call.name in ("web_search", "history") or (call.name, args.get("action")) in (
-        ("lists", "show"), ("timer", "list"), ("automation", "list"))
+    return reads_only(call.name, call.args)
 
 
 def _went_through(result: dict) -> bool:
