@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, model_validator
 from pydantic_core import PydanticCustomError
 from starlette.websockets import WebSocketState
 
-from . import __version__, examples, location, tryout
+from . import __version__, examples, location, tryout, voicelog
 from .areas import Area
 from .brain.gemini import KNOWN_MODELS, BrainUnavailable
 from .brain.tools import Turn
@@ -919,7 +919,10 @@ def build_router(house: House) -> APIRouter:
         entries = await asyncio.to_thread(house.voicelog.list, limit, kind)
         summary = await asyncio.to_thread(house.voicelog.summary)
         summary["retention_days"] = house.settings.get("log.retention_days")
-        return {"entries": entries, "summary": summary}
+        everything = await asyncio.to_thread(house.voicelog.list, voicelog.MAX_TURNS + voicelog.MAX_DROPS)
+        areas = {area.name: area.id for area in house.areas.list()}
+        failing = [{**item, "area_id": areas.get(item["area"])} for item in voicelog.trouble(everything)]
+        return {"entries": entries, "summary": summary, "trouble": failing}
 
     @router.delete("/logs", dependencies=auth)
     async def clear_voice_logs() -> dict:

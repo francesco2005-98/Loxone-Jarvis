@@ -44,6 +44,7 @@ export default function logsPage(view, ctx) {
 
   let entries = [];
   let summary = null;
+  let trouble = [];
   let filter = "all";
   let labels = {};
   let order = Object.keys(COLORS);
@@ -72,6 +73,52 @@ export default function logsPage(view, ctx) {
   const list = h("div", { class: "logs-list" });
   const foot = h("p", { class: "hint" });
   root.append(h("div", { class: "grid logs-main" }, card("Verlauf", h("div", { class: "row wrap between" }, chips, legend), cause, list, foot)));
+
+  // Sentences that keep failing. The list is only worth its place when there is something on it.
+  const failing = h("div", { class: "logs-list" });
+  const copyBtn = h("button", { class: "btn small", type: "button" }, "Liste kopieren");
+  const failingCard = card("Woran es hakt",
+    h("p", { class: "hint" }, "Sätze, die gleich noch einmal gesagt werden mussten, und Hausbefehle, die den langsamen Weg über Gemini nahmen. „Prüfen“ zeigt, ob Jarvis den Satz inzwischen selbst versteht, ohne etwas zu schalten."),
+    failing, h("div", { class: "row" }, copyBtn));
+  const failingBox = h("div", { class: "grid logs-main", hidden: true }, failingCard);
+  root.querySelector(".logs-main").before(failingBox); // Above the history, which can be hundreds of lines long.
+  const WHY = { again: "Musste wiederholt werden", detour: "Ging über Gemini" };
+
+  function renderTrouble() {
+    failingBox.hidden = !trouble.length;
+    clear(failing);
+    for (const item of trouble) {
+      const result = h("p", { class: "hint", role: "status" });
+      const check = h("button", { class: "btn small", type: "button" }, "Prüfen");
+      check.addEventListener("click", () => busy(check, async () => {
+        try {
+          const r = await ctx.api("/understand", { method: "POST", body: { text: item.text, area: item.area_id || null } });
+          result.textContent = r.path === "lokal"
+            ? `Geht jetzt sofort im Haus: „${r.reply}“${r.devices.length ? ` (${r.devices.join(", ")})` : ""}`
+            : r.path === "gemini" ? "Geht weiterhin an Gemini." : "Diesen Satz würde Jarvis nicht auf sich beziehen.";
+        } catch (e) {
+          result.textContent = e.message;
+        }
+      }));
+      const detail = item.why === "again" ? `Danach: „${item.then}“` : `Ausgeführt: ${item.actions.join(", ")}`;
+      failing.append(h("div", { class: "logs-row" },
+        h("div", { class: "row wrap between" },
+          h("div", { class: "logs-head static" },
+            h("span", { class: "what" }, h("span", { class: "said" }, said(`„${item.text}“`)), h("span", { class: "reply" }, said(detail)))),
+          h("span", { class: "chip" }, `${WHY[item.why]} · ${item.count}×`), check),
+        result));
+    }
+  }
+
+  copyBtn.addEventListener("click", async () => {
+    const text = trouble.map((t) => `${t.count}x ${WHY[t.why]}: „${t.text}“${t.why === "again" ? ` → „${t.then}“` : ` → ${t.actions.join(", ")}`}`).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Liste kopiert");
+    } catch {
+      toast("Kopieren geht nur über die gesicherte Verbindung (https).", "bad");
+    }
+  });
 
   function renderChips() {
     clear(chips);
@@ -205,6 +252,10 @@ export default function logsPage(view, ctx) {
       const data = await ctx.api("/logs?limit=1200");
       entries = data.entries;
       summary = data.summary;
+      // Drawn again only when it changed, so that the result of a check stays readable.
+      const changed = JSON.stringify(data.trouble || []) !== JSON.stringify(trouble);
+      trouble = data.trouble || [];
+      if (changed) renderTrouble();
       labels = Object.fromEntries((summary.steps || []).map((s) => [s.key, s.label]));
       order = (summary.steps || []).map((s) => s.key);
       render();

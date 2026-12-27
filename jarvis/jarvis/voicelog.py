@@ -8,7 +8,9 @@ and never push real sentences out.
 from __future__ import annotations
 
 import logging
+import re
 import time
+from difflib import SequenceMatcher
 from typing import Any
 
 from . import persona
@@ -19,6 +21,11 @@ log = logging.getLogger(__name__)
 MAX_TURNS = 1000
 MAX_DROPS = 200
 SLOW_MS = 3000
+# Said again this soon in the same room, after nothing was done: the first time did not work.
+AGAIN_S = 30
+ALIKE = 0.6
+MAX_TROUBLE = 12
+_FILLER = {"bitte", "mal", "doch", "jarvis", "friday", "die", "das", "der", "den", "dem", "kannst", "könntest", "du", "mir", "uns", "noch"}
 STEPS = (
     ("pause", "Warten auf das Satzende"),
     ("stt", "Spracherkennung"),
@@ -103,6 +110,39 @@ def dropped(*, source: str, area: str, reason: str, text: str = "", pause_ms: fl
         "actions": [], "path": "drop", "total_ms": sum(steps.values()), "steps": steps,
         "slowest": max(steps, key=steps.get) if steps else "", "notes": [persona.named(reason)[:200], *[str(n)[:200] for n in (notes or [])[:4]]],
     }
+
+
+def _words(text: str) -> list[str]:
+    return [word for word in re.findall(r"[\wäöüß]+", (text or "").casefold()) if word not in _FILLER]
+
+
+def trouble(entries: list[dict]) -> list[dict]:
+    """Which sentences keep failing, most frequent first. Only from what the log holds anyway, nothing extra is stored.
+
+    "again": nothing was done and much the same was said again at once. "detour": it was an order for the house, and
+    Gemini had to carry it out, which takes seconds instead of a moment.
+    """
+    groups: dict[tuple, dict] = {}
+    before: dict[tuple, dict] = {}
+    for entry in sorted(entries, key=lambda e: e.get("ts") or 0):
+        words = _words(entry.get("text", ""))
+        if not words:
+            continue
+        if entry.get("actions") and entry.get("path") in ("gemini", "search"):
+            _count(groups, "detour", words, entry, entry["actions"])
+        place = (entry.get("area"), entry.get("source"))
+        last = before.get(place)
+        if last and not last.get("actions") and entry["ts"] - last["ts"] <= AGAIN_S + (entry.get("total_ms") or 0) / 1000:
+            if SequenceMatcher(None, " ".join(_words(last["text"])), " ".join(words)).ratio() >= ALIKE:
+                _count(groups, "again", _words(last["text"]), last, [], entry["text"])
+        before[place] = entry
+    return sorted(groups.values(), key=lambda g: (-g["count"], -g["ts"]))[:MAX_TROUBLE]
+
+
+def _count(groups: dict, why: str, words: list[str], entry: dict, actions: list, then: str = "") -> None:
+    group = groups.setdefault((why, frozenset(words)), {"why": why, "count": 0})
+    group.update(count=group["count"] + 1, ts=entry["ts"], text=entry["text"], area=entry.get("area") or "", reply=entry.get("reply") or "",
+                 actions=list(actions), then=then)
 
 
 class VoiceLog:
