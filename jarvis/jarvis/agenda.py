@@ -441,6 +441,22 @@ class Agenda:
             day += timedelta(days=1)
         return None
 
+    def on_day(self, rule: Rule, day, begin: float) -> float | None:
+        """When this rule runs on that day, not before begin. Conditions have no time and are left out."""
+        spec, tz = rule.trigger, self.house.settings.tz
+        if not rule.enabled:
+            return None
+        if spec["kind"] == "date":
+            moment = datetime.fromtimestamp(spec["ts"], tz)
+        elif spec["kind"] in ("time", "sun") and day.weekday() in spec["days"]:
+            moment = self._moment(spec, day, tz)
+        else:
+            return None
+        if moment is None or moment.date() != day or moment.timestamp() < begin:
+            return None
+        # A one-time order runs at its next moment only, not again tomorrow.
+        return None if rule.once and self.next_due(rule, time.time()) != moment.timestamp() else moment.timestamp()
+
     def _moment(self, spec: dict, day, tz) -> datetime | None:
         if spec["kind"] == "time":
             hour, minute = (int(part) for part in spec["at"].split(":"))

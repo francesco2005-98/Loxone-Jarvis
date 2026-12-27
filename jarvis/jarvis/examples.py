@@ -56,6 +56,7 @@ TOPICS = (
     Topic("Fragen zum Haus", "Beantwortet Jarvis aus den Werten des Miniservers und dem Verlauf der letzten 14 Tage.", (
         "Ist alles zu und aus?",
         "Statusbericht",
+        "Was steht heute an?",
         "Welche Fenster sind offen?",
         "Wie warm ist es draußen?",
     )),

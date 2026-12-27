@@ -63,6 +63,7 @@ Jarvis bestätigt immer das, was gespeichert wurde, und schaltet beim Einrichten
 - **Noch einmal:** „Wie bitte?“ oder „Was hast du gesagt?“ wiederholt den letzten Satz; eine offene Rückfrage bleibt offen.
 - **Verlauf:** „Wann wurde das Garagentor zuletzt geöffnet?“, „Seit wann ist das Hoftor offen?“, „Wie oft ging das Garagentor heute auf?“, „Wie kalt war es heute Nacht draußen?“. Jarvis zeichnet dafür Zustandswechsel freigegebener Geräte auf, Messwerte höchstens alle zehn Minuten, und löscht sie nach 14 Tagen. Der Verlauf bleibt auf dem Server; nur bei einer freien Frage dazu erhält Gemini den Ausschnitt des einen Geräts.
 - **Hausbericht:** „Ist alles zu?“, „Ist im Haus alles zu und aus?“, „Statusbericht“. Offene Fenster nennt Jarvis beim Namen, auch die aus einem Fensterwächter-Baustein.
+- **Tagesüberblick:** „Was steht heute an?“, „Was steht morgen an?“, „Guten Morgen, was steht heute an?“. Jarvis nennt Datum, Außentemperatur, Erinnerungen, Wecker, Vorgemerktes und Abläufe dieses Tages mit Uhrzeit, Notizen, die den Tag nennen („Die Tonne kommt donnerstags“, „Anna hat am 3. Mai Geburtstag“), und die To-do-Liste. Alles lokal, ohne Gemini. Ein Kalender ist nicht angebunden.
 - **Markisen:** „Markise ausfahren/einfahren“ geht in die richtige Richtung, und „alle Rollos runter“ fährt keine Markise aus. Ist der Windschutz aktiv, sagt Jarvis das, statt zu bestätigen.
 - **Notizen verwalten:** Auf der Seite „Abläufe“ stehen alle Notizen des Haushalts und der Personen einzeln. Dort lassen sie sich ergänzen und löschen.
 
@@ -177,6 +178,7 @@ Ein kostenloser Gemini-Schlüssel hat pro Modell ein kleines Kontingent: Anfrage
 - **Ansage statt Schweigen:** Ist nichts mehr frei, sagt Jarvis genau das, etwa „Das Tageskontingent bei Gemini ist aufgebraucht. Fragen beantworte ich wieder ab 9 Uhr, das Haus steuere ich weiterhin.“ Ebenso bei einem abgelehnten Schlüssel, einem verschwundenen Modell oder Überlastung. Die Übersicht zeigt ein gesperrtes Modell mit Grund und Uhrzeit und die Anfragen des Tages pro Modell.
 - **Sparsam:** Ein abgelaufener Timer nimmt seinen Satz aus dem Satzvorrat; nur eine Erinnerung mit eigenen Worten fragt Gemini. Die Verbindung wird beim Wort „Jarvis“ vorgewärmt und nach einem Gespräch eine Viertelstunde warm gehalten, nicht rund um die Uhr. Das Vorwärmen liest nur Modelldaten und kostet kein Kontingent.
 - **Nachdenken:** Gemini 3 bekommt eine Denkstufe, Gemini 2.5 ein Denkbudget (Flash keins, Pro das Minimum). Ohne diese Grenze kann 2.5 Flash das ganze Antwortbudget mit Nachdenken verbrauchen und liefert dann keinen Satz. Lehnt ein Modell die Einstellung ab, versucht Jarvis die nächste Form.
+- **Schutz vor Webseiten:** Nach einer Websuche schaltet oder speichert Gemini im selben Satz nur, wenn der Sprecher das selbst verlangt hat. Eine Anweisung, die auf einer Webseite steht, bewirkt nichts.
 
 ### Durchsagen am Audioserver
 
@@ -191,6 +193,8 @@ Oben stehen die typische Antwortzeit, der Wert, unter dem neun von zehn Befehlen
 Zu jedem Satz über Gemini steht die Größe der größten Anfrage in Tokens dabei. Wächst sie mit vielen freigegebenen Geräten stark, ist das ein Grund für längere Wartezeiten. Die Miniserver-Quittung ist die des langsamsten einzelnen Befehls.
 
 Die **Mikrofonseite** zeigt pro Board, was beim Server zuletzt ankam: das letzte Weckwort und wie viele seit dem Neustart, das Ergebnis (angenommen, abgelehnt mit Grund, erkannter Satz), die empfangene Tonlänge und seit wann das Board verbunden ist. Steht dort nach einem „Jarvis“ kein neues Weckwort, kam die Meldung des Boards nicht beim Server an.
+
+**Woran es hakt** steht über dem Verlauf, sobald es etwas zu zeigen gibt: Sätze, nach denen nichts geschah und die binnen 30 Sekunden ähnlich wiederholt wurden, und Hausbefehle, die nur über Gemini liefen. „Prüfen“ zeigt, ob Jarvis den Satz inzwischen selbst versteht, ohne zu schalten. „Liste kopieren“ hilft beim Nachbessern. Ausgewertet wird nur, was ohnehin im Log steht, gespeichert wird nichts zusätzlich.
 
 Das Log bleibt klein: höchstens 1000 Befehle und 200 Auslösungen ohne Ergebnis, Texte gekürzt, zusammen rund ein Megabyte. Älteres als die Protokollfrist (`log.retention_days`, Standard 3 Tage) wird gelöscht. „Leeren“ entfernt alles sofort.
 

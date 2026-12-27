@@ -357,6 +357,8 @@ _TEMPLATES = {
         "[jarvis] was steht auf der einkaufsliste",
         "[jarvis] ist alles (zu|aus)",
         "[jarvis] gib mir einen statusbericht",
+        "[jarvis] was steht (heute|morgen) an",
+        "[jarvis] gib mir einen tagesüberblick",
         "[jarvis] (welche regeln gibt es|(was ist alles geplant))",
     ),
 }

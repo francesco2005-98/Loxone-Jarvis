@@ -16,6 +16,7 @@ from .. import overview, undo
 from ..agenda import DAYS, MONTHS, date_text, holds
 from ..lists import SHOPPING, list_name
 from . import quick, saying, when
+from .daily import Daily
 from .orders import words_of
 from .routines import SPLIT
 from .tools import Pending, Turn
@@ -111,6 +112,7 @@ def _items(text: str) -> list[str]:
 class Household:
     def __init__(self, house: "House"):
         self.house = house
+        self.daily = Daily(house)
 
     async def handle(self, turn: Turn) -> str | None:
         said = turn.text
@@ -123,7 +125,7 @@ class Household:
             return None
         if UNDO.match(text):
             return await self.undo(turn)
-        for part in (self._lists, self._notes, self._report, self._past):
+        for part in (self._lists, self._notes, self._today, self._report, self._past):
             if (reply := part(text, turn)) is not None:
                 return reply
         return None
@@ -359,16 +361,25 @@ class Household:
         for entry in catalog.entries(only_allowed=True):
             if entry.type == "Alarm" and (told := catalog.describe_state(entry, state)):
                 parts.append(f"Die Alarmanlage ist {told}.")
-        outside = next((e for e in catalog.entries(only_allowed=True) if e.type == "InfoOnlyAnalog"
-                        and re.search(r"außentemp|temperatur (?:außen|draußen)", e.name.lower())), None)
-        value = state(outside.uuid, "value") if outside else None
-        if isinstance(value, (int, float)):
-            parts.append(f"Draußen sind es {round(value)} Grad.")
+        if outside := self.outside():
+            parts.append(outside)
         now = datetime.now(house.settings.tz)
         planned = [t for t in house.timers.list(turn.area.id) if t["kind"] != "timer"][:1]
         if planned:
             parts.append(f"Vorgemerkt ist {date_text(datetime.fromtimestamp(planned[0]['due_at'], now.tzinfo), now)}: {planned[0]['label']}.")
         return qualify(" ".join(parts)) if parts else "Es ist noch kein Gerät freigegeben, das etwas melden könnte."
+
+    def outside(self) -> str:
+        """ "Draußen sind es 4 Grad." or nothing when no sensor reports it."""
+        house = self.house
+        sensor = next((e for e in house.catalog.entries(only_allowed=True) if e.type == "InfoOnlyAnalog"
+                       and re.search(r"außentemp|temperatur (?:außen|draußen)", e.name.lower())), None)
+        value = house.miniserver.state(sensor.uuid, "value") if sensor else None
+        return f"Draußen sind es {round(value)} Grad." if isinstance(value, (int, float)) else ""
+
+    def _today(self, text: str, turn: Turn) -> str | None:
+        reply = self.daily.reply(text, turn)
+        return self.house.miniserver.qualify_reading(reply, "de") if reply else None
 
     # -------------------------------------------------------------- history
     def _past(self, text: str, turn: Turn) -> str | None:
