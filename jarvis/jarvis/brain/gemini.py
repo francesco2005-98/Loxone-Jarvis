@@ -31,13 +31,13 @@ log = logging.getLogger(__name__)
 MAX_STEPS = 6
 # Spoken answers are short. Thinking tokens count against the same limit, so each level gets its own headroom;
 # without it a higher "Nachdenken" setting or a Pro model can use up the budget before the first spoken word.
-REPLY_TOKENS = 220
+REPLY_TOKENS = 500
 DETAIL_TOKENS = 2048
 THINKING_HEADROOM = {None: 0, "minimal": 160, "low": 900, "medium": 2500, "high": 6000}
 # Gemini 2.5 counts thinking in tokens. Flash can switch it off, Pro needs at least 128.
 THINKING_BUDGET = {"minimal": 0, "low": 512, "medium": 2048, "high": 8192}
 PRO_MIN_BUDGET = 128
-HISTORY_ITEMS = 6
+HISTORY_ITEMS = 12
 # A web search that is still running after this long gets one short spoken line first.
 HOLD_AFTER = 1.0
 # Any answer still silent after this long gets "Einen Moment" first, so the wait is not mistaken for a failure.
@@ -79,10 +79,13 @@ NOT_FOR_TALK = ("tts", "image", "embedding", "live", "audio", "transcribe", "com
 AUTO_FALLBACK = ("gemini-flash-lite-latest", "gemini-flash-latest")
 _BLOCKED_REPLY = ("SAFETY", "PROHIBITED", "BLOCKLIST", "SPII", "RECITATION")
 # A short answer is at most this many sentences, also when the model writes more.
-MAX_SENTENCES = 3
+MAX_SENTENCES = 6
+# A line about something the server decided, without a question behind it.
+LINE_SENTENCES = 3
 # See the [Nachfrage] and [Ausführlich] rules in prompt.RULES.
 FOLLOWUP_TAG = "[Nachfrage]"
 DETAIL_TAG = "[Ausführlich]"
+DOUBT_TAG = "[Unsicher]"
 SILENT = "[still]"
 # Written into the history for the model. It is never spoken, also when the model copies it.
 DONE_MARK = "[Ausgeführte Aktionen]"
@@ -96,7 +99,7 @@ VOICE_PREFIX = "[Antwort]"
 VOICE_RULE = (
     "\nFür die Sprachausgabe: Beginne eine reine Antwort ohne Werkzeug mit [Antwort]. "
     "Danach folgen ausschließlich die gesprochenen Sätze. Brauchst du ein Werkzeug, "
-    "rufe es ohne Einleitung auf. Bei einer nicht an dich gerichteten Nachfrage gilt weiterhin [still]."
+    "rufe es ohne Einleitung auf. Bei [Nachfrage] und [Unsicher], die nicht an dich gerichtet sind, gilt weiterhin [still]."
 )
 _DETAIL = re.compile(
     r"\b(ausführlich\w*|genauer|detailliert\w*|im detail|erklär\w*|erzähl\w* (?:mir |uns )?(?:mehr|alles|etwas über|was über)"
@@ -901,7 +904,10 @@ class Brain:
     async def answer(self, turn: Turn, history: list) -> tuple[str, list]:
         from google.genai import types
 
-        if not turn.later and (kind := story.wanted(turn.text, _said_before(history))):
+        doubtful = turn.session is not None and turn.session.doubtful
+        kind = "" if turn.later else story.wanted(turn.text, _said_before(history))
+        # Heard without "Jarvis", a line from the television may sound like a complaint about the story.
+        if kind and not (turn.followup and kind == "changed" and not story.about_it(turn.text)):
             return await self._tell(turn, history, kind)
         config_available = self.house.mcp.configured
         system = self.system_for(turn, config_available)
@@ -911,7 +917,7 @@ class Brain:
             output.limit = None if turn.detailed else MAX_SENTENCES
         config = self._config(system + (VOICE_RULE if output else ""), declarations, long=turn.detailed)
         contents = _recent(history)
-        tags = [tag for tag, on in ((FOLLOWUP_TAG, turn.followup), (DETAIL_TAG, turn.detailed)) if on]
+        tags = [tag for tag, on in ((FOLLOWUP_TAG, turn.followup), (DOUBT_TAG, doubtful), (DETAIL_TAG, turn.detailed)) if on]
         said = " ".join([*tags, turn.text])
         contents.append(types.Content(role="user", parts=[types.Part.from_text(text=said)]))
         text = ""
@@ -1044,10 +1050,10 @@ class Brain:
                 text = turn.final_text
                 contents.append(types.Content(role="model", parts=[types.Part.from_text(text=text)]))
                 break
-        if turn.followup and not turn.done and turn.pending is None and (not text or text.lower().startswith(SILENT)):
+        if (turn.followup or doubtful) and not turn.done and turn.pending is None and (turn.followup and not text or text.lower().startswith(SILENT)):
             # Not meant for Jarvis: no answer, and nothing of it stays in the conversation.
             return "", list(history[-HISTORY_ITEMS:])
-        if not turn.followup and not turn.pending and not turn.done and text.casefold() == SILENT:
+        if not turn.followup and not doubtful and not turn.pending and not turn.done and text.casefold() == SILENT:
             text = await self.speak(
                 turn, history, "Du wurdest direkt angesprochen. Antworte in deiner Rolle. "
                 "Es wurde keine Aktion ausgeführt. Wenn dir etwas fehlt, frag konkret nach."
@@ -1164,7 +1170,7 @@ class Brain:
         said = "\n\n".join(part for part in (instruction, turn.text) if part)
         contents.append(types.Content(role="user", parts=[types.Part.from_text(text=said)]))
         response = await self.generate(contents, config)
-        return first_sentences(speakable(_whole(response, (response.text or "").strip().strip("„“\""))), MAX_SENTENCES)
+        return first_sentences(speakable(_whole(response, (response.text or "").strip().strip("„“\""))), LINE_SENTENCES)
 
     async def due_sentence(self, timer: dict, anrede: str | None) -> str:
         """One spoken sentence for a due timer or reminder, in the configured personality."""
@@ -1229,10 +1235,10 @@ class Brain:
 
         lang = "Deutsch" if turn.lang == "de" else "English"
         length = (
-            "in fünf bis sechs gesprochenen Sätzen, verständlich und anschaulich wie ein guter Erklärer, "
+            "in etwa zehn gesprochenen Sätzen, verständlich und anschaulich wie ein guter Erklärer, "
             "mit dem Wichtigsten zuerst"
             if turn.detailed
-            else "in ein bis drei kurzen gesprochenen Sätzen, die Antwort im ersten"
+            else "in so vielen gesprochenen Sätzen wie nötig, höchstens sechs, die Antwort im ersten"
         )
         system = (
             self.house.settings.get("gemini.system_prompt")

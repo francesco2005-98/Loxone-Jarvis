@@ -74,6 +74,11 @@ def wanted(text: str, before: tuple[str, ...] = ()) -> str:
     return kind if before and wanted(before[-1], before[:-1]) else ""
 
 
+def about_it(text: str) -> bool:
+    """The complaint names what stories are blamed for, so it is about the story and not a line from the television."""
+    return bool(_NOTE.search(text) or re.search(r"traurig|lustig|langweilig|spannend|gespenst|monster", text, re.I))
+
+
 def request(text: str, before: tuple[str, ...]) -> str:
     """The sentence, with what was said before it: a wish from a moment ago still counts. The old story is left out."""
     if not before:

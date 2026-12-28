@@ -114,7 +114,7 @@ def test_thinking_gets_its_own_room_in_the_output_limit(house):
     house.settings.update({"gemini.model": "gemini-3.8-pro", "brain.thinking": "auto"})
     assert house.brain.reply_tokens() > short
     house.settings.update({"gemini.model": "gemini-2.5-flash"})
-    assert house.brain.reply_tokens() == 220
+    assert house.brain.reply_tokens() == 500
 
 
 def test_a_sentence_cut_off_by_the_limit_is_not_spoken(setup):

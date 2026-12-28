@@ -120,12 +120,12 @@ def test_answers_are_spoken_text_and_short():
     assert played == ["Eins.", "Zwei."]
 
 
-def test_a_long_gemini_answer_is_cut_to_three_sentences(setup):
+def test_a_long_gemini_answer_is_cut_to_six_sentences(setup):
     house, area, dimmer, gate, sent = setup
-    client = FakeClient([text("Erstens das. Zweitens das. Drittens das. Viertens das. Fünftens das.")])
+    client = FakeClient([text("Erstens das. Zweitens das. Drittens das. Viertens das. Fünftens das. Sechstens das. Siebtens das.")])
     house.brain._genai = lambda: client
     reply, _ = run(house.coordinator.handle_text(AreaSession(area.id), area, "Was ist Kondensation?", "de", None))
-    assert reply == "Erstens das. Zweitens das. Drittens das."
+    assert reply == "Erstens das. Zweitens das. Drittens das. Viertens das. Fünftens das. Sechstens das."
 
 
 # ------------------------------------------------------------------ waiting and silence

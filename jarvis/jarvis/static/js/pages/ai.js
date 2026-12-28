@@ -7,7 +7,7 @@ export default function ai(view, ctx) {
 
   // ------------------------------------------------------ Jarvis or Friday
   const WHO = [
-    { key: "jarvis", name: "Jarvis", text: "Der britische Butler. Höflich, trocken, mit ruhiger Männerstimme." },
+    { key: "jarvis", name: "Jarvis", text: "Höflich und natürlich, mit ruhiger Männerstimme." },
     { key: "friday", name: "Friday", text: "Seine Nachfolgerin. Direkt, locker, mit klarer Frauenstimme." },
   ];
   const whoHint = h("p", { class: "hint", role: "status" }, "Stellt Name, Weckwort, Stimme, Persönlichkeit und Farbe für das ganze Haus um. Stimme, Tempo und System-Prompt darunter gehören immer zur gewählten KI.");

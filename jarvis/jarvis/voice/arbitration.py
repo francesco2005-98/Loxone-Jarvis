@@ -193,6 +193,8 @@ class AreaSession:
     awaiting_command: bool = False
     # Sentences in a row that were not understood and said so. A running television must not keep him apologising.
     missed: int = 0
+    # A board reported the wake word, but the sentence is neither a question nor an order: perhaps the television said it.
+    doubtful: bool = False
     woke_at: float = 0.0
     context_until: float = 0.0
     last_room: str | None = None

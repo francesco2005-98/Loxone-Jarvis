@@ -106,7 +106,7 @@ def test_explanations_get_more_sentences_quick_questions_stay_short(setup):
     assert reply == "Eine längere Erklärung."
     first, search = client.models.calls
     assert first["contents"][-1].parts[0].text.startswith("[Ausführlich]")
-    assert "fünf bis sechs" in search["config"].system_instruction
+    assert "etwa zehn" in search["config"].system_instruction
     assert search["config"].max_output_tokens == house.brain.reply_tokens(long=True) >= 2048
 
     client = FakeClient([call("web_search", query="Quantenphysik"), text("Kurz gesagt.")])
@@ -114,7 +114,7 @@ def test_explanations_get_more_sentences_quick_questions_stay_short(setup):
     run(house.coordinator.handle_text(AreaSession(area.id), area, "Wie funktioniert Quantenphysik?", "de", None))
     first, search = client.models.calls
     assert "[Ausführlich]" not in first["contents"][-1].parts[0].text
-    assert "ein bis drei kurzen" in search["config"].system_instruction
+    assert "höchstens sechs" in search["config"].system_instruction
 
 
 def test_saying_hello_is_the_answer_itself(setup):
@@ -281,10 +281,10 @@ def test_thinking_fits_each_model_generation(setup):
     # Gemini 2.5 Flash thinks without limit unless told otherwise, and that thinking eats the spoken budget.
     house.settings.update({"gemini.model": "gemini-2.5-flash"})
     assert house.brain._thinking().thinking_budget == 0
-    assert house.brain.reply_tokens() == 220
+    assert house.brain.reply_tokens() == 500
     house.settings.update({"gemini.model": "gemini-2.5-pro"})
     assert house.brain._thinking().thinking_budget == 512
-    assert house.brain.reply_tokens() == 220 + 612
+    assert house.brain.reply_tokens() == 500 + 612
     house.settings.update({"brain.thinking": "minimal"})
     assert house.brain._thinking().thinking_budget == 128, "Pro cannot switch thinking off"
     house.settings.update({"gemini.model": "gemini-2.0-flash"})
@@ -426,10 +426,10 @@ def test_bereich_with_zone_wins_and_gemini_sees_all_zones(setup):
     assert "AUDIO-ZONEN IN LOXONE" in system and "Esszimmer" in system and "Lautsprecher Bad (Raum Bad OG)" in system
 
 
-def test_butler_persona_and_default_anrede(setup):
+def test_plain_persona_and_default_anrede(setup):
     house, area, *_ = setup
     system = house.brain.system_for(Turn(area=area, lang="de", text=""), False)
-    assert "J.A.R.V.I.S." in system and "britischen Butlers" in system
+    assert "wie Gemini in einem normalen Chat" in system and "Keine Ironie" in system and "Understatement" not in system
     assert 'Sprich die Person mit "Sir" an' in system
     house.settings.update({"house.default_anrede": ""})
     assert "keine Anrede wie Sir" in house.brain.system_for(Turn(area=area, lang="de", text=""), False)
@@ -439,6 +439,7 @@ def test_old_default_persona_follows_the_new_one(house):
     from jarvis.settings import DEFAULT_PERSONA, LEGACY_PERSONAS, Settings
 
     house.settings.update({"gemini.system_prompt": LEGACY_PERSONAS[0]})
+    assert "trockenem, feinem Humor" in LEGACY_PERSONAS[0]
     assert Settings(house.db).get("gemini.system_prompt") == DEFAULT_PERSONA
     house.settings.update({"gemini.system_prompt": "Eigener Text."})
     assert Settings(house.db).get("gemini.system_prompt") == "Eigener Text.", "own prompts stay untouched"

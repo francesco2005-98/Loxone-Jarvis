@@ -100,6 +100,11 @@ _VERB_FIRST = re.compile(r"(?:(?:bitte|kannst du|könntest du|würdest du) )?(?:
 _ASKS_OR_ORDERS = re.compile(
     r"(?:(?:und|ach|sag|sag mal|bitte) )?(?:wie|was|wer|wen|wem|wo|woher|wohin|wann|warum|wieso|weshalb|welche[rsnm]?|ist|sind|hat|haben|gibt|"
     r"kannst|könntest|würdest|mach|mache|schalte?|stelle?|fahre?|dreh|dimme?|erzähle?|erkläre?|sage?|lies|spiele?|such|erinnere?|weck|setze?|öffne|schließe?)\b")
+# Said to somebody who is to do or know something. Everything else after a reported wake word may be the television.
+_SAID_TO_HIM = re.compile(
+    r"\?|^(?:(?:und|ach|bitte|dann|jetzt|sag mal|ja|nein|okay|ok)[,.!]? )*(?:wie|was|wer|wen|wem|wo|woher|wohin|wann|warum|wieso|weshalb|welche[rsnm]?|"
+    r"mach\w*|schalt\w*|stell\w*|fahr\w*|dreh\w*|dimm\w*|erzähl\w*|erklär\w*|sag|sage|lies|spiel\w*|such\w*|erinner\w*|weck\w*|setz\w*|öffne|schließ\w*|"
+    r"kannst|könntest|würdest|hast|bist|weißt|kennst|danke|hallo|guten|gute)\b", re.I)
 _AUF_WHAT = re.compile(r"\b(?:timer|wecker|licht|lampe|heizung|temperatur|helligkeit|lautstärke|dimm\w*|stell\w*)\b.*\bauf$|\b(?:erinner|denk)\w*\b.*\ban$")
 _FAST_KINDS = {"light", "dim", "named", "kind", "shade", "mood", "climate", "color", "white", "slat", "music"}
 # A whole sentence that only asks Jarvis to be quiet, usually right after interrupting him.
@@ -1146,6 +1151,15 @@ class Coordinator:
                     # The answer follows this line; no pause for the echo in between.
                     await house.speech.say(hold_line(transcript.lang, anrede), transcript.lang, [area], linger=False)
 
+            # The board reported "Jarvis", the text does not show it, and nobody seems to be asked anything. Orders and
+            # house matters are settled locally as ever; only Gemini may then decide that it was the television.
+            session.doubtful = bool(
+                not followup and not woke and session.pending is None and session.affair is None
+                and not _SAID_TO_HIM.search(spoken.strip()))
+            if session.doubtful and not session.history and _chatter(spoken):
+                session.awaiting_command = False
+                await self._drop(area, run, "Weckwort wohl falsch erkannt, der Satz galt nicht Jarvis")
+                return
             metrics = {}
             spoke_at = time.monotonic()
 
@@ -1176,7 +1190,8 @@ class Coordinator:
                         random.seed(run.dice)  # The wording that was prepared in the pause.
                         reply, done = await self.handle_text(
                             session, area, spoken, transcript.lang, person_id,
-                            followup=followup and not session.awaiting_command, hold=hold
+                            followup=followup and not session.awaiting_command,
+                            hold=None if session.doubtful else hold  # No "Einen Moment" for the television.
                         )
                 resolved = time.monotonic()
                 mark("answer")
@@ -1193,6 +1208,10 @@ class Coordinator:
                                   pause_ms=run.endpointer.silence_ms, stt_ms=stt_ms)
                     session.reset()
                     self._phase(area.id)
+                    return
+                if session.doubtful:
+                    session.awaiting_command = False
+                    await self._drop(area, run, "Weckwort wohl falsch erkannt, der Satz galt nicht Jarvis")
                     return
                 reply = _missed(transcript.lang)
             session.awaiting_command = False
@@ -1284,6 +1303,7 @@ class Coordinator:
                 session.reset()
                 self._phase(run.area_id)
         finally:
+            session.doubtful = False
             self._active_at = time.monotonic()
             turn_stats.reset(stats_token)
             if output is not None and self._streams.get(run.area_id) is output:
@@ -3449,6 +3469,17 @@ def _hush(text: str) -> bool:
 def _fragment(text: str) -> bool:
     """One stray word heard after an answer ("Hm", "Na", "Okay"): nothing to act on."""
     return text.strip(" .,!?:").casefold() in {"", "hm", "hmm", "äh", "ähm", "mhm"}
+
+
+_AMONG_PEOPLE = frozenset(
+    "ja jaja nein nee doch genau stimmt ehrlich wirklich echt eben klar na und ach so aha okay ok gut naja tja mhm hm hmm oh ah eh halt mal schon "
+    "sicher bestimmt vielleicht absolut wahnsinn krass super toll richtig logisch natürlich eigentlich oder".split())
+
+
+def _chatter(text: str) -> bool:
+    """ "Ja, ehrlich.", "Na klar", "Ach so": what people say to each other. It answers something, and here nobody asked."""
+    words = re.findall(r"[a-zäöüß]+", text.casefold())
+    return bool(words) and all(word in _AMONG_PEOPLE for word in words)
 
 
 def _offer_answer(text: str) -> confirm.Answer:
