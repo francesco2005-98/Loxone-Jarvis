@@ -327,6 +327,9 @@ _MISHEARD_START = tuple((re.compile(_LEAD + heard, re.IGNORECASE), r"\g<lead>" +
 
 # "Alle Teime", "Kartoffelteamer", "sind geradezu?", "unterhalb sieben".
 _MISHEARD_ANYWHERE = tuple((re.compile(heard, re.IGNORECASE), meant) for heard, meant in (
+    # "Keine Gruselgeschichte" is written as "keine große Geschichte", and the wish is lost. Only after a refusal.
+    (r"\b(keine?|ohne|nicht so eine?) (?:große|gruse|gruße)[ -]?(?=geschichten?\b)", r"\1 Grusel"),
+    (r"\b(kein|ohne) (?:gruse|gruße|guse|kose|großel)\b", r"\1 Grusel"),
     (r"(?<=[a-zäöüß])t(?:eim|eam|aim|im)er\b", "timer"),
     (r"\b(?:tei|tai|thei)m(?:er|e|a|ar)\b|\bteamer\b|\btime(?= (?:laufen|auf|von|für|über|stellen|löschen)\b)|(?<=alle )time\b", "Timer"),
     (r"\bauf halt(?=[.?!]?$)", "auf halb"),

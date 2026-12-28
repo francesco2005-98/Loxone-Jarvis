@@ -1098,9 +1098,14 @@ class Brain:
 
         output = current_output.get()
         said = types.Content(role="user", parts=[types.Part.from_text(text=turn.text)])
-        # A new story does not hear the last one, or it would keep its mood.
-        contents = [*(_recent(history) if kind != "new" else []), said]
-        config = self._config(story.instruction(turn, kind), long=True)
+        before = _said_before(history)
+        if kind == "onward":
+            contents = [*_recent(history), said]
+        else:
+            # The wishes from before count, the text of the last story would only pull the new one in its direction.
+            contents = [types.Content(role="user", parts=[types.Part.from_text(text=story.request(turn.text, before))])]
+        noted = story.notes(self.house.household.note_lines(turn))
+        config = self._config(story.instruction(turn, kind, noted, before), long=True)
         timer = None
         if output is not None:
             output.limit = None
