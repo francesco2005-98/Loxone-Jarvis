@@ -136,6 +136,7 @@ TOPICS = (
         "Wie wird das Wetter morgen?",
         "Was koche ich aus Kartoffeln und Lauch?",
         "Wie hoch ist der Eiffelturm?",
+        "Erzähl mir eine Gute-Nacht-Geschichte für Kinder",
     ), gemini=True),
 )
 # For a house that is not connected yet.

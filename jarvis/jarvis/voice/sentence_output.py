@@ -5,6 +5,8 @@ import re
 from collections import deque
 from contextvars import ContextVar
 
+# Sentences in one announcement at most. A story of two minutes as a single file would be a long wait to voice and upload.
+MAX_PIECE = 7
 current_output = ContextVar("current_sentence_output", default=None)
 _BOUNDARY = re.compile(r'[.!?]+[”»"’)]*(?=\s)')
 _ABBREVIATION = re.compile(r'(?:\b(?:Dr|Prof|Nr|ca|bzw|Mr|Mrs|z|B|d|h|u|a)|\b\d+)\.$', re.I)
@@ -187,7 +189,7 @@ class SentenceOutput:
         """The piece the worker will play next, if it is all words."""
         words = []
         for item in self._items:
-            if not isinstance(item, str):
+            if not isinstance(item, str) or len(words) >= MAX_PIECE:
                 break
             words.append(item)
         return " ".join(words)
@@ -236,7 +238,7 @@ class SentenceOutput:
                         pass
                     self.check()
                 pieces = [item]
-                while self._items and isinstance(self._items[0], str):
+                while self._items and isinstance(self._items[0], str) and len(pieces) < MAX_PIECE:
                     pieces.append(self._items.popleft())
                 item = " ".join(pieces)
             self.started_count += 1

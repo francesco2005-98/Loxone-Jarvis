@@ -17,6 +17,7 @@ from ..voice.timing import turn_stats
 from ..location import sun_times
 from .. import persona
 from ..loxone.catalog import ACTIONS, TYPE_HINTS
+from . import story
 from .fallback import parse as parse_offline
 from .prompt import SpeakerInfo, build_system
 from .quota import Block, Quota
@@ -900,6 +901,8 @@ class Brain:
     async def answer(self, turn: Turn, history: list) -> tuple[str, list]:
         from google.genai import types
 
+        if not turn.later and (kind := story.wanted(turn.text, _said_before(history))):
+            return await self._tell(turn, history, kind)
         config_available = self.house.mcp.configured
         system = self.system_for(turn, config_available)
         declarations = _lean(self.runner.declarations(config_available), self.house.settings.get("brain.suggestions") != "off")
@@ -1088,6 +1091,30 @@ class Brain:
             types.Content(role="model", parts=[types.Part.from_text(text=remembered)]),
         ]
         return text, (history + exchange)[-HISTORY_ITEMS:]
+
+    async def _tell(self, turn: Turn, history: list, kind: str) -> tuple[str, list]:
+        """A story: its own narrator, without the house, its tools and the wit of the persona. See story.py."""
+        from google.genai import types
+
+        output = current_output.get()
+        said = types.Content(role="user", parts=[types.Part.from_text(text=turn.text)])
+        # A new story does not hear the last one, or it would keep its mood.
+        contents = [*(_recent(history) if kind != "new" else []), said]
+        config = self._config(story.instruction(turn, kind), long=True)
+        timer = None
+        if output is not None:
+            output.limit = None
+            timer = asyncio.get_running_loop().call_later(HOLD_ANY, output.offer_hold, _once(turn.hold))
+        try:
+            # Nothing can be switched here, so every sentence may be spoken as it comes.
+            response = await self.generate(contents, config, output=output, grounded=True)
+        finally:
+            if timer is not None:
+                timer.cancel()
+        text = speakable(_whole(response, (response.text or "").strip()))
+        if output is not None and output.sentences:
+            text = " ".join(output.sentences)
+        return text, (history + [said, types.Content(role="model", parts=[types.Part.from_text(text=text)])])[-HISTORY_ITEMS:]
 
     async def _look_up(self, query: str, turn: Turn, output, deadline: float) -> str:
         """A web search whose sentences are spoken as they come."""
@@ -1378,6 +1405,12 @@ def _reads_only(call: Any) -> bool:
 def _went_through(result: dict) -> bool:
     results = result.get("results")
     return any(item.get("ok") for item in results) if isinstance(results, list) else "error" not in result
+
+
+def _said_before(history: list) -> tuple[str, ...]:
+    """What people said earlier in this conversation, oldest first."""
+    return tuple(part.text for item in history if getattr(item, "role", "") == "user"
+                 for part in (item.parts or [])[:1] if getattr(part, "text", None))
 
 
 def _recent(history: list) -> list:
