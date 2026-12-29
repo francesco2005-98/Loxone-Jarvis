@@ -595,6 +595,8 @@ class Coordinator:
             return
         if run.spec is not None and run.spec_anchor != ep.last_speech_ms:
             # The sentence went on: what was decided in the last pause no longer holds.
+            if (talking := self.sessions.get(run.area_id)) is not None:
+                self.house.brain.drop_early(talking)
             self._wait_for(run, int(self.house.settings.get("voice.end_silence_ms")) + LOOK_GRACE_MS)
             # Cancelling to_thread does not stop native decoding. Keep one job per stream.
             if not run.spec.done():
@@ -650,7 +652,22 @@ class Coordinator:
         if found is not None and found.verdict.knows and found.reply and self._same_pause(run, anchor):
             # Voiced and uploaded now, it can start the moment the sentence is over.
             self.house.speech.prepare(found.reply, "de", [area])
+        elif found is not None and not found.verdict.knows and self._same_pause(run, anchor) and run.ahead_of == text:
+            self._ask_early(run, session, area, text, person_id, found)
         return found
+
+    def _ask_early(self, run: Run, session: AreaSession, area: Area, text: str, person_id: str | None, found: Rehearsed) -> None:
+        """A question the house cannot answer itself leaves for Gemini in this pause already, see brain/early.py."""
+        if (run.kind == "followup" or run.faint or found.verdict.orders or self._unfinished(text, found)
+                or person_id is None and self.house.settings.get("voice.known_speakers_only") or not self.house.secrets.has("gemini.api_key")):
+            return
+        turn = Turn(area=area, lang="de", text=text, person_id=person_id, detailed=wants_detail(text),
+                    conversation=self._conversation(session), session=session)
+        try:
+            if self.house.brain.ask_early(turn, session.history, lambda sentence: self.house.piper.prerender(sentence, "de")) and run.trace:
+                run.trace.mark("asked_early")
+        except Exception:  # noqa: BLE001 - Without the head start the question is asked as ever.
+            log.warning("question not asked early", exc_info=True)
 
     def _rehearsed(self, run: Run, anchor: int, done: asyncio.Future) -> None:
         if not done.cancelled() and done.exception() is not None:

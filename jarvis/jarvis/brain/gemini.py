@@ -18,6 +18,7 @@ from ..location import sun_times
 from .. import persona
 from ..loxone.catalog import ACTIONS, TYPE_HINTS
 from . import story
+from .early import EarlyAnswer, same_words
 from .fallback import parse as parse_offline
 from .prompt import SpeakerInfo, build_system
 from .quota import Block, Quota
@@ -99,7 +100,8 @@ VOICE_PREFIX = "[Antwort]"
 VOICE_RULE = (
     "\nFür die Sprachausgabe: Beginne eine reine Antwort ohne Werkzeug mit [Antwort]. "
     "Danach folgen ausschließlich die gesprochenen Sätze. Brauchst du ein Werkzeug, "
-    "rufe es ohne Einleitung auf. Bei [Nachfrage] und [Unsicher], die nicht an dich gerichtet sind, gilt weiterhin [still]."
+    "rufe es ohne Einleitung auf. Der erste Satz ist kurz, höchstens zehn Wörter, und enthält schon die Antwort. "
+    "Bei [Nachfrage] und [Unsicher], die nicht an dich gerichtet sind, gilt weiterhin [still]."
 )
 _DETAIL = re.compile(
     r"\b(ausführlich\w*|genauer|detailliert\w*|im detail|erklär\w*|erzähl\w* (?:mir |uns )?(?:mehr|alles|etwas über|was über)"
@@ -170,6 +172,8 @@ class Brain:
         self.quota = Quota()
         # A model that refused the thinking setting gets the next form: level, budget, none.
         self._thinking_style: dict[str, str] = {}
+        # Questions asked while their speaker still pauses, one per conversation (early.py).
+        self._early: dict[int, EarlyAnswer] = {}
         self._styles_tried: dict[str, set[str]] = {}
         # The monotonic clock starts at boot, so 0 can be a moment ago. Never used and never warmed is -inf.
         self._used_at = float("-inf")
@@ -391,14 +395,16 @@ class Brain:
 
     # ------------------------------------------------------------ request
     async def generate(self, contents: list, config, *, output=None, grounded=False, budget: float | None = None,
-                       guard=None, open_talk: bool = False) -> Any:
+                       guard=None, open_talk: bool = False, early: EarlyAnswer | None = None) -> Any:
         """One answer from Gemini, with at most a few quick attempts inside the time a spoken reply may take.
 
         A dropped connection, an empty or broken answer is tried once more. An exhausted budget, an overloaded or
         missing model goes to the fallback model. Nothing is tried again once part of the answer was spoken.
         guard is asked before the first streamed sentence is spoken; what it objects to is only returned.
         open_talk: nothing can be switched for this sentence, so words are spoken even without the [Antwort] mark.
+        early: the same request, on its way already. The first attempt reads that one.
         """
+        ahead = [early] if early is not None else []
         client = self._genai()
         started = time.monotonic()
         self._used_at = started
@@ -420,12 +426,15 @@ class Brain:
             if not free or (failure is not None and left < MIN_ATTEMPT):
                 break
             model = free[0]
+            if ahead and ahead[0].model != model:
+                ahead.pop().drop()
             spoken = len(output.sentences) if output is not None else 0
             attempt_started = time.monotonic()
             first = max(0.5, min(per_attempt, left))
             try:
                 request = self._first_of(
-                    lambda name, beat, claim: self._request(client, name, contents, config, output, grounded, beat, guard, claim, open_talk),
+                    lambda name, beat, claim: self._request(client, name, contents, config, output, grounded, beat, guard, claim, open_talk,
+                                                            **({"early": ahead.pop()} if ahead and name == ahead[0].model else {})),
                     model, free[1] if len(free) > 1 else None, first, second_after, deadline)
                 response, answered, failures = await (output.receive(request) if output is not None else request)
             except _AllFailed as failed:
@@ -569,13 +578,14 @@ class Brain:
                 await asyncio.wait([task], timeout=1.0)
 
     async def _request(self, client, model: str, contents: list, config, output, grounded: bool, beat=None, guard=None,
-                       claim=None, open_talk=False) -> Any:
+                       claim=None, open_talk=False, early=None) -> Any:
         config = self._for_model(config, model)
-        self.quota.count(model)
+        if early is None:
+            self.quota.count(model)
         if output is None:
             response = await client.aio.models.generate_content(model=model, contents=contents, config=config)
         else:
-            response = await self._receive_stream(client, model, contents, config, output, grounded, beat, guard, claim, open_talk)
+            response = await self._receive_stream(client, model, contents, config, output, grounded, beat, guard, claim, open_talk, early)
         _check(response)
         return response
 
@@ -694,7 +704,7 @@ class Brain:
             stats["gemini_ok"] = True
 
     async def _receive_stream(self, client, model, contents, config, output, grounded, beat=None, guard=None,
-                              claim=None, open_talk=False):
+                              claim=None, open_talk=False, early=None):
         from google.genai import types
 
         stats = turn_stats.get()
@@ -703,7 +713,10 @@ class Brain:
         speak = grounded
         has_call = muted = False
         usage = grounding = finish = refused = None
-        stream = await client.aio.models.generate_content_stream(model=model, contents=contents, config=config)
+        stream = early.replay() if early is not None else await client.aio.models.generate_content_stream(
+            model=model, contents=contents, config=config)
+        if early is not None and stats is not None:
+            stats["early"] = True
         async with aclosing(stream):
             async for chunk in stream:
                 output.check()
@@ -909,17 +922,11 @@ class Brain:
         # Heard without "Jarvis", a line from the television may sound like a complaint about the story.
         if kind and not (turn.followup and kind == "changed" and not story.about_it(turn.text)):
             return await self._tell(turn, history, kind)
-        config_available = self.house.mcp.configured
-        system = self.system_for(turn, config_available)
-        declarations = _lean(self.runner.declarations(config_available), self.house.settings.get("brain.suggestions") != "off")
         output = current_output.get()
         if output is not None:
             output.limit = None if turn.detailed else MAX_SENTENCES
-        config = self._config(system + (VOICE_RULE if output else ""), declarations, long=turn.detailed)
-        contents = _recent(history)
-        tags = [tag for tag, on in ((FOLLOWUP_TAG, turn.followup), (DOUBT_TAG, doubtful), (DETAIL_TAG, turn.detailed)) if on]
-        said = " ".join([*tags, turn.text])
-        contents.append(types.Content(role="user", parts=[types.Part.from_text(text=said)]))
+        early = self._take_early(turn, history) if output is not None else None
+        contents, config = self._opening(turn, history, output is not None)
         text = ""
         corrected = looked_up = acted = refused = wordless = False
         asked: set[str] = set()
@@ -944,7 +951,7 @@ class Brain:
                 text = self.house.coordinator.confirmation(turn) if turn.actions else ""
                 break
             if lookup:
-                text = await self._look_up(turn.text, turn, output, deadline)
+                text = await self._look_up(turn.text, turn, output, deadline, early)
                 contents.append(types.Content(role="model", parts=[types.Part.from_text(text=text)]))
                 break
             if (wordless or step + 2 >= MAX_STEPS) and config.tool_config is None:
@@ -955,8 +962,10 @@ class Brain:
             hold = asyncio.get_running_loop().call_later(HOLD_ANY, output.offer_hold, turn.hold) if output else None
             try:
                 response = await self.generate(contents, config, output=live, budget=min(left, AFTER_ACTION) if turn.done else left,
-                                               guard=unspeakable, open_talk=_plain_question(turn))
+                                               guard=unspeakable, open_talk=_plain_question(turn), early=early)
+                early = None
             except BrainUnavailable as exc:
+                early = None
                 if not exc.empty or turn.done or parse_offline(turn.text) is not None:
                     raise
                 break  # Reached, and nothing came: said as that, not as a lost connection.
@@ -1098,6 +1107,71 @@ class Brain:
         ]
         return text, (history + exchange)[-HISTORY_ITEMS:]
 
+    def _opening(self, turn: Turn, history: list, spoken: bool) -> tuple[list, Any]:
+        """The first request of an answer: the conversation so far, and the house with its tools."""
+        from google.genai import types
+
+        config_available = self.house.mcp.configured
+        system = self.system_for(turn, config_available)
+        declarations = _lean(self.runner.declarations(config_available), self.house.settings.get("brain.suggestions") != "off")
+        config = self._config(system + (VOICE_RULE if spoken else ""), declarations, long=turn.detailed)
+        doubtful = turn.session is not None and turn.session.doubtful
+        tags = [tag for tag, on in ((FOLLOWUP_TAG, turn.followup), (DOUBT_TAG, doubtful), (DETAIL_TAG, turn.detailed)) if on]
+        said = " ".join([*tags, turn.text])
+        return [*_recent(history), types.Content(role="user", parts=[types.Part.from_text(text=said)])], config
+
+    # ------------------------------------------------------------ asked while the speaker pauses
+    @staticmethod
+    def _early_key(turn: Turn, history: list) -> tuple:
+        """What makes two requests the same question. The states of the house may be half a second older."""
+        return (same_words(turn.text), turn.area.id, turn.lang, turn.person_id, turn.detailed, turn.conversation, turn.followup,
+                bool(turn.session.doubtful), len(history), id(history[-1]) if history else 0)
+
+    def ask_early(self, turn: Turn, history: list, voice=None) -> bool:
+        """Send a plain question on its way. voice(sentence) is told the first sentence, so its sound can be made."""
+        waiting = self._early.get(id(turn.session))
+        if waiting is not None and waiting.key == self._early_key(turn, history):
+            return True  # The second look only added a question mark.
+        self.drop_early(turn.session)
+        if not _plain_question(turn) or turn.later or story.wanted(turn.text, _said_before(history)):
+            return False
+        model = next(iter(self._candidates()), None)
+        if model is None:
+            return False
+        search = needs_web(turn)
+        contents, config = self._search_request(turn.text, turn, True) if search else self._opening(turn, history, True)
+        config = self._for_model(config, model)
+        client = self._genai()
+        said, told = "", False
+
+        def seen(chunk) -> None:
+            nonlocal said, told
+            for part in (chunk.candidates[0].content.parts or []) if chunk.candidates and chunk.candidates[0].content else []:
+                said += part.text if part.text and not part.thought else ""
+            ready, _ = split_sentences(said.lstrip().removeprefix(VOICE_PREFIX).lstrip())
+            if ready and not told and not said.lstrip().casefold().startswith(SILENT):
+                told = True
+                voice(speakable(_without_sources(ready[0])))
+
+        self.quota.count(model)
+        self._early[id(turn.session)] = EarlyAnswer(
+            self._early_key(turn, history), model,
+            lambda: client.aio.models.generate_content_stream(model=model, contents=contents, config=config), seen if voice else None)
+        return True
+
+    def drop_early(self, session) -> None:
+        if (early := self._early.pop(id(session), None)) is not None:
+            early.drop()
+
+    def _take_early(self, turn: Turn, history: list) -> EarlyAnswer | None:
+        early = self._early.pop(id(turn.session), None)
+        if early is None:
+            return None
+        if early.key != self._early_key(turn, history) or turn.later:
+            early.drop()
+            return None
+        return early
+
     async def _tell(self, turn: Turn, history: list, kind: str) -> tuple[str, list]:
         """A story: its own narrator, without the house, its tools and the wit of the persona. See story.py."""
         from google.genai import types
@@ -1127,11 +1201,11 @@ class Brain:
             text = " ".join(output.sentences)
         return text, (history + [said, types.Content(role="model", parts=[types.Part.from_text(text=text)])])[-HISTORY_ITEMS:]
 
-    async def _look_up(self, query: str, turn: Turn, output, deadline: float) -> str:
+    async def _look_up(self, query: str, turn: Turn, output, deadline: float, early=None) -> str:
         """A web search whose sentences are spoken as they come."""
         timer = asyncio.get_running_loop().call_later(HOLD_AFTER, output.offer_hold, turn.hold)
         try:
-            return await self._search(query, turn, output, budget=max(MIN_ATTEMPT, deadline - time.monotonic()))
+            return await self._search(query, turn, output, budget=max(MIN_ATTEMPT, deadline - time.monotonic()), early=early)
         finally:
             timer.cancel()
 
@@ -1230,7 +1304,27 @@ class Brain:
                     log.debug("hold line failed", exc_info=True)
             return await task
 
-    async def _search(self, query: str, turn: Turn, output=None, budget: float | None = None) -> str:
+    async def _search(self, query: str, turn: Turn, output=None, budget: float | None = None, early=None) -> str:
+        from google.genai import types
+
+        contents, config = self._search_request(query, turn, output is not None)
+        if turn_stats.get() is not None:
+            turn_stats.get()["search"] = True
+        try:
+            response = (await self.generate(contents, config, output=output, grounded=True, budget=budget, early=early) if output
+                        else await self.generate(contents, config))
+        except BrainUnavailable as exc:
+            if not exc.empty:
+                raise
+            response = types.GenerateContentResponse()
+        turn.search_sources = _source_titles(response)
+        answer = speakable(_without_sources(_whole(response, (response.text or "").strip())))
+        if not turn.detailed and not output:
+            answer = first_sentences(answer, MAX_SENTENCES)
+        return answer or (
+            "Dazu finde ich leider nichts." if turn.lang == "de" else "I'm afraid I found nothing on that.")
+
+    def _search_request(self, query: str, turn: Turn, spoken: bool) -> tuple[list, Any]:
         from google.genai import types
 
         lang = "Deutsch" if turn.lang == "de" else "English"
@@ -1239,6 +1333,7 @@ class Brain:
             "mit dem Wichtigsten zuerst"
             if turn.detailed
             else "in so vielen gesprochenen Sätzen wie nötig, höchstens sechs, die Antwort im ersten"
+            + (", der höchstens zehn Wörter hat" if spoken else "")
         )
         system = (
             self.house.settings.get("gemini.system_prompt")
@@ -1252,22 +1347,7 @@ class Brain:
         if where:
             system += f" Das Haus steht hier: {where}. Fragen ohne Ort (Wetter, Öffnungszeiten, Verkehr) beziehen sich darauf."
         contents = [types.Content(role="user", parts=[types.Part.from_text(text=query)])]
-        if turn_stats.get() is not None:
-            turn_stats.get()["search"] = True
-        config = self._config(system, search=True, long=turn.detailed)
-        try:
-            response = (await self.generate(contents, config, output=output, grounded=True, budget=budget) if output
-                        else await self.generate(contents, config))
-        except BrainUnavailable as exc:
-            if not exc.empty:
-                raise
-            response = types.GenerateContentResponse()
-        turn.search_sources = _source_titles(response)
-        answer = speakable(_without_sources(_whole(response, (response.text or "").strip())))
-        if not turn.detailed and not output:
-            answer = first_sentences(answer, MAX_SENTENCES)
-        return answer or (
-            "Dazu finde ich leider nichts." if turn.lang == "de" else "I'm afraid I found nothing on that.")
+        return contents, self._config(system, search=True, long=turn.detailed)
 
 
 # "[1, 2]", "[cite: 3]" and a bare "Quelle: https://...": footnotes are nothing to listen to.
